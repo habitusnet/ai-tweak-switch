@@ -1,0 +1,157 @@
+---
+name: AI Switch
+description: A native Mac workspace for understandable observations, explicit controls, and recovery.
+spacing:
+  workspace: "28px"
+  section: "28px"
+  block: "12px"
+  status: "14px"
+  menu: "18px"
+rounded:
+  prompt: "5px"
+components:
+  workspace-content:
+    padding: "{spacing.workspace}"
+  status-message:
+    padding: "{spacing.status}"
+  menu-summary:
+    padding: "{spacing.menu}"
+    width: "350px"
+  prompt-editor:
+    rounded: "{rounded.prompt}"
+    height: "90px"
+---
+
+# Design System: AI Switch
+
+## Overview
+
+**Creative North Star: "Native Mac workbench"**
+
+AI Switch is an Operate surface: a calm, readable place to understand this Mac, inspect evidence, act deliberately, and find recovery. The accepted visual system is the incumbent SwiftUI/AppKit implementation, using macOS system appearance, typography, controls, and navigation. The detailed workspace carries sustained work; the menu-bar companion provides compact status and access.
+
+Plain summaries lead. Technical evidence, storage details, and recovery limits remain inspectable through progressive disclosure. Functional hierarchy comes from typography, spacing, native selection, and restrained separators. A replacement brand palette, decorative dashboard treatment, or image composition has not been approved.
+
+This document records the implementation in `Sources/AISwitch/WorkspaceView.swift` and window configuration in `Sources/AISwitch/AISwitchApp.swift`, interpreted alongside the accepted direction in `PRODUCT.md`, `SHAPE.md`, and `DECISIONS.md`. It establishes visual guidance, not product qualification. The six section captures in `.impeccable/review/` are baseline UI evidence; they do not establish all appearance, accessibility, resizing, or runtime states.
+
+**Key Characteristics:**
+- Native system appearance and controls.
+- Six-section sidebar with a readable, scrolling detail area.
+- Compact menu companion with status and quick access.
+- Plain evidence, explicit outcomes, and reachable recovery.
+- Deeper detail disclosed when needed.
+
+The portable frontmatter serializes layout values with `px`; their native source is SwiftUI layout points, not physical display pixels. System font roles and semantic colors remain normative in native APIs and prose below: CSS values would lose their macOS appearance and accessibility behavior. The sidecar contains narrative only; no HTML preview, color ramp, or web breakpoint is claimed to represent these native controls.
+
+## Colors
+
+Use the user's system appearance and semantic SwiftUI styles. There is no fixed custom color palette or measured hex-color source of truth.
+
+### Primary
+
+- **System accent:** native `.borderedProminent` actions, native links, and selected navigation retain the system's accent behavior. Use prominence for the next meaningful action, such as loading a model, generating, or opening the workspace.
+
+### Neutral
+
+- **Primary text:** default foreground for titles, facts, and actions.
+- **Secondary text:** `.foregroundStyle(.secondary)` for subtitles, labels, explanations, timestamps, evidence summaries, and captions. Essential information must remain readable.
+- **System surfaces:** native window, sidebar, list, table, and `GroupBox` materials retain system appearance. The persistent message area uses `.background(.bar)`.
+- **System separator:** native `Divider` and `.separator` on the prompt outline separate regions without a custom border palette.
+
+Warnings use semantic `.orange` with a warning symbol and explicit text. Destructive actions use native `.destructive` roles in confirmations and removal controls. Do not infer a safe, private, enabled, or disabled state from color alone.
+
+**The Honest State Rule.** Text names the observation and its limits; color never supplies evidence that the app does not have.
+
+## Typography
+
+Use the default macOS system font through SwiftUI semantic roles. No custom family, font-size scale, line-height, tracking, or web fallback stack is established. Let macOS determine the actual metrics.
+
+### Hierarchy
+
+- **Workspace heading:** `.largeTitle.weight(.semibold)`; one leading title for the selected section.
+- **Block title:** `.title3.weight(.semibold)`; groups related readings or controls.
+- **Row and summary title:** `.headline`; capability titles, operation titles, recovery notices, and the menu app title.
+- **Body:** default text role and `.body` for prompt entry; explanations, values, and conversation text.
+- **Callout:** `.callout`; supporting explanations, operation details, status messages, and menu state. `.callout.weight(.medium)` identifies menu feature names and the sidebar's Mac context; `.callout.weight(.semibold)` identifies conversation roles.
+- **Caption:** `.caption`; sources, timestamps, storage/provenance facts, state qualifiers, and supporting limitations.
+- **Diagnostic preview title:** `.title2.bold()`; native export sheet heading.
+- **Numbers:** `.monospacedDigit()` stabilizes reading values, PIDs, and sampling settings without changing the surrounding font family.
+- **Diagnostic JSON:** `.system(.body, design: .monospaced)`; the only explicitly monospaced text design in this surface.
+
+**The Readable Evidence Rule.** Important qualifiers stay adjacent to the observation or action; captions are supporting detail, not a place to conceal a material consequence.
+
+## Layout
+
+The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Tuning, Local AI, and History. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
+
+The detail area scrolls vertically, aligns content to the leading edge, and caps its content frame at 920 points before outer padding. Use the frontmatter's workspace padding and section rhythm; shared blocks use its inner spacing. The heading separates its title and subtitle by 8 points. Label/value rows align on the first text baseline, keep at least 12 points between columns, and place values at the trailing edge.
+
+The menu summary uses the frontmatter's fixed width and inset, with a 14-point vertical rhythm. It offers status, relevant warning/recovery information, work state, and compact workspace destinations. Catalogs, conversation, generation settings, and long recovery detail belong in the workspace.
+
+General preferences also live in a native grouped `Settings` scene, opened with Command-Comma and the menu companion's Settings link. Its fixed 580 × 630-point content area scrolls vertically; it is intentionally a compact preferences window. Startup, warning delivery, model storage, and recovery information belong here; generation and keep-awake options remain contextual workload controls. Shared permission controls keep wording consistent with Privacy. Related action groups use `ViewThatFits` to switch from horizontal to vertical when their labels need room. Split action rows preserve their leading/trailing groups at wider widths and stack those groups before compressing labels.
+
+Persistent status appears below the detail scroll area, separated by a native divider and using the status inset. Its message wraps vertically and remains selectable. The process table uses native columns and scrolling; conversation and diagnostic content remain selectable. Discovery and History use locally denser list rhythms rather than decorative card grids.
+
+Native resizing is the target. No web breakpoints, mobile layout, or completed resize validation is established here. Future resizing changes must preserve primary actions and readable text; verify long names, errors, and large values in the packaged app.
+
+## Elevation & Depth
+
+The app adds no custom shadows. Native window chrome, sidebar selection, control treatment, `GroupBox`, sheets, and confirmation dialogs provide platform depth. The status bar uses a system material; ordinary content stays flat and is grouped by space and separators. Do not introduce a custom shadow vocabulary to simulate native controls.
+
+## Shapes
+
+Use native control and container geometry. Rounded search fields use `.roundedBorder`; buttons use native styles; `GroupBox` and system dialogs retain their macOS shapes. The prompt editor alone has an explicit rounded separator outline using the frontmatter's prompt radius. That local outline is not a global card or button radius.
+
+## Components
+
+### Buttons
+
+Use standard labeled macOS buttons, with `.borderedProminent` for the primary next action and ordinary buttons for supporting actions. Keep state-driven `.disabled` behavior and a nearby explanation where prerequisites are unclear. Native hover, focus, pressed, and disabled treatments remain system-owned. Destructive confirmation text describes effects and actual recovery limits before execution.
+
+### Navigation
+
+The sidebar is a native selectable `List` of text-and-SF-Symbol `Label` rows. The section title and subtitle orient the detail area. The sidebar footer shows macOS context and explicitly identifies a read-only instance. Menu destinations open the same workspace and select the relevant section.
+
+### Inputs and Fields
+
+Discovery uses a rounded native search field. Model selection uses a native picker. Generation settings use steppers, sliders, and toggles with labels, bounds, and visible values. The body-font prompt editor uses the frontmatter's height and outline. Preserve explicit accessibility labels and values on Temperature and Top-p, and the `Prompt` accessibility label.
+
+### Blocks and Evidence
+
+The shared block is a leading-aligned vertical stack with a semibold block title and the frontmatter's block spacing. Label/value rows pair secondary labels with selectable values. `DisclosureGroup` contains evidence/impact and storage/model-trust detail; disclosure supplements the visible purpose and current state rather than hiding essential consequences. Native `ContentUnavailableView` handles empty history and search results; `ProgressView` communicates actual loading or download progress.
+
+`EvidenceValue` owns reading rows in the workspace and Settings: leading secondary label, trailing selectable value, baseline alignment, and a native text accessibility representation containing both label and value. Static text can be coalesced, so meaningful names must stay in that representation. History titles wrap while their short operation-state labels keep intrinsic width. Discovery and History titles are semantic headings. The prompt has a visible label matching its accessibility name; Clear Conversation names its scope explicitly.
+
+### Recovery and Feedback
+
+A native `GroupBox` calls attention to recoverable changes. History presents operation title, state, date, detail, and eligible recovery actions with separators. Messages have an information symbol, readable selectable text, and an explicitly labeled dismiss control. Unknown, Unavailable, no matching processes, read-only, failure, conflict, and non-restorable outcomes need distinct wording. An empty process sample must not imply that an OS feature is disabled.
+
+Recovery-storage failure has a persistent notice independent of dismissible messages. Block new recorded work while retaining app-owned resource cleanup after active work settles. Requested preferences and observed OS permission states use separate labels and recovery guidance. Failed or cancelled generation preparation preserves the draft and conversation. Transcript/history stacks are lazy; streaming updates are buffered for 50 ms and flushed before final status.
+
+### Keyboard and Accessibility
+
+Retain native keyboard access and focus treatment for navigation, controls, sheets, and dialogs. Generate uses Command-Return; Quit uses Command-Q and routes through the explicit quit workflow. The refresh action has a text label and help description; the icon-only message close action has `Dismiss message` as its accessibility label. State combines words and, where useful, SF Symbols rather than relying on hue.
+
+Expose workspace and block titles with native heading traits and preserve child accessibility elements. Significant messages request a coalesced native announcement; streamed tokens are not announced individually. Format binary memory values as locale-aware MiB. These semantics are implemented; live AX heading checks do not certify VoiceOver speech or full traversal.
+
+Keyboard traversal, VoiceOver behavior, meaningful focus transitions after actions, and non-disruptive streaming announcements remain acceptance checks to verify in the packaged app. Source labels and baseline screenshots do not establish that those checks have passed.
+
+## Do's and Don'ts
+
+### Do:
+
+- **Do** inherit macOS system appearance, semantic fonts, native controls, and focus treatment.
+- **Do** use the established workspace, block, status, and menu spacing for comparable regions.
+- **Do** lead with plain purpose and state, keeping technical evidence inspectable through disclosure.
+- **Do** keep unknown, unavailable, partial, and recovery outcomes explicit and readable beyond color.
+- **Do** preserve units, freshness, selectable evidence, and the difference between an observation and a verified effect.
+- **Do** explain disabled prerequisites and destructive consequences close to their controls.
+
+### Don't:
+
+- **Don't** replace the accepted native system with custom branding, ornamental dashboard cards, or a fixed color palette.
+- **Don't** encode system semantic colors as invented hex values or replace semantic font roles with guessed sizes.
+- **Don't** turn a local prompt radius into a universal container shape.
+- **Don't** hide essential limitations or recovery actions inside disclosure, truncation, or color-only status.
+- **Don't** present memory reductions, preference readings, model integrity, or empty observations as proven performance or privacy benefits.
+- **Don't** claim appearance, accessibility, resize, or product validation from the existence of a design document or baseline captures.
