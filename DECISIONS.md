@@ -1,0 +1,56 @@
+# Accepted Product Decisions
+
+Accepted by the owner on 2026-10-13: “save it as decisions. modify and build.” These decisions supersede conflicting proposals in the planning documents. Acceptance establishes direction; it does not claim implementation or validation is complete.
+
+## Product and Audience
+
+Build a native Mac control workbench: understand activity, make informed changes, and recover safely. Keep all three audiences. Start with the owner's private alpha, then a technical public preview; use plain language and progressive disclosure for everyday users throughout.
+
+## Distribution and Interface
+
+Use direct distribution first. Development builds remain ad-hoc signed; public releases require Developer ID signing, notarization, and downloaded-bundle validation. Start with manual signed updates. Defer App Store distribution and an automatic updater.
+
+**Publisher:** Habitusnet is the preferred company publisher; personal publication is an available fallback. The owner requested [habitusnet/ai-tweak-switch](https://github.com/habitusnet/ai-tweak-switch), now created as a private repository and connected to this checkout as `origin`. Keep the current app name AI Switch. Private visibility is the initial owner-alpha default; public visibility has not been selected. Repository creation did not commit or upload the local implementation.
+
+Before a company-signed release, confirm the legal publisher name, Apple Developer organization team/certificate, owned domain for the public bundle identifier, and support/privacy destinations. The local development identifier `local.groot.ai-switch` is not the chosen public identity. Handle preference/login-item continuity when switching identifiers. Apple organization enrollment requires a verified legal entity; a GitHub organization name alone does not establish that identity. [Apple enrollment guidance](https://developer.apple.com/help/account/membership/program-enrollment/).
+
+Use a detailed SwiftUI window with Overview, Discover, Privacy, Tuning, Local AI, and History. The menu bar provides status, active-session context, and quick access. Closing a window does not end work; quitting handles active work explicitly.
+
+## Initial Capability Catalog
+
+- System memory pressure and catalogued AI process activity.
+- Read-only Apple Intelligence preference inspection and settings guidance.
+- Siri preference control only with original-state recording and verified readback; preference evidence does not prove functional Siri behavior.
+- Explicit SIGTERM reclamation of allowlisted helpers, with fresh identity checks and truthful per-target outcomes.
+- App-owned inference controls and workload measurements.
+- Optional temporary prevention of idle system sleep during a workload.
+
+Label observations, verified controls, and guidance distinctly. No protected model-file deletion, arbitrary shell executor, automatic reclamation, or unsupported privacy claims.
+
+## Complete Local Inference
+
+Choose a Swift-native MLX backend behind an interface. Initial scope is text inference, one active model/session, bounded generation settings, and repeatable comparisons. Include readiness, download/import, artifact validation, load, streaming chat, cancellation, measurements, unloading, and storage management. Additional modalities and concurrent workloads follow later.
+
+Select a small default and a higher-quality alternative only after testing. Pin runtime versions and model revisions. Treat the packaged lifecycle, supported hardware/OS/toolchain, and exact models as validation gates.
+
+## Temporary Tuning and Recovery
+
+The first recipe is “Run a local workload”: preview resources and tradeoffs, choose inference settings, optionally keep the Mac awake, run, measure, and release session-owned resources. Reclamation is a separate irreversible action, never part of automatic restoration.
+
+Default to task-scoped changes. End on task completion or explicit stop; reconcile interrupted work on wake/relaunch. Persist recovery intent before mutation, verify results, and restore only eligible app-owned values without overwriting later external changes. Do not promise precise restoration while the app cannot execute. No always-on helper initially.
+
+## Ownership, Data, and Trust
+
+One mutation owner per logged-in user, coordinated across processes. Request permissions at the point of need; no permanent privileged service. Preserve uncertainty and permission-denied states.
+
+Keep recovery records separate from conversations. Transcripts are ephemeral by default; saving is explicit. No remote analytics. Preview and redact diagnostic exports. Ordinary history expires after 30 days; unresolved recovery records survive cleanup.
+
+App-managed models use a user-selected library with an Application Support default. Imports remain user-owned and must never be deleted by cleanup. Validate pinned artifact identities and safe paths; do not execute custom model code. Model integrity does not establish publisher trust.
+
+## Delivery and Qualification
+
+Build trustworthy observation, verified actions/recovery, one useful tuning workflow, complete MLX integration, then public packaging. Prototype packaged MLX early.
+
+Provisional targets: under 1% of one CPU core while idle and visible action feedback within 100 ms on named reference hardware. These are targets, not measured guarantees. Numerical storage, cancellation, and other operating budgets need measured qualification.
+
+Exact model versions, supported environments, writable privacy controls, actual optimization gains, and public signing credentials remain evidence or external-resource gates. Track implemented behavior and remaining gates in `IMPLEMENTATION_PLAN.md`; do not reopen the accepted product choices as unanswered preferences.

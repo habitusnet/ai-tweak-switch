@@ -1,0 +1,207 @@
+# Mac Control Platform — Implementation Plan
+
+Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates.
+
+Baseline: source at `fbec305`, inspected on 2026-10-13. `swift test` built the app and passed all six XCTest cases, including the live snapshot check, with no skips. The first sandboxed attempt failed on compiler-cache permissions; the permitted rerun passed. These tests establish the existing baseline, not expanded-platform readiness.
+
+## 1. Current Code Compared with Requirements
+
+| Area | Current implementation | Reuse | Required change |
+| --- | --- | --- | --- |
+| Process catalog | `Catalog.swift`: two feature groups and an explicit reclaimable-name set | Keep names and termination allowlist as initial evidence | Add evidence/version metadata through adapters; avoid turning the AI feature enum into the universal capability registry |
+| Process observation | `ProcessProbe.swift`: catalogued PIDs, executable names, physical footprints, `top` fallback | Retain the low-level readers and parsing fixtures | Add observation source/status/time, ownership and target identity, partial coverage, asynchronous scheduling, bounded subprocess work |
+| System controls | `Settings.swift`: Siri read/write, AI opt-in read, Settings link | Wrap as the first control/observation adapters | Checked command results, support evidence, original-state capture, and verification; AI preferences stay read-only |
+| Action execution | Direct `kill`, `defaults`, `killall`, and `osascript` calls | Preserve explicit executable paths and argument separation | Shared prepare/execute/verify lifecycle, per-target results, dependencies, revalidation, and recovery |
+| Persistent state | `UserDefaults` for warning/login-related app behavior | Preserve existing user preference keys | Add a separate versioned local operation journal; defaults are not recovery storage |
+| Tuning and history | Two-second before/after catalog-total comparison | Retain refresh-after-action intent | Baselines, contextual measurements, session ownership, expiry, partial completion, and supported restoration |
+| UI | `AISwitchApp.swift`: one 340-point menu-bar panel and a combined `Model` | Keep native menu-bar entry, current controls, and system appearance | Shared app state, separate services, detailed window, capability detail, active changes, discovery/privacy/tuning/inference/history surfaces |
+| Local inference | No runtime, models, downloads, or sessions | Reuse common observation/action contracts | Entire MLX integration and model/session lifecycle are new work |
+| Build | Swift tools 5.10 manifest; no external packages; script copies one executable and generates a plist | Keep reproducible build entry and `--no-install` | Validate MLX toolchain/resources, package resource bundles and Metal assets as required, select dependency pins, verify packaged execution |
+| Tests | Six core XCTest cases, including two live checks | Keep pure catalog/parsing/guard coverage | Add injected failures, deterministic observations, action/recovery state tests, runtime doubles, packaging and device integration checks |
+
+## 2. Existing Gaps to Correct Before Expansion
+
+These findings describe the original baseline. Several are addressed by the implementation below; retain them as acceptance checks.
+
+| Finding and location | User impact | Planned correction |
+| --- | --- | --- |
+| `Settings.swift:18`: `setSiri` ignores the returned exit code; `AISwitchApp.swift:72` announces success unless process launch throws | A failed write can appear successful | Preserve nonzero exit results, refresh the preference, distinguish stored state from verified effect |
+| `AISwitchApp.swift:49`: refresh performs synchronous probing/preferences on `@MainActor`; `ProcessProbe.swift:28` waits for `top` without a deadline | Slow probes can stall the interface | Run bounded I/O outside the UI executor, coalesce refreshes, publish snapshots on the main actor |
+| `AISwitchApp.swift:45`: missing footprints become zero in totals | A partial reading looks complete | Show known subtotal plus missing-count/coverage; retain unknown as unknown |
+| `ProcessProbe.swift:100`: allowlist membership is the only reclamation filter | Labels saying “idle” imply a check that does not exist | Use honest eligible-helper wording until an idle criterion is validated; explain disruption and revalidate every target |
+| `AISwitchApp.swift:89`: every failed kill becomes an admin candidate | Exited targets and other errors appear to need privilege | Capture error category per target; offer elevation only for eligible permission failures |
+| `AISwitchApp.swift:97` and `ProcessProbe.swift:111`: later elevation uses stored PIDs with no identity check | A stale PID can refer to another process | Record and recheck identity/ownership/eligibility; assess revalidation at the authorization/execution boundary before retaining privileged reclamation |
+| `ProcessProbe.swift:106`: public admin command accepts arbitrary signed PIDs and the admin executor does not itself enforce the allowlist | Positive numeric text alone does not establish an eligible single-process target | Reject nonpositive IDs, accept typed validated targets internally, and keep allowlist enforcement at execution boundaries |
+| `AISwitchApp.swift:108`: a catalog-total decrease is called “freed”; increases are clamped to zero | Unrelated changes can be attributed to the action; regressions disappear | Show observed signed delta and coverage; reserve benefit claims for appropriate workload comparisons |
+| `ProcessProbe.swift:54`: numeric conversion does not reject nonfinite, negative, or out-of-range values | Malformed probe data can cause conversion failures | Bounds/finite-value validation and parser edge-case tests |
+| `AISwitchApp.swift:60`: notification bookkeeping is written before authorization/scheduling result; copy attributes state to an OS update | Missed notifications can be suppressed; causal wording exceeds observation | Separate attempt/delivery policy, handle scheduling results, and report observed On state without asserting cause |
+| `CoreTests.swift:53`: live snapshot demands every footprint be available | Environment-dependent permissions can fail a test even when honest partial reporting is correct | Keep a separate live integration check; test partial coverage deterministically |
+
+PID/path/owner rechecks reduce stale-target risk but are not an atomic guarantee with a later `kill(pid, ...)`. If the supported mechanism cannot meet the intended privileged-target contract, retain observation/guidance and block that execution path until the boundary is validated.
+
+## 3. Proposed Code Organization
+
+Extend the existing package incrementally. Keep platform-neutral contracts and recovery logic in `AISwitchCore`; use directories before adding more package targets. Add one inference target only when the runtime spike proves it useful. Existing names and bundle identity remain unless a separate product decision changes them.
+
+```text
+Sources/AISwitchCore/
+  Catalog.swift, ProcessProbe.swift, Settings.swift   # retained, narrowed
+  Capabilities/   # definitions, registry, support, typed observations/impact
+  Actions/        # adapter protocol, plans, execution and target validation
+  Recovery/       # operation records, journal, reconciliation and conflicts
+  Monitoring/     # sampling, partial snapshots, bounded measurement history
+  Tuning/         # recipes and session lifecycle
+Sources/AISwitchInference/                           # added after F0 gate
+  InferenceRuntime.swift, ModelStore.swift, InferenceSession.swift
+  MLXRuntime.swift                                  # selected backend only
+Sources/AISwitch/
+  AISwitchApp.swift, AppModel.swift
+  Services/       # notifications, login item, app lifecycle
+  Views/          # summary, workspace, capability detail, actions/history
+Tests/AISwitchCoreTests/
+Tests/AISwitchInferenceTests/                        # fake-runtime and integration
+docs/capabilities/                                 # source/tested-environment records
+```
+
+File names are proposed implementation targets, not existing files. Do not create empty scaffolding for all of them at once. `Package.swift` gains the inference/test targets and pinned packages after validation; avoid linking MLX through multiple framework paths.
+
+UI state stays on `@MainActor`. The monitoring service schedules non-overlapping reads. The action coordinator serializes ownership and mutations of the same resource while allowing unrelated observations to continue. Blocking process I/O runs through an asynchronous, cancellable runner with concurrently drained bounded output, timeouts, and typed launch/exit/permission results; placing a blocking call inside an actor does not by itself make it nonblocking.
+
+The journal records prepared intent and prior values durably before a reversible write. If persistence fails, do not execute that write. Reconcile pending records after interruption rather than blindly replaying actions. Separate operation recovery records from optional inference conversation storage; define corruption/version-migration handling and retained-history limits.
+
+### MLX feasibility and packaging gate
+
+The owner selected Swift-native MLX. Validate pinned versions against loading, streaming, cancellation, unloading, packaged execution, and observability. A Python comparison is no longer a decision gate; do not ship or install a second runtime.
+
+Upstream's current `mlx-swift-lm` main manifest requires Swift tools 6.2, while this repository declares 5.10; the library's macOS deployment minimum is a separate concern. The upstream README also describes breaking downloader/tokenizer integration changes. Validate a matched release/tag set and transitive requirements instead of taking moving `main` branches. [MLX Swift LM manifest](https://raw.githubusercontent.com/ml-explore/mlx-swift-lm/main/Package.swift), [integration documentation](https://github.com/ml-explore/mlx-swift-lm#usage).
+
+The current `build.sh` only copies the executable. Upstream warns that command-line SwiftPM does not build its Metal shaders and describes Xcode-based builds. The spike must prove the selected version's resource/Metal build path, and run inference from the packaged `.app` outside the checkout before accepting the packaging approach. Preserve a convenient build entry even if its internals need `xcodebuild`. [MLX Swift build guidance](https://github.com/ml-explore/mlx-swift#swiftpm).
+
+Do not raise the deployment target or assume Intel support solely because a development machine succeeds. Record the tested OS/architecture/toolchain matrix. General monitoring remains available wherever its own adapters are supported; compile-time dependencies and runtime availability are tested separately.
+
+## 4. Dependency-Ordered Work Items
+
+Each item is an implementation/review unit. “Depends on” denotes integrated acceptance blockers; research and contract-based UI work may start earlier. Requirement IDs refer to `PRD.md`.
+
+| Task | Package | Concrete changes and outcome | Depends on | Requirements |
+| --- | --- | --- | --- | --- |
+| T01 | F0 | Create `docs/capabilities/` inventory for current reads/writes, support evidence, permission behavior, and first reversible candidate; define evidence expiry and resource baselines | — | CAP-01, CAP-02, CAP-04, DISC-02, PRIV-01 |
+| T02 | F0 | Validate the selected Swift-native runtime and supported models; prove prepare/load/stream/stop/unload and packaged resources; record selected versions/toolchain and comparison | — | MLX-01, MLX-02, MLX-04, MLX-05, MLX-08 |
+| T03 | F1 | Add injectable async process runner; migrate Settings/probe subprocesses to checked, timed results; validate parsing; make Siri feedback reflect read-back | — | CAP-03, MON-02, CTRL-01 |
+| T04 | F1 | Add typed capability/impact/support/observation models and registry; wrap existing catalog, Siri, AI read, and login behavior as initial adapters | T01, T03 | CAP-01, CAP-02, CAP-04, DISC-02, PRIV-01 |
+| T05 | F1 | Add coalesced background sampling, timestamps/source/coverage, target ownership/identity, bounded history, and validated system-resource observations; remove zero coercion in `Model.total` | T03, T04 | MON-01, MON-02, MON-03 |
+| T06 | F2 | Implement dependency/impact plans, cycle/conflict rejection, just-before-execution checks, typed results, and per-resource ownership | T04 | CAP-03, CAP-04, CAP-05, TUNE-03, TUNE-06 |
+| T07 | F2 | Add versioned durable journal and minimum recovery schema; atomic persistence, migration/corruption handling, history protection, and injected failure tests | T04, T22, T23 | TUNE-02, HIST-01, OPS-05 |
+| T08 | F2 | Integrate execution with journal and read-back verification; preserve unknown originals and separate effect/state confirmation | T03, T06, T07 | CAP-03, TUNE-02, TUNE-03 |
+| T09 | F2 | Implement explicit restoration order, applied-value comparison, conflicts, expiry, wake/relaunch reconciliation, and unresolved recovery | T08 | TUNE-04, TUNE-05, TUNE-06, HIST-01 |
+| T10 | F3 | Harden existing reclaim adapter: eligibility/identity rechecks, positive IDs, per-target errors, honest idle semantics and privileged-boundary evaluation | T05, T08 | CTRL-02, MON-01, CAP-02 |
+| T11 | F3 | Build evidence-backed discovery/privacy entries with search/outcome grouping and only verified read/write/guidance paths; document app/network/retention policies and evidence limits | T01, T04, T08, T24 | DISC-01, DISC-02, PRIV-01, PRIV-02, PRIV-03, OPS-07 |
+| T12 | F3 | Add measurement comparisons with workload context, signed deltas, counter-metrics, and neutral/worse/inconclusive results; replace `settle` benefit claims | T05, T08 | MEAS-01, MEAS-02 |
+| T13 | F3 | Implement one useful tuning recipe/session with preview, apply, active state, measurement, and eligible restoration | T09, T11, T12 | TUNE-01, TUNE-02, TUNE-03, TUNE-04, TUNE-05, TUNE-06, MEAS-01, MEAS-02 |
+| T14 | F4 | Add inference target/interface and fake runtime; hardware/readiness checks and support results; avoid forcing external-runtime setup for unsupported monitoring-only use | T02, T04, T06 | MLX-01 |
+| T15 | F4 | Implement model inventory/import/download, provenance/terms, resource checks, cancellation/recovery, and app-owned versus imported-file boundaries | T14, T07, T08, T25 | MLX-02, MLX-03, PRIV-03, OPS-06 |
+| T16 | F4 | Implement actor-owned session lifecycle, streamed generation, stop/new session/unload, typed failures and resource observations; integrate selected MLX backend | T14, T15, T08, T05 | MLX-04, MLX-05, MLX-07, MLX-08 |
+| T17 | F4 | Add supported tuning controls/defaults/bounds/reset and application timing; benchmark equivalent workloads with settings recorded | T16, T12 | MLX-06, MLX-07, MEAS-01, MEAS-02 |
+| T18 | F5 | Extract `AppModel`, notification/login/lifecycle services and menu-bar view; add shared native window scene and capability detail; implement the accepted six-section workspace | T04, T05; final integration T13, T17 | UX-01, CAP-04, DISC-01, MON-02 |
+| T19 | F5 | Connect active changes/history/conflict recovery and inference views; handle close/quit, unsaved work and pending restoration; correct notification state/copy/results | T09, T13, T17, T18 | UX-01, UX-02, HIST-01, TUNE-06, CTRL-01 |
+| T20 | F5 | Update `Package.swift`/`build.sh` for selected runtime and resource bundles, pin dependencies, package attribution, validate optional unsupported state; preserve `--no-install` | T02, T16, T19, T22 | MLX-01, MLX-04, MLX-08, UX-02, OPS-02 |
+| T21 | F5 | Run integrated accessibility, crash/conflict/cancellation/permission, compatibility, inference and overhead qualification; update README to shipped behavior | T10, T11, T13, T17, T19, T20, T26 | All 42 release requirements, including OPS-01 through OPS-08 |
+| T22 | F0 | Write bounded release/operations decisions: initial catalog/recipe/model, distribution path, data categories/retention/export, temporary end conditions and numeric budget method/targets; leave unanswered choices explicit | — | OPS-01, OPS-02, OPS-05, OPS-08 |
+| T23 | F2 | Add process-level writer ownership and crash-lock recovery, acting-user/scope validation, storage access rules and duplicate-instance behavior; define cross-user limits | T04, T22 | OPS-04, OPS-05 |
+| T24 | F3 | Add contextual permission coordination and explanation, denied/revoked behavior and manual recovery; wire prompts only to validated capability needs | T04, T06, T22 | OPS-07, CAP-02 |
+| T25 | F4 | Implement revision/provenance/integrity checks and safe model-import path handling; enforce selected custom-code/runtime trust policy before production loading | T02, T14, T22 | OPS-06, MLX-02, MLX-03 |
+| T26 | F5 | Validate chosen release signing/entitlements/install path; implement active-session upgrade/migration handling and removal/manual-recovery guidance; authenticate update artifacts if an updater is selected | T07, T09, T20, T22 | OPS-02, OPS-03 |
+
+T01 and T02 can proceed independently. T03 starts without either research task completing. F3 control/tuning and F4 inference can proceed independently once their foundation contracts work. A test-double inference UI may be explored early, but final readiness requires actual packaged inference.
+
+Task numbers are stable identifiers, not execution order: T22 is an early policy/decision task, T23 precedes persistent mutation ownership, and T25 precedes production model preparation. Policy drafts and storage/runtime prototypes can proceed while choices are pending; final acceptance depends on resolved policies. Public distribution work applies when that path is selected; no updater, App Store submission, or extra permission is implied by adding these tasks.
+
+## 5. First Implementation Slice
+
+Start with T01–T05 and T22, taking small integrated steps:
+
+1. Add failure-focused tests and the checked async runner; preserve the current panel while fixing misleading success/zero reporting and synchronous waits.
+2. Introduce capability contracts around the existing adapters, with actual evidence and support states rather than a speculative catalog.
+3. Publish timestamped, partial snapshots to the current UI and measure sampling overhead.
+4. Run the MLX feasibility/packaging spike and reversible-control research alongside these changes; record gates before importing production dependencies.
+5. Fix the release catalog and operational policy decisions before persistent mutation and production model loading. Define the actual supported scope without cutting the complete MLX workflow or other approved product areas.
+
+This establishes a reliable base without claiming full platform delivery. Next complete T06–T09 before making new reversible writes. T10 may need an earlier conservative patch if the existing privileged path cannot satisfy target checks; do not expand its authority while the boundary is unresolved.
+
+For a first reversible tuning candidate, evaluate an existing Siri setting or app-owned inference setting before searching for an undocumented system knob. A saved preference can be reversible while its agent restart remains a non-restorable side effect. The candidate must pass the exact restoration/benefit gates; it is not automatically approved as a useful recipe.
+
+## 6. Validation Plan
+
+Keep tests near the code they validate. Core tests use injected clocks, subprocess results, process identities, observers, and journal storage. They must not toggle real Siri settings, terminate OS helpers, prompt for administrator access, or download models as part of ordinary unit testing.
+
+- **Runner/observations:** nonzero exit, launch failure, timeout, cancellation, bounded output, partial permissions, stale snapshot, changing target, and malformed memory values.
+- **Capability/planner:** incompatible environments, permission limits, transitive prerequisites, cycles, conflicting writes, changed preconditions, and observation-only write rejection.
+- **Execution/journal:** failure before durable intent, crash after intent/before write, crash after write/before verification, duplicate execution requests, partial batches, corrupt/old records, and history cleanup with active recovery.
+- **Restoration:** correct original values, unknown originals, external modifications, ownership conflicts, dependency ordering, failed rollback, missed expiry, wake/relaunch reconciliation, and no blind replay of one-shot actions.
+- **Measurement:** unknown versus zero, missing coverage, signed changes, sampling windows, history bounds, model/workload context, and honest inconclusive results.
+- **Inference:** fake-runtime preparation/loading/streaming/stop/unload state transitions, download interruption, invalid import, insufficient resources, model-switch conflicts, settings timing, and record retention. Run real-model checks separately against the selected backend.
+- **Native UX/package:** keyboard/VoiceOver, long identifiers, resize, appearance, active-change visibility, window close/quit, login launch, notification denial, and a signed packaged launch outside the source checkout. Confirm actual Metal resources and unload behavior.
+- **Operational trust:** duplicate instances, stale writer ownership, different user identities, data-access permissions, redacted diagnostic export, model revision/integrity failure, unsafe import paths, denied/revoked access, and preserved functionality after denial.
+- **Upgrade/removal:** migration with active changes, incompatible adapter versions, interrupted upgrade, recovery from an older app version, and manual restoration when the app is unavailable. Test the selected public distribution path on a downloaded/quarantined bundle when applicable; a local ad-hoc build is not public-release evidence.
+- **Numeric budgets:** measure observation overhead, UI latency, storage/history bounds, cancellation/resource-release windows and idle/battery behavior on the declared environments; record thresholds and regressions without fabricating gains.
+
+During core work use `swift test` and focused `swift test --filter <Suite>`. Test the release bundle with `./build.sh --no-install`; after MLX selection, the script may call a validated Xcode build internally. Add an explicit opt-in real-model integration command with declared model/device requirements. Select the CI host/toolchain only after T02; no CI currently exists in this repository.
+
+Six passing baseline tests do not exercise nonzero process exits, real restoration, target races, model inference, packaging resources, or UI responsiveness. Those checks are necessary before declaring the respective tasks complete.
+
+## 7. Remaining Evidence Gates
+
+| Gate | Evidence needed | Blocks |
+| --- | --- | --- |
+| Additional macOS/privacy controls | Source, tested environment, permissions, affected features, effect verification and recovery semantics | Specific T11 entries and T13 recipes |
+| First reversible tuning workflow | Useful workload, known original state, functional verification, controlled comparison and conflict recovery | T13 acceptance |
+| MLX backend/version/build | Actual matched-tag prototype and packaged model lifecycle; toolchain, architecture, tokenizer/downloader and resources | Production T14–T17 and T20 |
+| Elevated execution boundary | Exact target validation at execution, typed outcomes, retained numeric-PID restrictions and residual race analysis | Privileged T10 acceptance |
+| Initial modality/concurrency | Accepted: text-only and one active model/session; verify enforcement | Model/session acceptance |
+| Storage and retention | App-owned paths, import ownership, retention defaults, download recovery, journal integrity and user-visible cleanup | T07/T15 release acceptance |
+| Workspace composition | Accepted six-section native window and menu summary; verify real UI states | Final T18/T19 UI |
+| Overhead/support budgets | Representative supported environments and sampling/inference measurements | T21 release qualification |
+| Bounded release catalog | Initial capability list, recipe, supported model workflow and acceptance matrix | T11/T13/T15 release scope |
+| Distribution/permissions | Direct distribution accepted; Developer ID/notarization and denied-access validation remain | T20/T24/T26 release acceptance |
+| Publisher identity | Habitusnet preferred; requested repository `habitusnet/ai-tweak-switch`; legal publisher, Apple organization team/certificate, owned domain/public bundle ID and support/privacy destinations unconfirmed | Public signing and publisher metadata; preserve preference/login continuity when identity changes |
+| Operational data policy | Per-category local storage/access, retention, diagnostic redaction/export and recovery-record protection | T07/T23 and any export feature |
+| Process/user ownership | Single-writer coordination, crash recovery and setting scope/acting identity | T23 and persistent mutation |
+| Model/runtime trust | Pinned sources/revisions, validation method, import boundaries and custom-code policy | T25/T15 production preparation |
+| Update/removal recovery | Active-session reconciliation, compatible migrations, manual recovery and selected update mechanism | T26 and public/update delivery |
+
+These gates do not block unrelated core contracts, parser fixes, observation work, or runtime research. Core observation, restoration, and inference stay independently testable.
+
+The first release must state precisely what “temporary” promises and which privacy outcomes are actually observable. A stored setting, enabled feature, process reading and network behavior are different evidence; the UI and release claims cannot substitute one for another. See the operational policies in `PRD.md` for the full contract.
+
+## 8. Scope and Handoff
+
+Retain the local native app, existing contributor guidance, system asset protections, AI read-only boundary, termination allowlist, and the complete MLX commitment. This plan adds no arbitrary shell executor, remote action catalog, plugin marketplace, unattended optimization rules, or always-on privileged daemon. A helper is considered only if the validated execution contract requires it.
+
+`PRD.md` owns outcomes and acceptance requirements; this file owns the source comparison and work dependencies; `SHAPE.md` owns proposed interaction behavior. Update task status and evidence as work lands. No implementation task is marked done solely because the proposed type or view exists.
+
+## 9. Implementation Evidence — 2026-10-13
+
+Accepted policy source: `DECISIONS.md`. Implementation is an owner alpha, not a qualified public release. `AGENTS.md` remains unchanged.
+
+- Core: bounded checked subprocesses, robust parsing, fresh PID/name/start-time/UID checks, partial memory readings, timestamped background snapshots, and capability descriptions.
+- Operations: versioned local journal, per-user process lock, durable intent before Siri writes, verified preference readback, explicit eligible restoration, recovery-preserving cleanup, and redacted export preview. Bare-PID administrator execution removed.
+- Workload: optional process-scoped idle-sleep assertion during inference, release after completion/cancellation, crash/relaunch reconciliation, explicit quit handling.
+- Native UI: Overview, Discover, Privacy, Tuning, Local AI, History, and menu-bar summary. Contextual notifications; no unsupported causation claim.
+- Inference: pinned native MLX backend, two revision-pinned model manifests, explicit network downloads with hash checks and file-level retry, data-only imports, streaming text, bounded settings, cancellation, context reset, unload/reload, manual transcript saving, and comparative run measurements.
+- Packaging: resource/Metal bundle inclusion and opt-in real-model smoke executable. Dependency lockfile is part of the reproducible source.
+
+Validation results are recorded in [VALIDATION.md](VALIDATION.md): 16 passing XCTest cases, successful ad-hoc release packaging/signature verification, both pinned models running in the bundled smoke workflow, and a real native import/load/generate/stop/unload check. No task is considered fully qualified solely because its UI exists. Typed general multi-action dependency planning, broader OS capability coverage, elevated target execution, full failure injection across mutation boundaries, exact performance budgets, older-OS/Intel qualification, and public signing/notarization remain release gates.
+
+### UI and Settings Hardening — 0.2.1
+
+Follow-up evidence: 24 passing XCTest cases, strict ad-hoc bundle verification, prepared small-model bundled lifecycle smoke, and live Settings/permission/AX checks. A serial journal actor preserves durable preparation ordering and offloads storage work; hourly maintenance retains unresolved recovery. Separate cleanup gates allow release after journal failure. Native Settings, full permission states, draft-preserving preparation, duplicate-submission guards, lazy transcript/history, buffered streaming, semantic headings, announcement requests, and MiB labels address the baseline audit findings. See [HARDENING.md](HARDENING.md).
+
+These changes advance T07/T18/T19/T23 evidence without completing their public-release gates. Actual OS approval/revocation, VoiceOver speech, expanded appearance/size coverage, long-session performance, real mutation failure injection, and installed/signed login eligibility still need qualification. The original audit score has not been reassessed.
+
+The 2026-10-14 [0.2.2 native polish pass](POLISH.md) adds shared reading/accessibility representations, wrapping action groups, long History title handling, visible prompt/action labels, and compact Settings with verified scroll access. The 24-case behavior suite and release packaging/signature checks passed. This advances T18/T19 evidence while retaining the appearance, minimum-size, VoiceOver, performance, and public-distribution qualification gates.
+
+### Connected Workload Journey — 0.3.0
+
+[WORKLOAD_JOURNEY.md](WORKLOAD_JOURNEY.md) connects observed conditions to preparation, generation, comparison, and release. Implemented: contextual Overview actions; a three-step Tuning plan; typed inference phases; three built-in and up to 12 validated personal presets; 20 ephemeral run records with actual conditions; qualified signed comparisons; draft-preserving repeats; distinct cancellation; and timestamped unload feedback. Detailed runtime errors cannot enter durable generation history. The general multi-action dependency planner and broader OS recipes remain separate work.
+
+Evidence: 34 passing tests, successful local packaging/strict signature verification, prepared small-model smoke lifecycle, and native generation/repeat/unload observations. This advances workload, inference, data-policy, and interface acceptance evidence without completing public-release gates. The finish review's scrolling/navigation finding remains open; unsuccessful layout/input experiments were removed. Owner-approved disposal and final-bundle recapture are complete; the navigation displacement persists and visual acceptance remains open. See [VALIDATION.md](VALIDATION.md) and the workload finish/design reports. This remains an owner alpha.
