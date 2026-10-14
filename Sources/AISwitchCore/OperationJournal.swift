@@ -1,0 +1,144 @@
+import Darwin
+import Foundation
+
+public struct OperationRecord: Codable, Identifiable, Sendable {
+    public enum State: String, Codable, Sendable {
+        case prepared, applied, restored, completed, cancelled, failed, needsReview, conflict
+        public var needsRecovery: Bool { [.prepared, .applied, .needsReview, .conflict].contains(self) }
+        public var label: String {
+            switch self {
+            case .prepared: return "Prepared"
+            case .applied: return "Applied"
+            case .restored: return "Restored"
+            case .completed: return "Completed"
+            case .cancelled: return "Cancelled"
+            case .failed: return "Failed"
+            case .needsReview: return "Needs review"
+            case .conflict: return "Conflict"
+            }
+        }
+    }
+    public let id: UUID
+    public let created: Date
+    public let capability: String
+    public let title: String
+    public let original: Bool?
+    public let intended: Bool?
+    public var state: State
+    public var detail: String
+
+    public init(capability: String, title: String, original: Bool? = nil, intended: Bool? = nil) {
+        id = UUID(); created = Date(); self.capability = capability; self.title = title
+        self.original = original; self.intended = intended; state = .prepared; detail = "Prepared; outcome not yet verified."
+    }
+}
+
+/// Hold the advisory lock for the lifetime of the mutation owner. A lock file's existence
+/// alone never proves ownership; the kernel releases flock on process termination.
+public final class OperationJournal {
+    private struct Envelope: Codable { let version: Int; let uid: uid_t; var records: [OperationRecord] }
+    public static var defaultDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("AI Switch", isDirectory: true)
+    }
+    public let directory: URL
+    public private(set) var canWrite: Bool
+    public private(set) var records: [OperationRecord]
+    private let descriptor: Int32
+    private var file: URL { directory.appendingPathComponent("operations.json") }
+
+    public init(directory: URL = OperationJournal.defaultDirectory) throws {
+        self.directory = directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        guard (try directory.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true else {
+            throw ControlError.message("The recovery directory must not be a symbolic link.")
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        let fd = open(directory.appendingPathComponent("writer.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw ControlError.message("Cannot open the mutation ownership lock.") }
+        descriptor = fd
+        canWrite = flock(fd, LOCK_EX | LOCK_NB) == 0
+        records = []
+        let location = directory.appendingPathComponent("operations.json")
+        do {
+            if FileManager.default.fileExists(atPath: location.path) {
+                guard (try location.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true else {
+                    throw ControlError.message("Recovery file is a symbolic link. No changes are allowed.")
+                }
+                let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: location))
+                guard envelope.version == 1, envelope.uid == getuid() else {
+                    throw ControlError.message("Recovery history belongs to another user or an unsupported version. Keep it for recovery with the previous app.")
+                }
+                records = envelope.records
+            }
+        } catch { close(fd); throw error }
+    }
+
+    deinit { close(descriptor) }
+
+    public func append(_ record: OperationRecord) throws {
+        try save(records + [record])
+    }
+
+    public func update(_ id: UUID, state: OperationRecord.State, detail: String) throws {
+        var next = records
+        guard let index = next.firstIndex(where: { $0.id == id }) else {
+            throw ControlError.message("Recovery record is missing; action stopped.")
+        }
+        next[index].state = state; next[index].detail = detail
+        try save(next)
+    }
+
+    public func prune(now: Date = Date(), clearResolved: Bool = false) throws {
+        let cutoff = now.addingTimeInterval(-30 * 86_400)
+        let retained = records.filter { $0.state.needsRecovery || (!clearResolved && $0.created >= cutoff) }
+        guard retained.count != records.count else { return }
+        try save(retained)
+    }
+
+    private func save(_ next: [OperationRecord]) throws {
+        guard canWrite else { throw ControlError.message("Another AI Switch instance owns changes. This instance is read-only.") }
+        do {
+            try persist(next)
+        } catch {
+            // A failed durable write may have replaced the disk file. Never allow a later
+            // write from stale in-memory history to erase that uncertain recovery intent.
+            canWrite = false
+            throw error
+        }
+    }
+
+    private func persist(_ next: [OperationRecord]) throws {
+        let encoded = try JSONEncoder().encode(Envelope(version: 1, uid: getuid(), records: next))
+        try encoded.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { throw ControlError.message("Could not confirm recovery history on disk. No new action was applied.") }
+        defer { close(fd) }
+        guard fsync(fd) == 0 else { throw ControlError.message("Recovery history could not be synchronized to disk.") }
+        // Persist the rename's directory entry as well as the new file contents.
+        let parent = open(directory.path, O_RDONLY)
+        defer { if parent >= 0 { close(parent) } }
+        guard parent >= 0, fsync(parent) == 0 else { throw ControlError.message("Recovery directory could not be synchronized.") }
+        records = next
+    }
+
+    /// Export excludes paths, original setting values, free-form details, and inference content.
+    public func redactedExport() throws -> Data {
+        struct Entry: Encodable { let date: Date; let capability: String; let state: String }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(records.map { Entry(date: $0.created, capability: $0.capability, state: $0.state.rawValue) })
+    }
+}
+
+public enum RestorationDecision: Equatable {
+    case restore(Bool), alreadyRestored, conflict, unavailable
+    public static func evaluate(original: Bool?, applied: Bool?, current: Bool?) -> Self {
+        guard let original, let applied, let current else { return .unavailable }
+        if current == original { return .alreadyRestored }
+        if current == applied { return .restore(original) }
+        return .conflict
+    }
+}

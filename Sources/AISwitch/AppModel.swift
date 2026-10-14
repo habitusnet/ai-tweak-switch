@@ -1,0 +1,738 @@
+import AISwitchCore
+import AISwitchInference
+import AppKit
+import CryptoKit
+import ServiceManagement
+import SwiftUI
+import UniformTypeIdentifiers
+import UserNotifications
+
+enum WorkspaceSection: String, CaseIterable, Identifiable {
+    case overview = "Overview", discover = "Discover", privacy = "Privacy", tuning = "Tuning", localAI = "Local AI", history = "History"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .overview: return "waveform.path.ecg"
+        case .discover: return "safari"
+        case .privacy: return "hand.raised"
+        case .tuning: return "slider.horizontal.3"
+        case .localAI: return "bubble.left.and.text.bubble.right"
+        case .history: return "clock.arrow.circlepath"
+        }
+    }
+}
+
+struct ChatLine: Identifiable {
+    enum State { case complete, streaming, stopped, failed }
+    let id = UUID()
+    let role: String
+    var text: String
+    var state: State = .complete
+    var contextEnded = false
+    var startsFreshContext = false
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var section: WorkspaceSection = .overview
+    @Published private(set) var snapshot: SystemSnapshot?
+    @Published private(set) var refreshing = false
+    @Published var message = "" {
+        didSet { if message != oldValue { announceStatus() } }
+    }
+    @Published private(set) var records: [OperationRecord] = []
+    @Published private(set) var busy = false
+    @Published private(set) var inferencePhase: InferencePhase = .idle
+    var inferenceState: String { inferencePhase.rawValue }
+    @Published private(set) var loadedName: String?
+    @Published private(set) var selectedDirectory: URL?
+    @Published private(set) var importedName: String?
+    @Published private(set) var progress = 0.0
+    @Published private(set) var progressDetail = ""
+    @Published private(set) var transcript: [ChatLine] = []
+    @Published private(set) var metrics: InferenceMetrics?
+    @Published private(set) var runs: [WorkloadRun] = []
+    @Published private(set) var savedPresets: [GenerationPreset] = []
+    @Published private(set) var releaseReadings: (before: ResourceObservation, after: ResourceObservation)?
+    @Published private(set) var reclaimResults: [ReclaimResult] = []
+    @Published var selectedModelID = ModelDescriptor.catalog.first?.id ?? ""
+    @Published var settings = InferenceSettings()
+    @Published var prompt = ""
+    @Published var keepAwake = false
+    @Published var freshContext = false
+    @Published private(set) var loginItemState: LoginItemState = .checking
+    @Published private(set) var notificationPermission: NotificationPermission = .checking
+    @Published private(set) var notificationsEnabled = false
+    @Published private(set) var permissionsBusy = false
+    @Published private(set) var recoveryStatus = "Opening recovery history…"
+    @Published var keepOff: Bool {
+        didSet { defaults.set(keepOff, forKey: "keepIntelligenceOff") }
+    }
+    @Published private(set) var libraryRoot: URL
+    @Published private(set) var canWrite = false
+    @Published var exportPreview: String?
+    private let journal: JournalService
+    private let defaults: UserDefaults
+    private let automaticMonitoring: Bool
+    private let captureResources: @Sendable () -> ResourceObservation
+    private var modelSessionID: UUID?
+    private var runtimeContextFresh = true
+    private var comparisonPrompt = ""
+    private var comparisonReferenceID: UUID?
+    private var journalRevision: UInt64 = 0
+    private var lastPruned = Date.distantPast
+    private var maintaining = false
+    private var permissionRefresh = false
+    private var lastPermissionCheck = Date.distantPast
+    private var announcementTask: Task<Void, Never>?
+    private var outputFlushTask: Task<Void, Never>?
+    private var pendingOutput = ""
+    private let runtime: any InferenceRuntime
+    private let assertion = WorkloadAssertion()
+    private var task: Task<Void, Never>?
+    private var timer: Timer?
+    private var wakeObserver: NSObjectProtocol?
+    private var lastPrompt = ""
+    private var notificationPending = false
+    private var quitting = false
+    var quitApproved = false
+    var openWorkspace: (() -> Void)?
+    let os = SystemSettings.osVersion()
+
+    init(runtime: any InferenceRuntime = NativeRuntime(),
+         journalDirectory: URL = OperationJournal.defaultDirectory,
+         defaults: UserDefaults = .standard, automaticMonitoring: Bool = true,
+         captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() }) {
+        self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
+        self.captureResources = captureResources
+        journal = JournalService(directory: journalDirectory)
+        keepOff = defaults.bool(forKey: "keepIntelligenceOff")
+        libraryRoot = defaults.url(forKey: "modelLibrary")
+            ?? journalDirectory.appendingPathComponent("Models", isDirectory: true)
+        if let data = defaults.data(forKey: "generationPresets.v1") {
+            do {
+                let loaded = try JSONDecoder().decode([GenerationPreset].self, from: data)
+                var checked: [GenerationPreset] = []
+                for preset in loaded {
+                    _ = try GenerationPreset.make(name: preset.name, settings: preset.settings, existing: checked)
+                    guard !checked.contains(where: { $0.id == preset.id }) else { throw ControlError.message("Duplicate saved preset identity.") }
+                    checked.append(preset)
+                }
+                savedPresets = checked
+            } catch { message = "Saved presets could not be read. Built-in settings remain available. \(error.localizedDescription)" }
+        }
+        Task {
+            do {
+                applyJournal(try await journal.open())
+                lastPruned = Date()
+            } catch {
+                applyJournal(await journal.snapshot())
+                recoveryStatus = "Recovery storage needs attention. New changes are disabled. \(error.localizedDescription)"
+                message = recoveryStatus
+            }
+        }
+        guard automaticMonitoring else { return }
+        refresh()
+        refreshPermissions()
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let visible = NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized }
+                if visible || Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= 30 { self.refresh() }
+                if Date().timeIntervalSince(self.lastPermissionCheck) >= 30 { self.refreshPermissions() }
+                self.maintainHistory()
+            }
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                            object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.applicationActivated() }
+        }
+    }
+
+    func applicationActivated() {
+        guard automaticMonitoring else { return }
+        refresh(); refreshPermissions(); maintainHistory()
+    }
+
+    private func applyJournal(_ value: JournalSnapshot) {
+        guard value.revision >= journalRevision else { return }
+        journalRevision = value.revision
+        records = value.records; canWrite = value.canWrite
+        recoveryStatus = value.canWrite ? "Recovery history ready"
+            : "New changes are disabled. Another instance may own recovery history, or storage needs attention. Monitoring and app-owned resource cleanup remain available."
+    }
+
+    private func maintainHistory() {
+        guard canWrite, !maintaining, !quitting, Date().timeIntervalSince(lastPruned) >= 3600 else { return }
+        maintaining = true
+        Task {
+            defer { maintaining = false }
+            do { applyJournal(try await journal.prune()); lastPruned = Date() }
+            catch {
+                applyJournal(await journal.snapshot())
+                recoveryStatus = "History cleanup could not finish. Older entries are retained. \(error.localizedDescription)"
+                message = recoveryStatus
+            }
+        }
+    }
+
+    private func announceStatus() {
+        announcementTask?.cancel()
+        guard automaticMonitoring, !message.isEmpty else { return }
+        let announcement = message
+        announcementTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard let self, self.message == announcement else { return }
+            NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
+                userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
+    }
+
+    var warning: Bool { Guard.shouldWarn(keepOff: keepOff, optedIn: snapshot?.intelligence) }
+    var recoveryRecords: [OperationRecord] { records.filter { $0.state.needsRecovery && $0.capability == "siri.preference" } }
+    var selectedModel: ModelDescriptor? { ModelDescriptor.catalog.first { $0.id == selectedModelID } }
+    var modelLibrary: ModelLibrary { ModelLibrary(root: libraryRoot) }
+    var hasAwakeAssertion: Bool { assertion.isActive }
+    var availability: ActionAvailability { ActionAvailability(canWrite: canWrite, busy: busy, quitting: quitting) }
+    var canAct: Bool { availability.canMutate }
+    var canRelease: Bool { availability.canRelease }
+    var launchAtLogin: Bool { loginItemState.isRegistered }
+    var notificationStatus: String {
+        notificationPermission.canDeliver && !notificationsEnabled ? "Allowed; delivery is disabled" : notificationPermission.label
+    }
+    var canGenerate: Bool { canAct && inferencePhase == .ready && loadedName != nil && NativeRuntime.readiness == nil }
+    var canLoad: Bool {
+        guard canAct, loadedName == nil, NativeRuntime.readiness == nil,
+              let folder = selectedDirectory ?? selectedModel.map({ modelLibrary.directory(for: $0) }) else { return false }
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("config.json").path)
+    }
+    var processList: [ProcInfo] { snapshot?.processes ?? [] }
+    var hasLastPrompt: Bool { !lastPrompt.isEmpty }
+    var presets: [GenerationPreset] { GenerationPreset.builtIns + savedPresets }
+    var comparisonReference: WorkloadRun? { runs.first { $0.id == comparisonReferenceID } }
+    var canRepeatConditions: Bool {
+        canGenerate && !comparisonPrompt.isEmpty && comparisonReference?.modelSession == modelSessionID
+    }
+    var latestComparison: RunComparison? {
+        guard runs.count >= 2 else { return nil }
+        return RunComparison.evaluate(reference: runs[runs.count - 2], candidate: runs[runs.count - 1])
+    }
+
+    func applyPreset(_ preset: GenerationPreset) {
+        guard canAct else { return }
+        settings = preset.settings
+        message = "\(preset.name) settings selected for the next generation. Context and idle-sleep options are unchanged."
+    }
+
+    @discardableResult func savePreset(named name: String) -> Bool {
+        guard canAct else { return false }
+        do {
+            let preset = try GenerationPreset.make(name: name, settings: settings, existing: savedPresets)
+            let next = savedPresets + [preset]
+            let data = try JSONEncoder().encode(next)
+            defaults.set(data, forKey: "generationPresets.v1"); savedPresets = next
+            message = "Preset saved locally. It contains generation settings, not prompts or conversations."
+            return true
+        } catch { message = error.localizedDescription; return false }
+    }
+
+    func removePreset(_ preset: GenerationPreset) {
+        guard canAct, savedPresets.contains(where: { $0.id == preset.id }) else { return }
+        let next = savedPresets.filter { $0.id != preset.id }
+        do {
+            defaults.set(try JSONEncoder().encode(next), forKey: "generationPresets.v1"); savedPresets = next
+            message = "Personal preset removed. Current generation settings were kept."
+        } catch { message = error.localizedDescription }
+    }
+
+    func repeatSameConditions() {
+        guard canRepeatConditions, let reference = comparisonReference else { return }
+        settings = reference.settings; keepAwake = reference.keepAwake
+        startGeneration(input: comparisonPrompt, parameters: reference.settings,
+                        reset: true, preventSleep: reference.keepAwake, preserveDraft: true)
+    }
+    func reading(_ feature: Feature) -> MemoryReading { MemoryReading(processList.filter { $0.feature == feature }) }
+    func status(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
+
+    func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            let next = await Task.detached(priority: .utility) { SystemSnapshot.capture() }.value
+            snapshot = next; refreshing = false
+            await checkNotification()
+        }
+    }
+
+    func refreshPermissions() {
+        guard !permissionRefresh else { return }
+        permissionRefresh = true
+        updateLoginStatus()
+        Task {
+            await readNotificationPermission()
+            permissionRefresh = false; lastPermissionCheck = Date()
+        }
+    }
+
+    private func updateLoginStatus() {
+        switch SMAppService.mainApp.status {
+        case .enabled: loginItemState = .enabled
+        case .requiresApproval: loginItemState = .approvalNeeded
+        case .notRegistered: loginItemState = .notRegistered
+        case .notFound: loginItemState = .unavailable
+        @unknown default: loginItemState = .unknown
+        }
+    }
+
+    private func readNotificationPermission() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined: notificationPermission = .notRequested
+        case .denied: notificationPermission = .denied
+        case .authorized: notificationPermission = .allowed
+        case .provisional: notificationPermission = .quiet
+        case .ephemeral: notificationPermission = .temporary
+        @unknown default: notificationPermission = .unknown
+        }
+        notificationsEnabled = settings.alertSetting == .enabled || settings.notificationCenterSetting == .enabled
+    }
+
+    func enableWarnings(_ enabled: Bool) {
+        guard canAct, !permissionsBusy else { return }
+        keepOff = enabled
+        guard enabled else { return }
+        permissionsBusy = true
+        Task {
+            defer { permissionsBusy = false }
+            await readNotificationPermission()
+            if notificationPermission == .notRequested {
+                do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) }
+                catch { message = "Could not request notifications. Review System Settings. \(error.localizedDescription)" }
+                await readNotificationPermission()
+            }
+            if !notificationPermission.canDeliver || !notificationsEnabled {
+                message = "In-app warnings are enabled. Notifications need permission or alert delivery in System Settings."
+            } else { await checkNotification() }
+        }
+    }
+
+    func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+    func openNotificationSettings() {
+        openSystemURL(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+    }
+
+    private func checkNotification() async {
+        guard canWrite, !notificationPending,
+              Guard.shouldNotify(keepOff: keepOff, optedIn: snapshot?.intelligence, os: os,
+                                 lastNotifiedOS: defaults.string(forKey: "notifiedOS")) else { return }
+        notificationPending = true; defer { notificationPending = false }
+        let center = UNUserNotificationCenter.current()
+        await readNotificationPermission()
+        guard notificationPermission.canDeliver, notificationsEnabled, keepOff else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Apple Intelligence preferences read as On"
+        content.body = "Your warning preference is active. Review Apple Intelligence in System Settings."
+        do {
+            try await center.add(UNNotificationRequest(identifier: "ai-on-\(os)", content: content, trigger: nil))
+            defaults.set(os, forKey: "notifiedOS")
+        } catch { message = "Could not schedule the notification: \(error.localizedDescription)" }
+    }
+
+    private func begin(_ record: OperationRecord) async throws {
+        guard canWrite else { throw ControlError.message("New changes require writable recovery history. Monitoring and resource cleanup remain available.") }
+        do { applyJournal(try await journal.append(record)) }
+        catch { applyJournal(await journal.snapshot()); throw error }
+    }
+    private func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
+        do { applyJournal(try await journal.update(record.id, state: state, detail: detail)) }
+        catch {
+            applyJournal(await journal.snapshot())
+            recoveryStatus = "Recovery history could not record the result. New changes are disabled; Unload and Clear remain available when work settles. \(error.localizedDescription)"
+            message = recoveryStatus
+        }
+    }
+
+    func setSiri(_ value: Bool) {
+        guard canAct, recoveryRecords.isEmpty else { return }
+        busy = true; message = "Checking and recording the original Siri preference…"
+        task = Task {
+            let original = await Task.detached { SystemSettings.siriEnabled() }.value
+            guard let original else { message = "Siri is Unknown. Open System Settings; no preference was written."; busy = false; return }
+            guard original != value else { message = "The preference already matches."; busy = false; refresh(); return }
+            let record = OperationRecord(capability: "siri.preference", title: "Siri preference \(value ? "On" : "Off")", original: original, intended: value)
+            do {
+                try await begin(record)
+                try await Task.detached {
+                    guard SystemSettings.siriEnabled() == original else { throw ControlError.message("Siri changed since the preview. Refresh before trying again.") }
+                    try SystemSettings.setSiri(value)
+                }.value
+                message = "Siri preference readback verified. Functional behavior is not independently verified. Restore is available in History."
+                await finish(record, state: .applied, detail: message)
+            } catch {
+                message = error.localizedDescription
+                if records.contains(where: { $0.id == record.id }) { await finish(record, state: .needsReview, detail: message) }
+            }
+            busy = false; refresh()
+        }
+    }
+
+    func restore(_ record: OperationRecord) {
+        guard canAct, record.capability == "siri.preference", record.state.needsRecovery else { return }
+        busy = true; message = "Checking the current value before restoring…"
+        task = Task {
+            do {
+                let result = try await Task.detached {
+                    let decision = RestorationDecision.evaluate(original: record.original, applied: record.intended,
+                                                                 current: SystemSettings.siriEnabled())
+                    if case .restore(let value) = decision { try SystemSettings.setSiri(value) }
+                    return decision
+                }.value
+                switch result {
+                case .restore, .alreadyRestored:
+                    message = "Original Siri preference verified."
+                    await finish(record, state: .restored, detail: message)
+                case .conflict, .unavailable:
+                    message = "Cannot safely restore the current preference. Review System Settings; no write was made."
+                    await finish(record, state: .conflict, detail: message)
+                }
+            } catch { message = error.localizedDescription; await finish(record, state: .needsReview, detail: message) }
+            busy = false; refresh()
+        }
+    }
+
+    func keepCurrent(_ record: OperationRecord) {
+        guard canAct else { return }
+        busy = true
+        task = Task {
+            await finish(record, state: .completed, detail: "User kept the current preference and dismissed restoration. No setting was changed.")
+            busy = false
+        }
+    }
+
+    func reclaim() {
+        guard canAct else { return }
+        let targets = processList.filter { Catalog.reclaimable.contains($0.name) }
+        guard !targets.isEmpty else { message = "No catalogued reclaimable helpers are running."; return }
+        let record = OperationRecord(capability: "helpers.reclaim", title: "Request helper termination")
+        busy = true
+        task = Task {
+            do { try await begin(record) } catch { message = error.localizedDescription; busy = false; return }
+            let results = await Task.detached { ProcessProbe.reclaim(targets) }.value
+            reclaimResults = results
+            let requested = results.filter { $0.outcome == .requested }.count
+            message = "Requested termination of \(requested) helper(s); \(results.count - requested) skipped or failed. Helpers can restart. No memory saving is guaranteed."
+            await finish(record, state: .completed, detail: results.map { "\($0.target.name): \($0.outcome.description)" }.joined(separator: "\n"))
+            busy = false; refresh()
+        }
+    }
+
+    func downloadModel() {
+        guard canAct, loadedName == nil, let model = selectedModel else { return }
+        let record = OperationRecord(capability: "mlx.download", title: "Prepare \(model.name)")
+        busy = true; inferencePhase = .downloading; progress = 0
+        let library = modelLibrary
+        task = Task {
+            do {
+                try await begin(record)
+                let folder = try await library.download(model) { [weak self] value, detail in
+                    await self?.receiveProgress(value, detail: detail)
+                }
+                try Task.checkCancellation()
+                selectedDirectory = folder; importedName = nil
+                message = "Model files verified against the pinned revision. Ready to load."
+                await finish(record, state: .completed, detail: "Verified \(model.id) at \(model.revision).")
+            } catch {
+                message = Task.isCancelled ? "Download stopped. Retry to reuse verified files." : error.localizedDescription
+                if records.contains(where: { $0.id == record.id }) { await finish(record, state: .failed, detail: message) }
+            }
+            busy = false; inferencePhase = .idle
+        }
+    }
+
+    func importModel() {
+        guard canAct, loadedName == nil else { return }
+        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
+        panel.message = "Select a complete data-only MLX folder. Imported files stay yours; AI Switch will never delete them."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importModel(from: url)
+    }
+
+    func importModel(from url: URL) {
+        guard canAct, loadedName == nil else { return }
+        busy = true; inferencePhase = .validating
+        task = Task {
+            do {
+                _ = try await Task.detached { try ModelValidation.inspect(url) }.value
+                selectedDirectory = url; importedName = url.lastPathComponent
+                message = "Imported folder validated for structure. Publisher identity and model quality are not verified."
+            } catch { message = error.localizedDescription }
+            busy = false; inferencePhase = .idle
+        }
+    }
+
+    func selectCatalogModel() {
+        guard !busy, loadedName == nil else { return }
+        importedName = nil; selectedDirectory = nil
+    }
+
+    func loadModel() {
+        guard canAct, loadedName == nil else { return }
+        let descriptor = importedName == nil ? selectedModel : nil
+        guard let folder = selectedDirectory ?? descriptor.map({ modelLibrary.directory(for: $0) }) else { return }
+        let name = importedName ?? descriptor?.name ?? "Imported model"
+        let record = OperationRecord(capability: "mlx.load", title: "Load \(name)")
+        busy = true; inferencePhase = .loading; message = "Validating weights and loading locally…"
+        task = Task {
+            do {
+                try await begin(record)
+                if let descriptor {
+                    try await Task.detached {
+                        for file in descriptor.files { try ModelValidation.verify(folder.appendingPathComponent(file.name), artifact: file) }
+                    }.value
+                }
+                try Task.checkCancellation()
+                try await runtime.load(directory: folder)
+                try Task.checkCancellation()
+                loadedName = name; selectedDirectory = folder; inferencePhase = .ready
+                modelSessionID = UUID(); runtimeContextFresh = true
+                comparisonPrompt = ""; comparisonReferenceID = nil; releaseReadings = nil
+                transcript = []; metrics = nil
+                message = "Model loaded. Prompts stay in this process; transcripts are not saved automatically."
+                await finish(record, state: .completed, detail: "Model loaded locally. Unload to release app-owned model resources.")
+            } catch {
+                await runtime.unload()
+                modelSessionID = nil
+                message = Task.isCancelled ? "Loading cancelled." : error.localizedDescription
+                inferencePhase = .idle
+                if records.contains(where: { $0.id == record.id }) { await finish(record, state: .failed, detail: message) }
+            }
+            busy = false; refresh()
+        }
+    }
+
+    func generate(repeatLast: Bool = false) {
+        guard canGenerate else { return }
+        let input = repeatLast ? lastPrompt : prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        startGeneration(input: input, parameters: settings, reset: freshContext || repeatLast || runtimeContextFresh,
+                        preventSleep: keepAwake, preserveDraft: repeatLast)
+    }
+
+    private func startGeneration(input: String, parameters: InferenceSettings, reset: Bool,
+                                 preventSleep: Bool, preserveDraft: Bool) {
+        guard canGenerate, let modelSession = modelSessionID, let modelName = loadedName else { return }
+        guard !input.isEmpty else { return }
+        guard input.utf8.count <= 16_384 else {
+            message = "Enter a prompt up to 16 KB. Your draft and existing conversation context were kept."
+            return
+        }
+        do { try parameters.validate() } catch { message = error.localizedDescription; return }
+        let record = OperationRecord(capability: "mlx.generation", title: "Local generation · \(loadedName ?? "model")")
+        let capture = captureResources
+        let fingerprint = SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+        busy = true; inferencePhase = .preparing
+        task = Task {
+            let before: ResourceObservation
+            do {
+                try await begin(record)
+                before = await Task.detached(priority: .utility) { capture() }.value
+                try Task.checkCancellation()
+                if preventSleep { try assertion.start() }
+            } catch {
+                message = Task.isCancelled ? "Generation preparation stopped. Your draft and conversation were kept." : error.localizedDescription
+                if records.contains(where: { $0.id == record.id }) {
+                    await finish(record, state: Task.isCancelled ? .cancelled : .failed, detail: message)
+                }
+                inferencePhase = .ready; busy = false
+                return
+            }
+            inferencePhase = .generating; lastPrompt = input
+            if !preserveDraft { prompt = "" }
+            transcript.append(ChatLine(role: "You", text: input, startsFreshContext: reset))
+            transcript.append(ChatLine(role: "AI Switch", text: "", state: .streaming))
+            metrics = nil
+            message = preventSleep ? "Generating locally. Idle sleep is prevented until this task ends." : "Generating locally. Normal macOS sleep behavior applies."
+            if reset { await runtime.clear() }
+            var outcome: OperationRecord.State = .completed
+            var runOutcome: RunOutcome = .completed
+            var resultDetail = "Generation completed. The model remains loaded."
+            do {
+                try await runtime.generate(prompt: input, settings: parameters) { [weak self] event in
+                    await self?.receive(event)
+                }
+                flushOutput()
+                if !transcript.isEmpty { transcript[transcript.count - 1].state = .complete }
+                runtimeContextFresh = false
+                message = "Generation finished. The model remains loaded for another turn."
+            } catch {
+                flushOutput()
+                outcome = Task.isCancelled ? .cancelled : .failed
+                runOutcome = Task.isCancelled ? .cancelled : .failed
+                runtimeContextFresh = true
+                if !transcript.isEmpty {
+                    transcript[transcript.count - 1].state = Task.isCancelled ? .stopped : .failed
+                    transcript[transcript.count - 1].contextEnded = true
+                }
+                message = Task.isCancelled ? "Generation stopped; runtime work settled. Conversation context was reset."
+                    : "\(error.localizedDescription) Conversation context was reset."
+                resultDetail = message
+            }
+            do { try assertion.stop() }
+            catch { message = error.localizedDescription; outcome = .needsReview; runOutcome = .needsReview; resultDetail = message }
+            let after = await Task.detached(priority: .utility) { capture() }.value
+            let run = WorkloadRun(id: record.id, modelSession: modelSession, modelName: modelName,
+                promptFingerprint: fingerprint, settings: parameters, freshContext: reset, keepAwake: preventSleep,
+                before: before, after: after, metrics: metrics, outcome: runOutcome, detail: resultDetail)
+            runs.append(run)
+            if runs.count > 20 { runs.removeFirst(runs.count - 20) }
+            if runOutcome == .completed, metrics != nil {
+                comparisonPrompt = input; comparisonReferenceID = run.id
+            }
+            let measured = metrics.map { "\($0.tokens) tokens; \(String(format: "%.1f", $0.tokensPerSecond)) tokens/s; \(String(format: "%.2f", $0.seconds)) s." } ?? "No completed generation metrics."
+            await finish(record, state: outcome, detail: "\(runOutcome.historySummary) \(measured) Limit \(parameters.maxTokens), temperature \(parameters.temperature), top-p \(parameters.topP), seed \(parameters.seed). \(reset ? "Fresh context." : "Continuing context.") No prompt or output stored.")
+            inferencePhase = .ready; busy = false; refresh()
+        }
+    }
+
+    func stop() {
+        guard busy, inferencePhase.canStop else { return }
+        task?.cancel(); inferencePhase = .stopping; message = "Stop requested. Waiting for active work to settle…"
+    }
+
+    private func receiveProgress(_ value: Double, detail: String) { progress = value; progressDetail = detail }
+    private func receive(_ event: InferenceEvent) {
+        switch event {
+        case .text(let text):
+            pendingOutput += text
+            guard outputFlushTask == nil else { return }
+            outputFlushTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                self?.flushOutput()
+            }
+        case .metrics(let value): flushOutput(); metrics = value.hasValidMeasurements ? value : nil
+        }
+    }
+
+    private func flushOutput() {
+        outputFlushTask?.cancel(); outputFlushTask = nil
+        if !pendingOutput.isEmpty, !transcript.isEmpty { transcript[transcript.count - 1].text += pendingOutput }
+        pendingOutput = ""
+    }
+
+    func unload() {
+        guard canRelease, loadedName != nil else { return }
+        busy = true; inferencePhase = .unloading
+        let capture = captureResources
+        task = Task {
+            let before = await Task.detached(priority: .utility) { capture() }.value
+            await runtime.unload()
+            let after = await Task.detached(priority: .utility) { capture() }.value
+            releaseReadings = (before, after)
+            modelSessionID = nil; runtimeContextFresh = true; comparisonPrompt = ""; comparisonReferenceID = nil
+            loadedName = nil; inferencePhase = .idle; busy = false
+            message = "Model references and MLX cache released. macOS memory readings may settle later."; refresh()
+        }
+    }
+
+    func clearConversation() {
+        guard canRelease else { return }
+        busy = true; inferencePhase = .clearing
+        task = Task {
+            await runtime.clear(); transcript = []; lastPrompt = ""
+            runtimeContextFresh = true; comparisonPrompt = ""; comparisonReferenceID = nil
+            inferencePhase = loadedName == nil ? .idle : .ready; busy = false
+        }
+    }
+
+    func chooseLibrary() {
+        guard canAct, loadedName == nil else { return }
+        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        panel.message = "Choose a folder for future downloads. Existing models will not be moved or deleted."
+        if panel.runModal() == .OK, let url = panel.url {
+            libraryRoot = url; defaults.set(url, forKey: "modelLibrary")
+            selectedDirectory = nil; importedName = nil
+        }
+    }
+
+    func removeModel() {
+        guard canAct, loadedName == nil, importedName == nil, let model = selectedModel else { return }
+        busy = true
+        let library = modelLibrary
+        task = Task {
+            do { try await library.remove(model); selectedDirectory = nil; message = "App-managed files for \(model.name) removed. Imported files were not touched." }
+            catch { message = error.localizedDescription }
+            busy = false
+        }
+    }
+
+    func setLaunchAtLogin(_ value: Bool) {
+        guard canAct, !permissionsBusy else { return }
+        permissionsBusy = true; busy = true
+        task = Task {
+            do {
+                // Registration and unregistration can contact a system service.
+                try await Task.detached {
+                    if value { try SMAppService.mainApp.register() } else { try await SMAppService.mainApp.unregister() }
+                }.value
+            } catch { message = "Could not change launch at login. Review Login Items in System Settings. \(error.localizedDescription)" }
+            updateLoginStatus(); permissionsBusy = false; busy = false
+        }
+    }
+    func openSettings(privacy: Bool = false) {
+        openSystemURL(privacy ? URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")! : SystemSettings.settingsURL)
+    }
+    private func openSystemURL(_ url: URL) {
+        if !NSWorkspace.shared.open(url) {
+            message = "Could not open System Settings. Open it from the Apple menu and navigate to the requested section."
+        }
+    }
+    func clearHistory() {
+        guard canAct else { return }
+        busy = true
+        task = Task {
+            do {
+                applyJournal(try await journal.prune(clearResolved: true)); lastPruned = Date()
+                message = "Resolved history cleared. Recovery records retained."
+            } catch { applyJournal(await journal.snapshot()); message = error.localizedDescription }
+            busy = false
+        }
+    }
+    func previewExport() {
+        Task {
+            do { exportPreview = String(decoding: try await journal.redactedExport(), as: UTF8.self) }
+            catch { message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
+        }
+    }
+    func saveText(_ text: String, name: String, type: UTType) {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = name; panel.allowedContentTypes = [type]
+        if panel.runModal() == .OK, let url = panel.url {
+            do { try text.write(to: url, atomically: true, encoding: .utf8); message = "Saved \(url.lastPathComponent)." }
+            catch { message = error.localizedDescription }
+        }
+    }
+    func saveTranscript() { saveText(transcript.map { "\($0.role):\n\($0.text)" }.joined(separator: "\n\n"), name: "AI Switch conversation.txt", type: .plainText) }
+
+    func requestQuit() {
+        guard !quitApproved else { NSApp.terminate(nil); return }
+        guard !quitting else { return }
+        if busy || loadedName != nil || !recoveryRecords.isEmpty || !transcript.isEmpty || !prompt.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Quit AI Switch?"
+            alert.informativeText = "Active work will stop and the model will unload. Unsaved conversations will be lost. \(recoveryRecords.count) Siri change(s) remain recorded for recovery; quitting does not restore them."
+            alert.addButton(withTitle: "Stop Work and Quit"); alert.addButton(withTitle: "Keep Open")
+            if !recoveryRecords.isEmpty { alert.addButton(withTitle: "Review Changes") }
+            let answer = alert.runModal()
+            if answer == .alertThirdButtonReturn { section = .history; openWorkspace?(); return }
+            guard answer == .alertFirstButtonReturn else { return }
+        }
+        let activeTask = task
+        activeTask?.cancel()
+        quitting = true
+        busy = true
+        Task {
+            await activeTask?.value
+            await runtime.unload()
+            do { try assertion.stop() } catch { message = error.localizedDescription; busy = false; quitting = false; return }
+            quitApproved = true; NSApp.terminate(nil)
+        }
+    }
+}

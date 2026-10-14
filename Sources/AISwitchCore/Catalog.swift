@@ -34,7 +34,7 @@ public enum Catalog {
         "SiriSetupSettingsIntents",
     ]
 
-    /// Helpers that only hold model memory and are relaunched on demand, so quitting one is safe.
+    /// Explicit helper allowlist. SIGTERM can interrupt work; idle state is not observable.
     /// Daemons that own state (modelmanagerd, intelligenceflowd, the Siri agent) are left alone.
     public static let reclaimable: Set<String> = [
         "TGOnDeviceInferenceProviderService",
