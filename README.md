@@ -1,29 +1,80 @@
 # AI Switch
 
-A menu-bar app for macOS that shows what Siri and Apple Intelligence cost in memory
-and lets you switch them down.
+A local native macOS workbench for understanding AI activity, inspecting privacy preferences, making traceable changes, and running MLX text inference. This is an **owner alpha**, not a qualified public release.
 
-| Control | What it really does |
-|---|---|
-| **Siri enabled** | Writes `Assistant Enabled` in `com.apple.assistant.support` (the preference System Settings uses) and restarts the Siri agent. |
-| **Apple Intelligence: On / Off / Unknown** | Read from the numeric feature keys in `com.apple.CloudSubscriptionFeatures.optIn`. That format is undocumented, so the app reads it but never writes it. **Open Settings…** opens the right page to change it. |
-| **Keep off — warn me…** | When ticked, the icon turns into a warning whenever Apple Intelligence reads On, with one notification per macOS version, because updates can opt you back in (`auto_opt_in`). |
-| **Free memory now** | Sends SIGTERM to idle inference helpers (see `Catalog.reclaimable`). macOS relaunches them when something asks, so the saving is temporary. |
-| **Quit as admin…** | Appears when a helper runs as the `_modelmanagerd` system user. Same SIGTERM, run through the standard macOS password prompt. Only process ids are passed, never strings. |
+Preferred public publisher: **Habitusnet**, with personal publication as a fallback. The private repository is [habitusnet/ai-tweak-switch](https://github.com/habitusnet/ai-tweak-switch); the app name remains AI Switch. This development build uses `local.groot.ai-switch`; public publisher and signing identities will be finalized before release.
 
-What it cannot do: delete the model files. They live under the SIP-protected
-`/System/Library/AssetsV2`. Turning Apple Intelligence off makes macOS purge them itself.
+## What works in this build
 
-Memory is the physical footprint (resident + compressed, what Activity Monitor calls Memory).
-Processes owned by a system user are read through `top(1)`.
+- A six-section native window: Overview, Discover, Privacy, Tuning, Local AI, and History, with a compact menu-bar companion.
+- Background AI-process sampling, memory-pressure observations, timestamps, and explicit unavailable readings.
+- Read-only Apple Intelligence opt-in inspection. Siri preference changes record the original value, check command results and readback, and expose recovery in History. Readback does not prove functional behavior.
+- Explicit SIGTERM requests for allowlisted same-user helpers after fresh PID/name/start-time/UID checks. Administrator termination is disabled pending a safe execution-time identity boundary. Helpers can restart; reclamation may interrupt work and does not guarantee a performance improvement.
+- Swift-native MLX text inference: download or import, validate, load, streaming conversation, bounded generation settings, Stop, context reset, unload, and repeated-run metrics. One model/session at a time.
+- Optional workload-scoped idle-sleep prevention; release when generation ends or is stopped. It does not override explicit sleep or lid-close sleep.
+- Durable local operation records, one mutation owner per user, contextual notifications, and redacted diagnostic export previews.
+- Native **Settings…** (`⌘,`) for startup, warning delivery, model storage, and recovery status. Login approval and notification permission remain distinct from requested preferences.
+- A connected **Prepare for Demanding Work** journey: contextual Overview actions, a local-workload plan in Tuning, explicit generation presets, captured run conditions, qualified comparisons, and visible unload observations.
 
-## Build
+## Build and run
+
+The pinned dependency graph requires Swift 6.3 or newer; this implementation is being qualified with **Xcode 27 / Swift 6.4 on Apple silicon**. The declared deployment target remains macOS 14, but older OS versions and Intel monitoring builds are not yet qualified. MLX inference requires Apple silicon and Metal.
 
 ```sh
-swift test          # core: catalog, opt-in parsing, guard, top parsing, live probe
-./build.sh          # release build → build/AI Switch.app → ~/Applications
-open ~/Applications/"AI Switch.app"
+# If the Metal compiler is missing:
+xcodebuild -downloadComponent MetalToolchain
+swift package resolve
+swift test
+./build.sh --no-install
+open "build/AI Switch.app"
 ```
 
-Process names come from macOS 27.0.1. After an OS update, check that the Apple Intelligence and
-Siri processes still show up under "Show processes", and add any new ones to `Catalog.swift`.
+The Swift Build engine compiles Metal resources with the current toolchain. `Package.resolved` locks transitive dependencies. `build.sh` copies resource bundles, model manifests, dependency pins, and license notices into the app and checks the signature. Default signing is ad-hoc for local development.
+
+`./build.sh` also installs into `~/Applications`. It refuses installation while AI Switch is running: quit normally first so active work settles. `--no-install` never replaces the installed app.
+
+## Local inference
+
+1. Open **Local AI**. Choose the small SmolLM2 option or Qwen2.5, and review the download size and linked terms.
+2. Select **Download / Verify**, or **Import Folder** for an existing compatible data-only MLX model. Network use occurs only when downloading.
+3. Select **Load Model**, choose bounded generation settings, enter a prompt, and **Generate**.
+4. Use **Stop** to request cancellation and wait for the runtime to settle. The app keeps the loaded model ready for another turn. **Unload** releases model references and the MLX cache.
+5. **Repeat Same Conditions** uses the last completed measured run's settings and idle-sleep option with fresh context, while preserving an unrelated draft and earlier output. A continuing-context reference offers **Start Fresh Reference** first. **Repeat Prompt with Current Settings** explores settings changes.
+6. **Measured runs** compares the latest two only when model-load identity, prompt, generation parameters, fresh context, idle-sleep option, token counts, valid metrics, and known starting memory pressure match. Differences otherwise remain inconclusive with reasons. Two samples are observations, not optimization guarantees; inspect answer quality separately.
+
+Built-in presets show their exact settings. You can save up to 12 personal presets in local app preferences; these contain generation parameters, without prompts, context, or the idle-sleep option. Settings apply to the next generation. Fresh-context runs keep earlier output visible; **Clear Conversation** resets the context and clears that transcript explicitly.
+
+Supported import layouts in this alpha are flat Llama/SmolLM2 and Qwen2 folders with JSON/tokenizer data and safetensors weights. Symbolic links, executable/custom-code layouts, missing shards, and malformed weight headers are rejected. Models above the conservative half-of-physical-RAM weight limit are refused; runtime memory may exceed file size. The rotating context cache is limited to 4,096 tokens.
+
+Opt-in real-model checks use a separate test library under `.build/smoke-models`; they do not change system settings or use the app's recovery journal:
+
+```sh
+./scripts/smoke.sh --download             # approximately 148 MB
+./scripts/smoke.sh --quality --download   # approximately 880 MB
+./scripts/smoke.sh                       # repeat with prepared files, offline
+```
+
+The smoke runner validates prepare/load/generate/reset/cancel/unload/reload using the release app's resource bundles. Downloads are pinned to immutable revisions; artifact SHA-256 or Git blob hashes are checked. Integrity is not publisher trust.
+
+## Data and recovery
+
+- App-owned recovery data lives in `~/Library/Application Support/AI Switch/`; the directory is user-scoped, with restrictive permissions. Journal version and user identity are checked before writes.
+- Resolved history older than 30 days is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records survive pruning and **Clear Resolved History**.
+- Recovery I/O runs on a serial actor. Durable intent must finish before a recorded mutation starts. Storage failure blocks new changes while keeping Stop, Unload, and ephemeral conversation cleanup available once active work settles.
+- Conversations stay in memory unless **Save Conversation** is explicitly used. Quitting loses unsaved conversations. No remote analytics or automatic diagnostic uploads are configured.
+- Up to 20 workload summaries stay in memory until quit, including captured settings, outcomes, and timestamped app-footprint readings. Prompt identities are used only in memory for comparison and are excluded from operation history and diagnostic exports. Unload observations describe this app's footprint, without attributing all changes to model release.
+- Models default to the `Models` subdirectory; **Choose Library** changes future download storage without moving existing files. Cleanup requires a matching app ownership receipt. Imported originals are never removed by app cleanup.
+- A pending Siri change is **not automatically restored on quit**. Open History to restore the recorded original, keep the current value, or inspect System Settings. Unknown state blocks restoration. Equal-value comparisons cannot detect an external change away and back again.
+- On relaunch, prior process-scoped workloads are reconciled without replay. Persistent Siri recovery intent remains available. Do not remove recovery files before resolving changes.
+
+Before updating, stop inference, review recovery entries, and quit. Keep the data directory when replacing the app. Incompatible/corrupt journals fail closed and are not overwritten. Before uninstalling, restore desired Siri preferences in History or System Settings; deleting the app does not restore preferences or remove model files. A model unloaded from the app may not disappear immediately from macOS's aggregate memory readings.
+
+Version 0.3.0 adds a distinct Cancelled operation outcome. Older builds may refuse history containing that outcome. Keep the newer build for recovery rather than deleting history to make a downgrade work; downgrade compatibility is not qualified.
+
+## Public release gates
+
+The developer can sign with `SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install`. `NOTARY_PROFILE=<existing-keychain-profile> ./scripts/notarize.sh` submits and staples a signed bundle; it has not been run without release credentials. A downloaded/quarantined copy must still be tested before publication.
+
+Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and public signing/notarization. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
+
+See [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), and [native design system](DESIGN.md).

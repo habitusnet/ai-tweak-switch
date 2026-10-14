@@ -18,6 +18,9 @@ public enum SystemSettings {
     public static func setSiri(_ on: Bool) throws {
         try run("/usr/bin/defaults", ["write", siriDomain, siriKey, "-bool", on ? "true" : "false"])
         _ = try? run("/usr/bin/killall", ["Siri"])
+        guard siriEnabled() == on else {
+            throw ControlError.message("Siri preference readback did not match. Inspect System Settings before retrying.")
+        }
     }
 
     public static func optInValues() -> [String: Any] {
@@ -34,7 +37,7 @@ public enum SystemSettings {
     /// true = some feature opted in, false = all present ones opted out, nil = no feature keys
     /// (the format is undocumented, so "unknown" is an honest answer rather than "off").
     public static func intelligenceOptedIn(_ values: [String: Any]) -> Bool? {
-        let flags = values.filter { $0.key.allSatisfy(\.isNumber) }.compactMap { ($0.value as? NSNumber)?.boolValue }
+        let flags = values.filter { !$0.key.isEmpty && $0.key.allSatisfy(\.isNumber) }.compactMap { ($0.value as? NSNumber)?.boolValue }
         return flags.isEmpty ? nil : flags.contains(true)
     }
 
@@ -45,19 +48,16 @@ public enum SystemSettings {
 
     @discardableResult
     static func run(_ tool: String, _ args: [String]) throws -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        p.waitUntilExit()
-        return p.terminationStatus
+        let result = try CommandRunner.run(tool, args)
+        guard result.status == 0 else {
+            throw ControlError.message("\((tool as NSString).lastPathComponent) failed (\(result.status)): \(result.error.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        return result.status
     }
 }
 
 /// "Keep Apple Intelligence off": warn whenever it is on, notify once per OS version
-/// (an update is what silently turns it back on).
+/// without attributing the observed setting to an unverified cause.
 public enum Guard {
     public static func shouldWarn(keepOff: Bool, optedIn: Bool?) -> Bool {
         keepOff && optedIn == true

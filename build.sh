@@ -1,18 +1,35 @@
 #!/bin/bash
-# Build AI Switch.app (release), ad-hoc sign it, and install to ~/Applications.
-#   ./build.sh            build + install
-#   ./build.sh --no-install
+# Build a native macOS bundle, including SwiftPM resources and MLX Metal libraries.
+# Development: ./build.sh --no-install
+# Optional Developer ID signing: SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install
 set -euo pipefail
 cd "$(dirname "$0")"
-
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/AISwitch"
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--no-install" ) ]]; then
+  echo "Usage: ./build.sh [--no-install]" >&2
+  exit 2
+fi
+if ! xcrun metal --version >/dev/null 2>&1; then
+  echo "Missing Metal compiler. Install Apple's component: xcodebuild -downloadComponent MetalToolchain" >&2
+  exit 1
+fi
+swift build -c release --build-system swiftbuild
+BIN_DIR="$(swift build -c release --build-system swiftbuild --show-bin-path)"
 APP="build/AI Switch.app"
-
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
-cp "$BIN" "$APP/Contents/MacOS/AISwitch"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+STAGED="build/AI Switch.staging.app"
+# Only generated staging output is replaced while compiling/signing.
+rm -rf "$STAGED"
+mkdir -p "$STAGED/Contents/MacOS" "$STAGED/Contents/Resources"
+cp "$BIN_DIR/AISwitch" "$STAGED/Contents/MacOS/AISwitch"
+for resource in "$BIN_DIR"/*.bundle; do
+  [[ -d "$resource" ]] || continue
+  cp -R "$resource" "$STAGED/Contents/Resources/"
+done
+if [[ ! -f "$STAGED/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" &&
+      ! -f "$STAGED/Contents/Resources/mlx-swift_Cmlx.bundle/default.metallib" ]]; then
+  echo "MLX Metal library missing from build products; refusing to package an incomplete inference app." >&2
+  exit 1
+fi
+cat > "$STAGED/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -20,19 +37,38 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>local.groot.ai-switch</string>
   <key>CFBundleExecutable</key><string>AISwitch</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.3.0</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
-echo "built: $APP"
-
+cp Package.resolved "$STAGED/Contents/Resources/Dependencies.resolved.json"
+mkdir -p "$STAGED/Contents/Resources/DependencyLicenses"
+for package in .build/checkouts/*; do
+  [[ -d "$package" ]] || continue
+  for license in "$package"/LICENSE "$package"/LICENSE.txt "$package"/LICENSE.md; do
+    [[ -f "$license" ]] || continue
+    cp "$license" "$STAGED/Contents/Resources/DependencyLicenses/$(basename "$package")-$(basename "$license")"
+  done
+done
+if [[ -n "${SIGNING_IDENTITY:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$STAGED"
+else
+  codesign --force --sign - "$STAGED"
+fi
+codesign --verify --strict "$STAGED"
+rm -rf "$APP"
+mv "$STAGED" "$APP"
+echo "Built: $APP"
 if [[ "${1:-}" != "--no-install" ]]; then
-  mkdir -p ~/Applications
-  pkill -x AISwitch 2>/dev/null || true
-  rm -rf ~/Applications/"AI Switch.app"
-  cp -R "$APP" ~/Applications/
-  echo "installed: ~/Applications/AI Switch.app  (open it: open ~/Applications/'AI Switch.app')"
+  if pgrep -x AISwitch >/dev/null; then
+    echo "Quit AI Switch first so active work settles and recovery history remains consistent. Then rerun the installer." >&2
+    exit 1
+  fi
+  mkdir -p "$HOME/Applications"
+  rm -rf "$HOME/Applications/AI Switch.app"
+  cp -R "$APP" "$HOME/Applications/"
+  echo "Installed: $HOME/Applications/AI Switch.app"
 fi

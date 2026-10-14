@@ -21,6 +21,7 @@ final class CoreTests: XCTestCase {
             ["107146490": NSNumber(value: 0), "auto_opt_in": NSNumber(value: 1)]), false)
         XCTAssertNil(SystemSettings.intelligenceOptedIn(["auto_opt_in": NSNumber(value: 1)]))
         XCTAssertNil(SystemSettings.intelligenceOptedIn([:]))
+        XCTAssertNil(SystemSettings.intelligenceOptedIn(["": NSNumber(value: 1)]))
     }
 
     func testGuardWarnsWhenOnAndNotifiesOncePerOS() {
@@ -50,7 +51,8 @@ final class CoreTests: XCTestCase {
     func testSnapshotSeesLiveCataloguedProcesses() throws {
         let snap = ProcessProbe.snapshot()
         try XCTSkipIf(snap.isEmpty, "no Siri or Apple Intelligence process running")
-        XCTAssertTrue(snap.allSatisfy { $0.footprint != nil }, "every catalogued process should report a footprint")
+        XCTAssertTrue(snap.allSatisfy { $0.pid > 0 && Catalog.feature(of: $0.name) != nil })
+        // Cross-user memory may legitimately be unavailable on a supported system.
         for p in snap { print("live:", p.feature.rawValue, p.name, p.footprint?.megabytes ?? "-") }
     }
 }

@@ -1,0 +1,134 @@
+[
+  {
+    "id": "mlx-community/SmolLM2-135M-Instruct-8bit",
+    "name": "SmolLM2 \u00b7 135M",
+    "revision": "0f0d9b8218915bc34d401e1a340b8c049d300d5e",
+    "files": [
+      {
+        "name": "README.md",
+        "size": 965,
+        "digest": "1ebbdf6d12c36165f3c291974a8e296562039c3c",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "config.json",
+        "size": 1097,
+        "digest": "3fc6789433d2493046392d99ca3fe5249e2d1f90",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "merges.txt",
+        "size": 466391,
+        "digest": "69503b13f727ba3812b6803e97442a6de05ef5eb",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "model.safetensors",
+        "size": 143030401,
+        "digest": "ec569c771e56424636be99625aba9031abc525a68a5f4ab16d678eca96fef12c",
+        "algorithm": "sha256"
+      },
+      {
+        "name": "model.safetensors.index.json",
+        "size": 48979,
+        "digest": "dcae9bf3e7a3071a0229270951adeff679fbe3e6",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "special_tokens_map.json",
+        "size": 655,
+        "digest": "44719d2e365acac0637fd25a3acf46494ca45940",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "tokenizer.json",
+        "size": 3522656,
+        "digest": "a7d434dcaa7ae62910bed536fb292282905c9b44",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "tokenizer_config.json",
+        "size": 3764,
+        "digest": "76b6b266c3d0a53828e0fdd281dd9bb76d0bed78",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "vocab.json",
+        "size": 800662,
+        "digest": "0ad5ecc2035b7031b88afb544ee95e2d49baa484",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "note": "Small download for checking the workflow; limited answer quality.",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+    "name": "Qwen2.5 \u00b7 1.5B",
+    "revision": "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
+    "files": [
+      {
+        "name": "README.md",
+        "size": 748,
+        "digest": "0a8005b4dede12c63ec8edfaa107c2e5af23cdef",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "added_tokens.json",
+        "size": 605,
+        "digest": "482ced4679301bf287ebb310bdd1790eb4514232",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "config.json",
+        "size": 784,
+        "digest": "d2741b5d6d48fa6f2ada841a2d6deb8a20137e5f",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "merges.txt",
+        "size": 1671853,
+        "digest": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "model.safetensors",
+        "size": 868628559,
+        "digest": "0979f33d1bc58afcf696d13f57977644e7b11a6f0eec3e631d8e9463d18c0717",
+        "algorithm": "sha256"
+      },
+      {
+        "name": "model.safetensors.index.json",
+        "size": 51569,
+        "digest": "87eb58d416654c6c0ef987be30f6981a3176ffae",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "special_tokens_map.json",
+        "size": 613,
+        "digest": "ac23c0aaa2434523c494330aeb79c58395378103",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "tokenizer.json",
+        "size": 7031673,
+        "digest": "d24314ef7f0afd1b678c2e24c767e19f24f86b0e",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "tokenizer_config.json",
+        "size": 7308,
+        "digest": "482ccbc1096b0e9400e86e33f189681c2aebdab9",
+        "algorithm": "git-sha1"
+      },
+      {
+        "name": "vocab.json",
+        "size": 2776833,
+        "digest": "4783fe10ac3adce15ac8f358ef5462739852c569",
+        "algorithm": "git-sha1"
+      }
+    ],
+    "note": "Larger instruction model; more memory and longer preparation.",
+    "license": "Apache-2.0"
+  }
+]

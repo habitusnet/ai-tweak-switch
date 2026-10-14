@@ -1,0 +1,84 @@
+# Owner Alpha Validation
+
+Validated on 2026-10-13. This records evidence for the implemented owner alpha, not qualification of every requirement in the expanded PRD.
+
+## Environment and Build
+
+- Apple silicon (`arm64`), macOS 27.0.1, 24 GiB physical memory.
+- Xcode 27.0 (27A266a), Swift 6.4. Apple's Metal Toolchain component was installed to compile MLX shaders.
+- Package minimum: Swift tools 6.3, declared macOS deployment target 14. Older macOS versions and Intel builds remain unqualified.
+- Direct pins: MLX Swift LM 3.32.3, MLX Swift 0.32.3, Swift Transformers 1.3.0. Transitive versions are in `Package.resolved`.
+- `./build.sh --no-install` succeeded, producing `build/AI Switch.app` version 0.2.0. The bundle includes core/model resources, `default.metallib`, tokenizer resources, dependency pins, and license notices.
+- `codesign --verify --strict "build/AI Switch.app"` passed. Signing is ad-hoc; Developer ID signing and notarization were not performed. The installed app was not replaced.
+- `git diff --check`, shell syntax checks, and design-sidecar JSON parsing passed. Existing `AGENTS.md` was preserved (SHA-256 `9da5e1d43931c6eaedb0c5dbd15d603e483a066e1ed4264e7512f41b3958d677`).
+
+## Core Tests
+
+`swift test`: **16 XCTest cases, zero failures**. Coverage includes catalog boundaries, numeric preference keys, warning logic, memory parsing, live probes, invalid numeric PIDs, stale target rejection without signaling, partial memory readings, subprocess nonzero exits/timeouts, journal locking/persistence/retention, corrupt journals, failed-write ownership shutdown, restoration preconditions, and unsafe model imports.
+
+These tests do not mutate live Siri settings or terminate live helpers. Real setting effects, termination outcomes, and every crash boundary remain separate integration checks.
+
+## Bundled Real-Model Checks
+
+The opt-in smoke runner used a separate bundle containing the release app's resources and downloaded only into `.build/smoke-models`.
+
+| Model | Immutable revision | Evidence |
+| --- | --- | --- |
+| SmolLM2-135M-Instruct-8bit | `0f0d9b8218915bc34d401e1a340b8c049d300d5e` | Download, artifact hashes, structure validation, load, text generation and metrics, context reset, observed cancellation, unload, reload, final unload passed |
+| Qwen2.5-1.5B-Instruct-4bit | `8b403126fc14f14cfc99bb4cfa72ecbc129ea677` | Download, artifact hashes, structure validation, load, text generation and metrics, context reset, unload, reload, final unload passed; test response finished before cancellation arrived |
+
+The small run produced 32 tokens at about 439.8 tokens/s; Qwen produced 9 tokens at about 125.0 tokens/s. These short smoke observations demonstrate execution, not a benchmark, quality rating, cancellation deadline, or optimization gain. Memory release is not certified by dropping references alone; broader measurements remain required.
+
+## Native Interface Check
+
+The packaged app opened with real system readings. All six destinations were inspected and baseline screenshots saved under `.impeccable/review/`. The final app was exercised through **Import → Load → Generate → Stop → Unload**, using the prepared small model without another download. Cancellation settled to Ready and visibly marked the response as stopped with a context-reset boundary. The disposable test conversation was cleared; the model was unloaded.
+
+Native accessibility observations confirmed Temperature and Top-p labels/values and the disabled Load prerequisite explanation. Source review corrected a changing Siri confirmation target, interrupted-output presentation, slider labels, and opening recovery from Quit. The 16 KB prompt limit is checked before journal, draft, or transcript changes.
+
+The independent finish reviewer returned **ship for the listed fixes** after inspecting corrected 1060 × 740 captures and source/AX evidence. All four fixes and the prompt guard were resolved at that scope. This is not whole-product, all-window-size, or VoiceOver certification.
+
+The screenshot service initially rejected capture because its approval reviewer reported exhausted credits; a later retry succeeded. Some final captures included an extra white canvas, so exact crops of the app portion were saved as `*-final-window.png`. They are evidence of the pictured viewport/state only. No web detector was run on native SwiftUI code.
+
+## Remaining Qualification
+
+- Broader hardware and macOS coverage, dark appearance, resizing, full keyboard/VoiceOver flows, and menu-panel behavior beyond source inspection.
+- Live Siri effects and recovery under external changes; failure injection around real mutations and migrations. Boolean value comparison cannot detect an external change away and back.
+- Elevated helper termination remains disabled. Same-user PID/start-time/name checks narrow stale-target risk but are not an atomic kernel identity-and-signal operation.
+- Measured idle CPU, UI response, energy, storage growth, cancellation deadlines, and resource-release windows. Provisional targets remain targets.
+- Power-assertion behavior under actual sleep/wake, denial/revocation, and extended workloads.
+- Public Developer ID signing, notarization, downloaded/quarantined-bundle checks, and supported update/removal recovery.
+- General multi-action dependency planning and additional system/privacy controls beyond the initial bounded catalog.
+
+No public release, commit, push, or app installation was performed. See `DECISIONS.md` for accepted scope and `IMPLEMENTATION_PLAN.md` for work remaining.
+
+## Hardening Follow-up — 0.2.1
+
+On 2026-10-13, `swift test` passed **24 XCTest cases** (21 core, three app-model tests), zero failures. New tests cover permission-state distinctions, HTTP recovery messages, recovery-preserving retention, journal revisions/write failure, and independent cleanup gates. App-model regressions inject preparation/result persistence failures, assert durable intent before runtime execution, prevent duplicate generation, preserve oversized emoji drafts, verify output flushing and Clear/Unload after journal failure, and cancel preparation without consuming the draft.
+
+`./build.sh --no-install` succeeded for **0.2.1**, build 3. `codesign --verify --strict "build/AI Switch.app"` passed. `./scripts/smoke.sh` reused prepared SmolLM2 files without downloading and passed prepare/validate/load/generate/clear/cancel/unload/reload. The short run observed 32 tokens at about 475.9 tokens/s; this remains execution evidence, not a benchmark. The earlier Qwen evidence above applies to 0.2.0; Qwen was not rerun for this UI/persistence batch.
+
+The final packaged app opened Settings using `⌘,`. A live permission refresh preserved the truthful **Unavailable** login-service and **Not requested** notification labels without requesting permission. Settings and workspace headings were exposed in AX; locale-formatted MiB was visible. Light-appearance Settings was inspected visually. The development login-service eligibility remains unresolved for installed/signed distribution.
+
+Journal I/O now runs on a serial actor, retention checks run hourly while writable, and lazy content plus 50 ms streaming buffers reduce eager work. These structural changes have not been certified against performance budgets. VoiceOver speech, dark/high-contrast/minimum-size layouts, real OS permission transitions, and actual hourly expiry remain qualification work. No live system preferences, helper termination, public signing, installation, commit, or push was performed in this batch. `AGENTS.md` retains the hash recorded above. See [HARDENING.md](HARDENING.md) and the [audit follow-up](UI_SETTINGS_AUDIT.md).
+
+## Native Polish Follow-up — 0.2.2
+
+On 2026-10-14, **24 XCTest cases passed**, zero failures. `./build.sh --no-install` packaged 0.2.2, build 4; strict ad-hoc signature verification passed. Subsequent accessibility-only corrections compiled successfully in the final release build. No model/runtime behavior changed and no new real-model smoke run was performed.
+
+Live inspection covered all six sections, Settings, and the menu companion. Confirmation verified the compact 580 × 630-point Settings content area and scrolling to recovery information, aligned permission values, wrapped long History identifiers, heading semantics, visible Prompt/Clear Conversation labels, and disabled inference prerequisites. Final Overview and Settings AX trees retain every reading's label and value in native static text. Raw evidence is under `.impeccable/review/polish/`; some screenshots contain extra white canvas.
+
+Drag-based resize attempts did not establish a minimum-size viewport. Dark/high-contrast appearance, adaptive fallback layouts, VoiceOver speech/full keyboard traversal, and real permission transitions remain unqualified. No system preferences, authorization, login registration, helper termination, recovery-history deletion, installation, commit, or push occurred. `AGENTS.md` remains unchanged. See [POLISH.md](POLISH.md) for scope and limits.
+
+## Workload Journey — 0.3.0
+
+On 2026-10-14, **34 XCTest cases passed** (21 core, 13 app), zero failures. The new cases exercise signed comparison regressions; changed, unknown, invalid, interrupted, or unequal-token conditions; captured settings and draft-preserving repeats; cancellation/context reset; preset validation and persistence; the 20-run memory bound; and exclusion of prompt-echoing runtime errors from durable history. Swift's build system reported one debug MLX bundle-node warning; the final release build has no compiler warnings.
+
+`./build.sh --no-install` packaged **0.3.0, build 5** and strict ad-hoc signature verification passed. The prepared small-model smoke workflow passed generation, context reset, cancellation, unload, and reload. No download was required. Short timings are execution evidence, not a performance benchmark.
+
+Native checks exercised the connected Overview → Tuning → Local AI path, imported and loaded the prepared SmolLM2 folder, generated, repeated recorded conditions while retaining an unrelated draft and prior output, and unloaded. Before the final input/layout experiments, two 51-token runs observed 423.5 and 418.4 tokens/s; the UI correctly showed **-1.2%**, without claiming optimization. Unload observations included 242 → 87 MiB of app footprint, explicitly qualified by sampling times and no guaranteed recovered-memory claim. These observations include the app/runtime and do not isolate causation. Test transcripts were cleared and models unloaded.
+
+The finish review requested release-feedback prominence and stable scrolling/navigation. Release feedback now appears beside current model-session controls and ahead of older measured results. Section changes reset the detail scroll view. **Navigation remains an open finding:** native captures after prompt focus/scroll show sidebar/title-bar displacement and sometimes disagree with AX scroll position. Window zoom redraws correctly; restoration can reproduce the displacement. Disabling sidebar scrolling, replacing its container, and changing the input did not establish a fix; those experiments were removed. Root cause is unproved.
+
+Evidence under `.impeccable/review/workload/` includes experimental states; the original comparison/release filenames remain superseded. After the owner explicitly approved disposal, the final bundle reopened with an empty draft/transcript and retained native controls. New `*-current` and `*-visible-controls` captures record final-package generation/repeat/unload checks. The receipt visibly showed 245 → 88 MiB with its sampling caveat; history expansion was also exercised. Navigation displacement persisted, including during the attempted visible-control flow; root cause remains unproved. The verification model was unloaded, transcript cleared, and the app quit normally; no AISwitch process remained. Approval is resolved. The updated finish reviewer scored release-feedback content/ordering resolved; navigation remains unresolved and the scoped disposition is fix and recapture for navigation. Build, tests, and smoke checks remain independently valid. See [WORKLOAD_FINISH_REVIEW.md](WORKLOAD_FINISH_REVIEW.md) for the scoped disposition and [WORKLOAD_DESIGN_REVIEW.md](WORKLOAD_DESIGN_REVIEW.md) for conformity.
+
+Run summaries and prompt fingerprints stay in memory; personal presets persist only generation parameters. Durable generation history uses fixed outcome descriptions, excluding echoed errors. New `cancelled` journal records are not qualified for older-build downgrade; retain a newer build for recovery. Dark/high-contrast/minimum-size, full keyboard/VoiceOver, actual sleep/permission transitions, broader hardware/OS support, resource/performance budgets, and public distribution remain gates. No live OS writes, helper termination, protected asset deletion, installation, commit, or push occurred; `AGENTS.md` retains its recorded hash.
