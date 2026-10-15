@@ -63,3 +63,34 @@ final class OverviewNextStepTests: XCTestCase {
         XCTAssertEqual(model.nextStep, .reviewPrivacy)
     }
 }
+
+final class HistoryEntryTests: XCTestCase {
+    private func record(_ capability: String, _ title: String, _ state: OperationRecord.State) -> OperationRecord {
+        var record = OperationRecord(capability: capability, title: title); record.state = state; return record
+    }
+
+    func testConsecutiveResolvedGenerationsGroupAndOthersStaySeparate() {
+        let records = [
+            record("mlx.generation", "Local generation · A", .completed),
+            record("mlx.generation", "Local generation · A", .cancelled),
+            record("mlx.generation", "Local generation · A", .failed),
+            record("mlx.generation", "Local generation · A", .completed),
+            record("mlx.load", "Load A", .completed),
+            record("mlx.generation", "Local generation · B", .completed),
+            record("mlx.generation", "Local generation · A", .completed),
+        ]
+        let shape = HistoryEntry.entries(records).map { entry -> String in
+            switch entry {
+            case .record(let record): return "\(record.capability):\(record.state.rawValue)"
+            case .generations(let group): return "group×\(group.count)"
+            }
+        }
+        XCTAssertEqual(shape, ["group×2", "mlx.generation:failed", "mlx.generation:completed", "mlx.load:completed",
+                               "mlx.generation:completed", "mlx.generation:completed"])
+    }
+
+    func testReviewMatchesWhatClearingKeeps() {
+        XCTAssertTrue(HistoryEntry.needsReview(record("siri.preference", "Siri", .applied)))
+        XCTAssertFalse(HistoryEntry.needsReview(record("mlx.generation", "G", .failed)))
+    }
+}

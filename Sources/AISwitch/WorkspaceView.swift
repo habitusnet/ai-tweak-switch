@@ -10,6 +10,7 @@ struct WorkspaceView: View {
     @State private var showSiri = false
     @State private var siriTarget: Bool?
     @State private var showDelete = false
+    @State private var showClearHistory = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -396,43 +397,102 @@ struct WorkspaceView: View {
     }
 
     private var history: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        let newestFirst = Array(model.records.reversed())
+        let attention = newestFirst.filter(HistoryEntry.needsReview)
+        let recent = HistoryEntry.entries(newestFirst.filter { !HistoryEntry.needsReview($0) })
+        return VStack(alignment: .leading, spacing: 20) {
             SplitActions {
                 Button("Preview Diagnostic Export…") { model.previewExport() }
             } trailing: {
-                Button("Clear Resolved History") { model.clearHistory() }.disabled(!model.canAct)
+                Button("Clear Resolved History…") { showClearHistory = true }.disabled(!model.canAct || recent.isEmpty)
             }
             Text("Original settings are retained before a change. Restoration compares the current value with the recorded change. Equal-value comparisons cannot detect an external change away and back again; inspect System Settings when unsure.")
                 .font(.callout).foregroundStyle(.secondary)
             if model.records.isEmpty {
                 ContentUnavailableView("No recorded operations", systemImage: "clock.arrow.circlepath", description: Text("Actions appear here with their verified outcomes and recovery options."))
             }
-            LazyVStack(alignment: .leading, spacing: 20) {
-                ForEach(model.records.reversed()) { record in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(record.title).font(.headline)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Text(record.state.label).font(.caption).foregroundStyle(.secondary)
-                                .fixedSize()
-                                .accessibilityLabel("Operation status: \(record.state.label)")
-                        }
-                        Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
-                        Text(record.detail).font(.callout).textSelection(.enabled)
-                        if record.capability == "siri.preference", record.state.needsRecovery {
-                            Text("Original: \(model.status(record.original)) · Requested: \(model.status(record.intended))").font(.callout)
-                            AdaptiveActions {
-                                Button("Check and Restore Original") { model.restore(record) }
-                                Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
-                                Button("Open Settings…") { model.openSettings() }
-                            }.disabled(!model.canAct)
-                        }
-                        Divider().padding(.top, 8)
-                    }.accessibilityElement(children: .contain)
+            if !attention.isEmpty {
+                Text("Needs your review").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ForEach(attention) { record in historyRow(record) }
                 }
             }
+            if !recent.isEmpty {
+                if !attention.isEmpty { Text("Recent").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader) }
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ForEach(recent) { entry in
+                        switch entry {
+                        case .record(let record): historyRow(record)
+                        case .generations(let records): generationGroup(records)
+                        }
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Clear resolved history?", isPresented: $showClearHistory, titleVisibility: .visible) {
+            Button("Clear Resolved History", role: .destructive) { model.clearHistory() }
+        } message: { Text("Completed, cancelled, failed, and restored records are removed. Records that need recovery are kept.") }
+    }
+
+    private func historyRow(_ record: OperationRecord) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(ModelDescriptor.readableTitle(record.title)).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                stateLabel(record.state)
+            }
+            Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
+            Text(ModelDescriptor.readableTitle(record.detail)).font(.callout).textSelection(.enabled)
+            if record.capability == "siri.preference", record.state.needsRecovery {
+                Text("Original: \(model.status(record.original)) · Requested: \(model.status(record.intended))").font(.callout)
+                AdaptiveActions {
+                    Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
+                    Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
+                    Button("Open Settings…") { model.openSettings() }
+                }.disabled(!model.canAct)
+            }
+            Divider().padding(.top, 8)
+        }.accessibilityElement(children: .contain)
+    }
+
+    private func generationGroup(_ records: [OperationRecord]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(records) { record in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                stateLabel(record.state)
+                            }
+                            Text(record.detail).font(.callout).textSelection(.enabled)
+                        }.accessibilityElement(children: .contain)
+                    }
+                }.padding(.top, 8)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(records.count) local generations · \(ModelDescriptor.readableTitle(records[0].title).replacingOccurrences(of: "Local generation · ", with: ""))")
+                        .font(.headline).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(records.last!.created.formatted()) – \(records[0].created.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Divider().padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder private func stateLabel(_ state: OperationRecord.State) -> some View {
+        if state.needsRecovery || state == .failed {
+            Label(state.label, systemImage: state == .failed ? "xmark.octagon" : "exclamationmark.circle")
+                .font(.callout.weight(.medium)).fixedSize()
+                .accessibilityLabel("Operation status: \(state.label)")
+        } else {
+            Text(state.label).font(.caption).foregroundStyle(.secondary).fixedSize()
+                .accessibilityLabel("Operation status: \(state.label)")
         }
     }
 

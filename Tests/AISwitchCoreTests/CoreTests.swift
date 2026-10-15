@@ -55,4 +55,13 @@ final class CoreTests: XCTestCase {
         // Cross-user memory may legitimately be unavailable on a supported system.
         for p in snap { print("live:", p.feature.rawValue, p.name, p.footprint?.megabytes ?? "-") }
     }
+
+    func testModelFolderNamesResolveToReadableNames() {
+        let folder = "mlx-community--SmolLM2-135M-Instruct-8bit--0f0d9b8218915bc34d401e1a340b8c049d300d5e"
+        XCTAssertEqual(ModelDescriptor.displayName(forFolder: folder), "SmolLM2 · 135M")
+        XCTAssertEqual(ModelDescriptor.displayName(forFolder: "org--Other-Model--" + String(repeating: "a", count: 40)), "org--Other-Model")
+        XCTAssertEqual(ModelDescriptor.displayName(forFolder: "my-model"), "my-model")
+        XCTAssertEqual(ModelDescriptor.readableTitle("Load \(folder)"), "Load SmolLM2 · 135M")
+        XCTAssertEqual(ModelDescriptor.readableTitle("Local generation · org--Other--" + String(repeating: "b", count: 40)), "Local generation · org--Other")
+    }
 }

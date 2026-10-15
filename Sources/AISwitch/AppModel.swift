@@ -23,6 +23,44 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
 
 enum NextStep: Equatable { case reviewRecovery, activeWork, continueLocal, reviewPrivacy }
 
+/// History rows: single records, or a run of consecutive resolved local generations shown together.
+enum HistoryEntry: Identifiable {
+    case record(OperationRecord)
+    case generations([OperationRecord])
+    var id: UUID {
+        switch self {
+        case .record(let record): return record.id
+        case .generations(let records): return records[0].id
+        }
+    }
+
+    /// Records the journal keeps until resolved; shown first and never removed by Clear Resolved History.
+    static func needsReview(_ record: OperationRecord) -> Bool { record.state.needsRecovery }
+    private static func groupable(_ record: OperationRecord) -> Bool {
+        record.capability == "mlx.generation" && !record.state.needsRecovery && record.state != .failed
+    }
+
+    /// Groups newest-first records; only consecutive, resolved generations with the same title are combined.
+    static func entries(_ records: [OperationRecord]) -> [HistoryEntry] {
+        var result: [HistoryEntry] = []
+        var run: [OperationRecord] = []
+        func flush() {
+            if run.count > 1 { result.append(.generations(run)) } else if let only = run.first { result.append(.record(only)) }
+            run = []
+        }
+        for record in records {
+            if groupable(record), run.isEmpty || run[0].title == record.title {
+                run.append(record)
+            } else {
+                flush()
+                if groupable(record) { run.append(record) } else { result.append(.record(record)) }
+            }
+        }
+        flush()
+        return result
+    }
+}
+
 struct ChatLine: Identifiable {
     enum State { case complete, streaming, stopped, failed }
     let id = UUID()
@@ -472,7 +510,7 @@ final class AppModel: ObservableObject {
         task = Task {
             do {
                 _ = try await Task.detached { try ModelValidation.inspect(url) }.value
-                selectedDirectory = url; importedName = url.lastPathComponent
+                selectedDirectory = url; importedName = ModelDescriptor.displayName(forFolder: url.lastPathComponent)
                 message = "Imported folder validated for structure. Publisher identity and model quality are not verified."
             } catch { message = error.localizedDescription }
             busy = false; inferencePhase = .idle
