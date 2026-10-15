@@ -22,12 +22,16 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public var providers: [Provider]?
     public var siriDataReach: [String]
     public var hiddenFromSiriSuggestions: [String]?
+    /// Features a configuration profile blocks through restriction keys; empty when none is observed.
+    public var blockedByProfile: [String]
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
-                providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?) {
+                providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
+                blockedByProfile: [String] = []) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
+        self.blockedByProfile = blockedByProfile
     }
 
     /// Ordered label → value pairs; the same strings drive the map and the change list.
@@ -36,6 +40,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
         var rows: [(String, String)] = [
             ("Apple Intelligence", onOff(appleIntelligence)),
             ("Siri", onOff(siri)),
+            ("Blocked by a configuration profile", blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", ")),
             ("Siri AI (Beta)", ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled)),
         ]
         // The summary row is always present, so adding or removing a provider reads as one change.
@@ -87,7 +92,39 @@ public enum ExposureReader {
             siriAIAppInstalled: FileManager.default.fileExists(atPath: siriAIAppPath),
             providers: providers(settings: values(in: providerDomain)),
             siriDataReach: dataReach(installedExtensions: Set(installed)),
-            hiddenFromSiriSuggestions: (value("AppCanShowSiriSuggestionsBlacklist", in: suggestionsDomain) as? [Any])?.compactMap { $0 as? String })
+            hiddenFromSiriSuggestions: (value("AppCanShowSiriSuggestionsBlacklist", in: suggestionsDomain) as? [Any])?.compactMap { $0 as? String },
+            blockedByProfile: blocked { key in
+                let id = restrictionsDomain as CFString
+                CFPreferencesAppSynchronize(id)
+                return (CFPreferencesCopyAppValue(key as CFString, id), CFPreferencesAppValueIsForced(key as CFString, id))
+            })
+    }
+
+    public static let restrictionsDomain = "com.apple.applicationaccess"
+    /// Documented Restrictions payload keys for macOS (apple/device-management, checked 2026-10-15). All are
+    /// deprecated since macOS 26.4 in favour of declarative Intelligence settings, which this reader cannot observe.
+    public static let restrictionKeys: [(key: String, label: String)] = [
+        ("allowAssistant", "Siri"),
+        ("allowExternalIntelligenceIntegrations", "ChatGPT and other extensions"),
+        ("allowExternalIntelligenceIntegrationsSignIn", "Extension sign-in"),
+        ("allowWritingTools", "Writing Tools"),
+        ("allowGenmoji", "Genmoji"),
+        ("allowImagePlayground", "Image Playground"),
+        ("allowMailSummary", "Mail summaries"),
+        ("allowMailSmartReplies", "Mail smart replies"),
+        ("allowSafariSummary", "Safari summaries"),
+        ("allowNotesTranscription", "Notes transcription"),
+        ("allowNotesTranscriptionSummary", "Notes transcription summaries"),
+        ("allowAppleIntelligenceReport", "Apple Intelligence Report"),
+    ]
+
+    /// Labels of features whose restriction key is forced to false by a managed profile. A value the user
+    /// could change is not a profile block, so only forced values count.
+    public static func blocked(read: (String) -> (value: Any?, forced: Bool)) -> [String] {
+        restrictionKeys.filter { entry in
+            let reading = read(entry.key)
+            return reading.forced && (reading.value as? Bool) == false
+        }.map(\.label)
     }
 
     static let siriAIFeatureKey = "waitlistResults"
@@ -172,11 +209,15 @@ public struct ExposureChange: Equatable, Sendable {
     public static func between(baseline: [ExposureBaseline.Row], current: [ExposureBaseline.Row]) -> [ExposureChange] {
         let old = Dictionary(baseline.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
         let new = Dictionary(current.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
+        // A row that appears or disappears with the value "None" adds no reach, such as a row a newer
+        // version of the app observes for the first time.
         var changes: [ExposureChange] = current.compactMap { row in
-            guard let previous = old[row.label] else { return .init(kind: .added, label: row.label, before: nil, after: row.value) }
+            guard let previous = old[row.label] else {
+                return row.value == "None" ? nil : .init(kind: .added, label: row.label, before: nil, after: row.value)
+            }
             return previous == row.value ? nil : .init(kind: .changed, label: row.label, before: previous, after: row.value)
         }
-        changes += baseline.filter { new[$0.label] == nil }.map { .init(kind: .removed, label: $0.label, before: $0.value, after: nil) }
+        changes += baseline.filter { new[$0.label] == nil && $0.value != "None" }.map { .init(kind: .removed, label: $0.label, before: $0.value, after: nil) }
         return changes
     }
 }

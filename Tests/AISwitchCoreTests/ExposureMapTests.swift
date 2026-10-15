@@ -76,4 +76,30 @@ final class ExposureMapTests: XCTestCase {
         for row in state.observations { print("EXPOSURE \(row.label): \(row.value)") }
         XCTAssertFalse(state.observations.isEmpty)
     }
+
+    func testOnlyForcedFalseRestrictionsCountAsProfileBlocks() {
+        let readings: [String: (Any?, Bool)] = [
+            "allowWritingTools": (false, true),      // blocked by a profile
+            "allowGenmoji": (false, false),          // unmanaged value: not a profile block
+            "allowImagePlayground": (true, true),    // managed but allowed
+            "allowAssistant": (false, true),
+        ]
+        let blocked = ExposureReader.blocked { key in
+            let reading = readings[key] ?? (nil, false)
+            return (reading.0, reading.1)
+        }
+        XCTAssertEqual(blocked, ["Siri", "Writing Tools"])
+        let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: blocked)
+        XCTAssertEqual(state.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Siri, Writing Tools")
+    }
+
+    func testRowsFirstObservedAsNoneAreNotChanges() {
+        let baseline = [ExposureBaseline.Row(label: "Siri", value: "On")]
+        let current = baseline + [ExposureBaseline.Row(label: "Blocked by a configuration profile", value: "None")]
+        XCTAssertEqual(ExposureChange.between(baseline: baseline, current: current), [])
+        let blocked = baseline + [ExposureBaseline.Row(label: "Blocked by a configuration profile", value: "Writing Tools")]
+        XCTAssertEqual(ExposureChange.between(baseline: baseline, current: blocked).map(\.kind), [.added])
+        XCTAssertEqual(ExposureChange.between(baseline: current, current: baseline), [])
+    }
 }

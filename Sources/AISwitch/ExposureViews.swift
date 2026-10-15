@@ -18,7 +18,7 @@ struct ExposureMapView: View {
             } else {
                 ProgressView("Reading observed AI settings…").controlSize(.small)
             }
-            Text("Observed from undocumented, read-only sources. Unknown means a source could not be read. Stored preferences do not verify feature behavior or network privacy. Which apps Siri learns from is not readable here; review it under Siri → App Access.")
+            Text("Observed from undocumented, read-only sources. Unknown means a source could not be read. Stored preferences do not verify feature behavior or network privacy. Profile blocks come from restriction profiles; settings applied through device management may not appear. Which apps Siri learns from is not readable here; review it under Siri → App Access.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Open Apple Intelligence & Siri…") { model.openSettings() }
         }

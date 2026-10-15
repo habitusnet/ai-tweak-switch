@@ -27,6 +27,7 @@ The native design system in `DESIGN.md` is unchanged. A segmented **Standard | A
 | Siri AI app present / running | `/System/Applications/Siri AI.app` (`com.apple.campo` 1.0); process observed | Observed |
 | Outside AI providers (ChatGPT extension) | `com.apple.generativepartnerservicesettings` provider and selection keys | Keys observed; values to confirm |
 | Apps hidden from Siri suggestions | `com.apple.suggestions` → `AppCanShowSiriSuggestionsBlacklist` | Readable (empty on owner's Mac) |
+| Features blocked by a configuration profile | `com.apple.applicationaccess` restriction keys, counted only when forced to `false` | Shipped (documented keys; none forced on owner's Mac) |
 | Per-app App Access and data categories | Unknown store | Research spike |
 | Siri data-sharing opt-in history | `com.apple.assistant.backedup` → `SiriDataSharingOpt-InStatusHistory` | Key observed; meaning to confirm |
 | Deep links to Siri, App Access, Apple Intelligence panes | `x-apple.systempreferences` URLs | To verify on macOS 27 |
@@ -44,9 +45,19 @@ All of these sources are undocumented unless stated otherwise and may change wit
 - **Per-app App Access:** with the owner, Chess → "Learn from this App" was turned off. Two fingerprints of 570 user preference files beforehand were identical. After the change, only background domains (BezelServices, knowledge-agent, Siri metrics, Spotlight pipeline, xpc activity) changed; Chess appears in no readable preference domain. `com.apple.suggestions` reports `spToLearnMigrationPerformed`, which suggests the setting moved out of preferences. Candidate stores all exist but return "Operation not permitted" without Full Disk Access: `~/Library/Suggestions`, `~/Library/IntelligencePlatform`, `~/Library/Biome`, `~/Library/DuetExpertCenter`, `~/Library/Application Support/Knowledge`, `~/Library/Trial`. **Conclusion:** per-app App Access state is not readable by an unprivileged app. Showing it would require Full Disk Access, and identifying the exact store is a further spike under that permission.
 - **Deep link:** the Siri settings extension identifier is `com.apple.Siri-Settings.extension`. Pane-level links for App Access are unverified.
 
+## Configuration profile restrictions (2026-10-15)
+
+Prompted by [RemoveMacAI](https://github.com/omlahore/RemoveMacAI), which blocks Apple Intelligence features with a configuration profile and deletes models through the private UnifiedAssetFramework. AI Switch adopts only the read side.
+
+- **Keys:** `allowAssistant`, `allowExternalIntelligenceIntegrations`, `allowExternalIntelligenceIntegrationsSignIn`, `allowWritingTools`, `allowGenmoji`, `allowImagePlayground`, `allowMailSummary`, `allowMailSmartReplies`, `allowSafariSummary`, `allowNotesTranscription`, `allowNotesTranscriptionSummary`, and `allowAppleIntelligenceReport` in `com.apple.applicationaccess`. All twelve appear in Apple's published schema ([apple/device-management](https://github.com/apple/device-management), commit `09f249a`, 2026-09-17) with macOS support, and all are **deprecated since macOS 26.4**, not removed.
+- **Successor:** the declarative configuration `com.apple.configuration.intelligence.settings` (macOS 26.4+) needs supervised enrollment. Whether its state is readable through preferences is unknown, so the map says that device-management settings may not appear.
+- **Reading:** a feature counts as blocked only when `CFPreferencesAppValueIsForced` is true and the value is `false`. Unmanaged or allowed values are not blocks.
+- **Owner's Mac (macOS 27.0.1):** every key reads unset and unforced, and RemoveMacAI's marker domain `io.github.omlahore.removemacai` is absent. That the deprecated keys still take effect on macOS 27 is inferred from RemoveMacAI's documentation and was not tested here.
+- **Not adopted:** model deletion through the private framework, the download-server override, and any profile installation.
+
 ## What changed
 
-AI Switch keeps a local snapshot of the observed values above: setting values and app identifiers only, never app content. It is stored in Application Support next to the recovery journal and is visible in the diagnostic preview. Overview lists additions, removals, and changes since the last review, with timestamps and the macOS version. **Mark as Reviewed** saves the current state as the new baseline. Notifications follow the existing warning preference.
+AI Switch keeps a local snapshot of the observed values above: setting values and app identifiers only, never app content. It is stored in Application Support next to the recovery journal and is visible in the diagnostic preview. Overview lists additions, removals, and changes since the last review, with timestamps and the macOS version. A row that first appears, or disappears, with the value "None" is not listed, so a newer app version that observes a new source does not report it as a change. **Mark as Reviewed** saves the current state as the new baseline. Notifications follow the existing warning preference.
 
 ## Boundaries
 
