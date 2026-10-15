@@ -115,7 +115,7 @@ struct WorkspaceView: View {
     }
     private var subtitle: String {
         switch model.section {
-        case .overview: return "Resource conditions, observed AI activity, and changes that need your attention."
+        case .overview: return "Observed AI preferences, resource conditions, and changes that need your attention."
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
@@ -125,31 +125,27 @@ struct WorkspaceView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
-            if !model.recoveryRecords.isEmpty {
-                GroupBox {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward")
-                                .font(.headline)
-                            Text("Review the current state before restoring an earlier Siri preference.").font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Review Changes") { model.section = .history }
-                    }.padding(8)
-                }
+            block("Apple Intelligence and Siri") {
+                PreferenceStatusRows(model: model)
+                Text("Stored preferences do not verify feature behavior or network privacy.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
+            WorkloadNextStep(model: model)
             block("Resource conditions") {
                 value("Memory pressure", model.snapshot?.pressure.rawValue ?? "Unknown")
-                value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
-                value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
                 if let snapshot = model.snapshot {
                     Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard)). Pressure is a kernel observation; process footprints are separate measurements.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else { ProgressView("Reading system observations…").controlSize(.small) }
+                DisclosureGroup("Memory details") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
+                        value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
+                    }.padding(.top, 8)
+                }
             }
-            WorkloadNextStep(model: model)
             block("AI activity") {
-                ForEach(Feature.allCases, id: \.self) { feature in value(feature.rawValue, model.reading(feature).summary) }
+                ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.reading(feature).summary) }
                 if model.processList.isEmpty {
                     Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
                         .foregroundStyle(.secondary)
@@ -161,6 +157,8 @@ struct WorkspaceView: View {
                         TableColumn("Footprint") { Text($0.footprint?.megabytes ?? "Unavailable").monospacedDigit() }.width(min: 85, ideal: 100)
                     }.frame(height: 230)
                 }
+                Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -435,21 +433,22 @@ struct MenuSummary: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("AI Switch").font(.headline)
-                Spacer()
-                Text(model.snapshot?.pressure.rawValue ?? "Unknown").foregroundStyle(.secondary)
-            }
-            Text("Memory pressure").font(.caption).foregroundStyle(.secondary)
+            Text("AI Switch").font(.headline)
+            PreferenceStatusRows(model: model, compact: true)
             Divider()
+            HStack {
+                Text("Memory pressure").font(.callout)
+                Spacer()
+                Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
+            }
             ForEach(Feature.allCases, id: \.self) { feature in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(feature.rawValue).font(.callout.weight(.medium))
-                    Text(model.reading(feature).summary).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("\(feature.rawValue) helpers").font(.callout)
+                    Spacer()
+                    Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
-            if model.warning { Label("Apple Intelligence preferences read as On", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            if !model.recoveryRecords.isEmpty { Text("\(model.recoveryRecords.count) change(s) available for recovery").font(.callout) }
+            if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }
             Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
             if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
             if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
@@ -458,7 +457,10 @@ struct MenuSummary: View {
             Button("Open AI Switch") { openWorkspace() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
             HStack {
                 Button("Privacy") { model.section = .privacy; openWorkspace() }
+                Button("Local AI") { model.section = .localAI; openWorkspace() }
                 Button("History") { model.section = .history; openWorkspace() }
+            }.font(.callout)
+            HStack {
                 SettingsLink { Text("Settings…") }
                 Spacer()
                 Button("Quit") { model.requestQuit() }

@@ -21,6 +21,8 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum NextStep: Equatable { case reviewRecovery, activeWork, continueLocal, reviewPrivacy }
+
 struct ChatLine: Identifiable {
     enum State { case complete, streaming, stopped, failed }
     let id = UUID()
@@ -190,6 +192,13 @@ final class AppModel: ObservableObject {
 
     var warning: Bool { Guard.shouldWarn(keepOff: keepOff, optedIn: snapshot?.intelligence) }
     var recoveryRecords: [OperationRecord] { records.filter { $0.state.needsRecovery && $0.capability == "siri.preference" } }
+    /// Overview offers one prominent action, chosen from the most pressing state.
+    var nextStep: NextStep {
+        if !recoveryRecords.isEmpty { return .reviewRecovery }
+        if inferencePhase.isWorking { return .activeWork }
+        if loadedName != nil { return .continueLocal }
+        return .reviewPrivacy
+    }
     var selectedModel: ModelDescriptor? { ModelDescriptor.catalog.first { $0.id == selectedModelID } }
     var modelLibrary: ModelLibrary { ModelLibrary(root: libraryRoot) }
     var hasAwakeAssertion: Bool { assertion.isActive }

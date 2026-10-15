@@ -7,29 +7,35 @@ struct WorkloadNextStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your next step").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            if model.inferencePhase.isWorking {
+            switch model.nextStep {
+            case .reviewRecovery:
+                Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward")
+                    .font(.headline)
+                Text("Review the current state before restoring an earlier Siri preference.")
+                Button("Review Changes") { model.section = .history }.buttonStyle(.borderedProminent)
+            case .activeWork:
                 Text("\(model.inferenceState). Closing this window keeps the app running.")
                 AdaptiveActions {
                     Button("View Active Work") { model.section = .localAI }.buttonStyle(.borderedProminent)
                     if model.inferencePhase.canStop { Button("Stop Work") { model.stop() } }
                 }
-            } else if let name = model.loadedName {
-                Text("\(name) is loaded. Continue locally, or release its resources when you need them.")
+            case .continueLocal:
+                Text("\(model.loadedName ?? "A model") is loaded. Continue locally, or release its resources when you need them.")
                     .fixedSize(horizontal: false, vertical: true)
                 AdaptiveActions {
                     Button("Continue in Local AI") { model.section = .localAI }.buttonStyle(.borderedProminent)
                     Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
                 }
-            } else {
+            case .reviewPrivacy:
                 if model.releaseReadings != nil {
                     Label("The app-owned model was unloaded.", systemImage: "checkmark.circle")
-                    Button("Review Release Readings") { model.section = .localAI }
                 }
-                Text("Review current conditions, choose bounded settings, and prepare a local model for your workload.")
-                Button("Prepare for Demanding Work") { model.section = .localAI }.buttonStyle(.borderedProminent)
+                Text("Review observed preferences and choose what this app stores.")
+                AdaptiveActions {
+                    Button("Review Privacy") { model.section = .privacy }.buttonStyle(.borderedProminent)
+                    Button(model.releaseReadings != nil ? "Review Release Readings" : "Prepare for Demanding Work") { model.section = .localAI }
+                }
             }
-            Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

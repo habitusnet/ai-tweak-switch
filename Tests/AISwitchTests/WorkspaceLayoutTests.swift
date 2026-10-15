@@ -53,3 +53,13 @@ final class WorkspaceNavigationTests: XCTestCase {
         XCTAssertEqual(WorkspaceSection.allCases.map(\.rawValue), ["Overview", "Discover", "Privacy", "Local AI", "History"])
     }
 }
+
+@MainActor
+final class OverviewNextStepTests: XCTestCase {
+    func testIdleOverviewPointsToPrivacy() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        XCTAssertEqual(model.nextStep, .reviewPrivacy)
+    }
+}
