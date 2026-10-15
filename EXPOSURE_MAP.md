@@ -51,6 +51,7 @@ AI Switch keeps a local snapshot of the observed values above: setting values an
 ## Boundaries
 
 - No new OS writes. Per-app control is read and deep-link only until a research spike proves a store that can be read back and restored.
+- **Per-app reach (owner decision, 2026-10-15):** v1 shows the readable layers and deep-links to Siri → App Access. Advanced adds an opt-in "Read per-app access" that asks for Full Disk Access at the point of need. It ships only after a second spike, run with Full Disk Access granted to a test harness rather than the app, identifies the exact store and format. The request must explain that Full Disk Access grants far broader read access than this feature uses.
 - Existing safety behavior and caveat wording are unchanged.
 - `DECISIONS.md` records the two perspectives and the snapshot storage.
 

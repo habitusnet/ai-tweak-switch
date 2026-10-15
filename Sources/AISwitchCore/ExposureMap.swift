@@ -1,0 +1,224 @@
+import Foundation
+
+/// Observed AI reach on this Mac: features, betas, outside providers, and the data Siri can act on.
+/// Every source is undocumented and read-only; readers keep only what the map shows and drop account
+/// identifiers. A missing or unreadable source stays nil ("Unknown"), never "Off".
+public struct ExposureState: Codable, Equatable, Sendable {
+    public struct Provider: Codable, Equatable, Sendable {
+        public let name: String
+        public let appBundleID: String?
+        public let features: [String]
+        public let enabled: Bool?
+        public init(name: String, appBundleID: String?, features: [String], enabled: Bool?) {
+            self.name = name; self.appBundleID = appBundleID; self.features = features; self.enabled = enabled
+        }
+    }
+
+    public var appleIntelligence: Bool?
+    public var siri: Bool?
+    /// Raw waitlist status for Siri AI (Beta), such as `notYetQueued`; nil when no record exists.
+    public var siriAIBeta: String?
+    public var siriAIAppInstalled: Bool
+    public var providers: [Provider]?
+    public var siriDataReach: [String]
+    public var hiddenFromSiriSuggestions: [String]?
+
+    public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
+                providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?) {
+        self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
+        self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
+        self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
+    }
+
+    /// Ordered label → value pairs; the same strings drive the map and the change list.
+    public var observations: [(label: String, value: String)] {
+        func onOff(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
+        var rows: [(String, String)] = [
+            ("Apple Intelligence", onOff(appleIntelligence)),
+            ("Siri", onOff(siri)),
+            ("Siri AI (Beta)", ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled)),
+        ]
+        if let providers {
+            if providers.isEmpty { rows.append(("Outside AI providers", "None")) }
+            for provider in providers {
+                let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed"
+                rows.append(("\(provider.name) extension", state))
+                if !provider.features.isEmpty {
+                    rows.append(("\(provider.name) can be used in", provider.features.map(ExposureReader.featureLabel).joined(separator: ", ")))
+                }
+            }
+        } else {
+            rows.append(("Outside AI providers", "Unknown"))
+        }
+        rows.append(("Siri can act on", siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", ")))
+        if let hidden = hiddenFromSiriSuggestions {
+            rows.append(("Apps hidden from Siri suggestions", hidden.isEmpty ? "None" : hidden.sorted().joined(separator: ", ")))
+        } else {
+            rows.append(("Apps hidden from Siri suggestions", "Unknown"))
+        }
+        return rows.map { (label: $0.0, value: $0.1) }
+    }
+}
+
+public enum ExposureReader {
+    public static let waitlistDomain = "com.apple.CloudSubscriptionFeatures.waitlist"
+    public static let providerDomain = "com.apple.generativepartnerservicesettings"
+    public static let suggestionsDomain = "com.apple.suggestions"
+    public static let siriAIFeature = "ai.enhanced-siri"
+    public static let siriAIAppPath = "/System/Applications/Siri AI.app"
+    public static let extensionsPath = "/System/Library/ExtensionKit/Extensions"
+
+    /// Apple's Siri App Intents extensions, named after the data or capability they let Siri act on.
+    public static let siriExtensions: [(file: String, label: String)] = [
+        ("SiriMessagesAppIntentsExtension.appex", "Messages"),
+        ("SiriPhoneAppIntentsExtension.appex", "Phone"),
+        ("SiriPhotosAppIntentsExtension.appex", "Photos"),
+        ("SiriNotificationsAppIntentsExtension.appex", "Notifications"),
+        ("SiriNotebookAppIntentsExtension.appex", "Notebook"),
+        ("SiriVideoAppIntents.appex", "Video"),
+        ("SiriGeoAppIntentExtension.appex", "Location"),
+        ("SiriPlaybackControlAppIntentsExtension.appex", "Media playback"),
+    ]
+
+    public static func capture(siri: Bool?, appleIntelligence: Bool?) -> ExposureState {
+        let installed = (try? FileManager.default.contentsOfDirectory(atPath: extensionsPath)) ?? []
+        return ExposureState(
+            appleIntelligence: appleIntelligence, siri: siri,
+            siriAIBeta: (value(siriAIFeatureKey, in: waitlistDomain) as? Data).flatMap { betaStatus(waitlist: $0) },
+            siriAIAppInstalled: FileManager.default.fileExists(atPath: siriAIAppPath),
+            providers: providers(settings: values(in: providerDomain)),
+            siriDataReach: dataReach(installedExtensions: Set(installed)),
+            hiddenFromSiriSuggestions: (value("AppCanShowSiriSuggestionsBlacklist", in: suggestionsDomain) as? [Any])?.compactMap { $0 as? String })
+    }
+
+    static let siriAIFeatureKey = "waitlistResults"
+
+    /// Status for the Siri AI feature from the waitlist JSON; account fields are never read out.
+    public static func betaStatus(waitlist data: Data) -> String? {
+        guard let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        for entry in entries {
+            guard let value = entry["value"] as? [String: Any],
+                  let features = value["featureIDs"] as? [String], features.contains(siriAIFeature) else { continue }
+            return value["status"] as? String
+        }
+        return nil
+    }
+
+    public static func betaLabel(_ status: String?, installed: Bool) -> String {
+        switch status {
+        // Only statuses observed on a real Mac get a plain label; anything else is shown as recorded.
+        case "notYetQueued": return installed ? "Available, not joined" : "Not joined"
+        case let other?: return "Observed status: \(other)"
+        case nil: return installed ? "App installed; enrollment Unknown" : "Unknown"
+        }
+    }
+
+    /// Outside providers from the settings domain; nil when the domain cannot be read.
+    public static func providers(settings: [String: Any]?) -> [ExposureState.Provider]? {
+        guard let settings else { return nil }
+        var enabledByName: [String: Bool] = [:]
+        for item in settings["siriExtensionProvidersMetricsSnapshot"] as? [[String: Any]] ?? [] {
+            if let name = item["providerName"] as? String, let enabled = item["isEnabled"] as? Bool { enabledByName[name] = enabled }
+        }
+        guard let data = settings["externalProviders"] as? Data,
+              let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] else {
+            return settings.isEmpty ? [] : nil
+        }
+        return list.compactMap { item in
+            guard let name = item["name"] as? String else { return nil }
+            let features = ((item["agentIntentSupportedFeatures"] as? [String: Any])?["features"] as? [String]) ?? []
+            return .init(name: name, appBundleID: item["appBundleID"] as? String, features: features, enabled: enabledByName[name])
+        }
+    }
+
+    public static func featureLabel(_ feature: String) -> String {
+        switch feature {
+        case "writingTools": return "Writing Tools"
+        case "imagePlayground": return "Image Playground"
+        case "visualIntelligence": return "Visual Intelligence"
+        case "systemAssistant": return "Siri"
+        case "shortcuts": return "Shortcuts"
+        default: return feature
+        }
+    }
+
+    public static func dataReach(installedExtensions: Set<String>) -> [String] {
+        siriExtensions.filter { installedExtensions.contains($0.file) }.map(\.label)
+    }
+
+    static func value(_ key: String, in domain: String) -> Any? {
+        CFPreferencesAppSynchronize(domain as CFString)
+        return CFPreferencesCopyAppValue(key as CFString, domain as CFString)
+    }
+
+    static func values(in domain: String) -> [String: Any]? {
+        let id = domain as CFString
+        CFPreferencesAppSynchronize(id)
+        guard let keys = CFPreferencesCopyKeyList(id, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String] else { return nil }
+        return CFPreferencesCopyMultiple(keys as CFArray, id, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any]
+    }
+}
+
+/// One difference between the reviewed baseline and the current observation.
+public struct ExposureChange: Equatable, Sendable {
+    public enum Kind: String, Sendable { case added, removed, changed }
+    public let kind: Kind
+    public let label: String
+    public let before: String?
+    public let after: String?
+    public init(kind: Kind, label: String, before: String?, after: String?) {
+        self.kind = kind; self.label = label; self.before = before; self.after = after
+    }
+
+    public static func between(baseline: [ExposureBaseline.Row], current: [ExposureBaseline.Row]) -> [ExposureChange] {
+        let old = Dictionary(baseline.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
+        let new = Dictionary(current.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
+        var changes: [ExposureChange] = current.compactMap { row in
+            guard let previous = old[row.label] else { return .init(kind: .added, label: row.label, before: nil, after: row.value) }
+            return previous == row.value ? nil : .init(kind: .changed, label: row.label, before: previous, after: row.value)
+        }
+        changes += baseline.filter { new[$0.label] == nil }.map { .init(kind: .removed, label: $0.label, before: $0.value, after: nil) }
+        return changes
+    }
+}
+
+/// The last reviewed observation, stored locally next to the recovery journal. It holds labels and
+/// observed values only: setting states, provider names, and app identifiers, never app content.
+public struct ExposureBaseline: Codable, Equatable, Sendable {
+    public struct Row: Codable, Equatable, Sendable {
+        public let label: String
+        public let value: String
+        public init(label: String, value: String) { self.label = label; self.value = value }
+    }
+    public static let version = 1
+    public let version: Int
+    public let reviewed: Date
+    public let osVersion: String
+    public let rows: [Row]
+
+    public init(reviewed: Date, osVersion: String, state: ExposureState) {
+        version = Self.version; self.reviewed = reviewed; self.osVersion = osVersion
+        rows = state.observations.map { Row(label: $0.label, value: $0.value) }
+    }
+
+    public static func fileURL(in directory: URL) -> URL { directory.appendingPathComponent("exposure-baseline.json") }
+
+    /// nil when no baseline exists; throws when one exists but cannot be trusted, so callers never treat
+    /// a corrupt file as "no changes".
+    public static func load(from directory: URL) throws -> ExposureBaseline? {
+        let url = fileURL(in: directory)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let baseline = try decoder.decode(ExposureBaseline.self, from: Data(contentsOf: url))
+        guard baseline.version == version else { throw CocoaError(.fileReadCorruptFile) }
+        return baseline
+    }
+
+    public func save(to directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let url = Self.fileURL(in: directory)
+        try encoder.encode(self).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}

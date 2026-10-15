@@ -1,0 +1,79 @@
+import AISwitchCore
+import Foundation
+import XCTest
+
+final class ExposureMapTests: XCTestCase {
+    // Shape observed on macOS 27.0.1; account identifiers replaced.
+    private let waitlist = #"[{"value":{"status":"notYetQueued","ticket":"","featureIDs":["ai.enhanced-siri"]},"fetched":813759295.9,"dirty":false,"bootSessionID":"X","altDSID":"Y"}]"#
+
+    func testBetaStatusReadsOnlyTheSiriFeature() {
+        XCTAssertEqual(ExposureReader.betaStatus(waitlist: Data(waitlist.utf8)), "notYetQueued")
+        XCTAssertNil(ExposureReader.betaStatus(waitlist: Data(#"[{"value":{"status":"x","featureIDs":["other"]}}]"#.utf8)))
+        XCTAssertNil(ExposureReader.betaStatus(waitlist: Data("not json".utf8)))
+        XCTAssertEqual(ExposureReader.betaLabel("notYetQueued", installed: true), "Available, not joined")
+        XCTAssertEqual(ExposureReader.betaLabel("somethingNew", installed: true), "Observed status: somethingNew")
+        XCTAssertEqual(ExposureReader.betaLabel(nil, installed: false), "Unknown")
+    }
+
+    func testProvidersReadFeaturesAndEnablement() throws {
+        let list: [[String: Any]] = [["providerID": "p", "name": "ChatGPT", "appBundleID": "com.openai.chat",
+                                      "agentIntentSupportedFeatures": ["features": ["writingTools", "shortcuts"]]]]
+        let data = try PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0)
+        let settings: [String: Any] = ["externalProviders": data, "selectedLLMId": "com.apple.openai.chatgpt",
+                                       "siriExtensionProvidersMetricsSnapshot": [["isEnabled": false, "isInstalled": true, "providerName": "ChatGPT"]]]
+        let providers = try XCTUnwrap(ExposureReader.providers(settings: settings))
+        XCTAssertEqual(providers, [.init(name: "ChatGPT", appBundleID: "com.openai.chat", features: ["writingTools", "shortcuts"], enabled: false)])
+        XCTAssertNil(ExposureReader.providers(settings: nil))
+        XCTAssertEqual(ExposureReader.providers(settings: [:]), [])
+    }
+
+    func testDataReachUsesInstalledExtensionsOnly() {
+        XCTAssertEqual(ExposureReader.dataReach(installedExtensions: ["SiriPhotosAppIntentsExtension.appex", "SiriMessagesAppIntentsExtension.appex", "Other.appex"]),
+                       ["Messages", "Photos"])
+    }
+
+    func testChangesAgainstReviewedBaseline() throws {
+        var state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: "notYetQueued", siriAIAppInstalled: true,
+                                  providers: [], siriDataReach: ["Photos"], hiddenFromSiriSuggestions: [])
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
+        XCTAssertEqual(ExposureChange.between(baseline: baseline.rows, current: baseline.rows), [])
+
+        state.siri = false
+        state.providers = [.init(name: "ChatGPT", appBundleID: nil, features: ["writingTools"], enabled: true)]
+        let current = ExposureBaseline(reviewed: Date(), osVersion: "27.1", state: state).rows
+        let changes = ExposureChange.between(baseline: baseline.rows, current: current)
+        XCTAssertTrue(changes.contains(.init(kind: .changed, label: "Siri", before: "On", after: "Off")))
+        XCTAssertTrue(changes.contains(.init(kind: .added, label: "ChatGPT extension", before: nil, after: "Enabled")))
+        XCTAssertTrue(changes.contains(.init(kind: .removed, label: "Outside AI providers", before: "None", after: nil)))
+    }
+
+    func testUnreadableSourcesStayUnknown() {
+        let state = ExposureState(appleIntelligence: nil, siri: nil, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: nil, siriDataReach: [], hiddenFromSiriSuggestions: nil)
+        let values = Dictionary(uniqueKeysWithValues: state.observations.map { ($0.label, $0.value) })
+        XCTAssertEqual(values["Apple Intelligence"], "Unknown")
+        XCTAssertEqual(values["Outside AI providers"], "Unknown")
+        XCTAssertEqual(values["Apps hidden from Siri suggestions"], "Unknown")
+    }
+
+    func testBaselineRoundTripsAndRejectsCorruptFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertNil(try ExposureBaseline.load(from: directory))
+        let state = ExposureState(appleIntelligence: false, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [])
+        let baseline = ExposureBaseline(reviewed: Date(timeIntervalSince1970: 1_800_000_000), osVersion: "27.0.1", state: state)
+        try baseline.save(to: directory)
+        XCTAssertEqual(try ExposureBaseline.load(from: directory), baseline)
+        let mode = try FileManager.default.attributesOfItem(atPath: ExposureBaseline.fileURL(in: directory).path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+        try Data("{".utf8).write(to: ExposureBaseline.fileURL(in: directory))
+        XCTAssertThrowsError(try ExposureBaseline.load(from: directory))
+    }
+
+    func testLiveCaptureOnThisMac() {
+        let state = ExposureReader.capture(siri: SystemSettings.siriEnabled(), appleIntelligence: nil)
+        for row in state.observations { print("EXPOSURE \(row.label): \(row.value)") }
+        XCTAssertFalse(state.observations.isEmpty)
+    }
+}
