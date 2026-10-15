@@ -75,8 +75,8 @@ Version 0.3.0 adds a distinct Cancelled operation outcome. Older builds may refu
 
 ## Public release gates
 
-Release builds are signed with `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' ./build.sh --no-install`; the hardened runtime needs no entitlements. `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` submits, staples, and assesses the signed bundle using the stored App Store Connect API key. A downloaded/quarantined copy must still be tested before publication.
+Release builds are signed with `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' ./build.sh --no-install`; the hardened runtime needs no entitlements. `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` submits, staples, and assesses the signed bundle using the stored App Store Connect API key. 0.3.1 build 6 was notarized and a quarantined copy passed Gatekeeper assessment; launching a downloaded copy is still untested.
 
-Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and public signing/notarization. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
+Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and launch of a downloaded notarized copy. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
 
 See [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), and [native design system](DESIGN.md).

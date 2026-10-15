@@ -162,7 +162,7 @@ Six passing baseline tests do not exercise nonzero process exits, real restorati
 | Workspace composition | Accepted six-section native window and menu summary; verify real UI states | Final T18/T19 UI |
 | Overhead/support budgets | Representative supported environments and sampling/inference measurements | T21 release qualification |
 | Bounded release catalog | Initial capability list, recipe, supported model workflow and acceptance matrix | T11/T13/T15 release scope |
-| Distribution/permissions | Direct distribution accepted; Developer ID/notarization and denied-access validation remain | T20/T24/T26 release acceptance |
+| Distribution/permissions | Direct distribution accepted; 0.3.1 Developer ID signed, notarized, stapled, and Gatekeeper-accepted as a quarantined copy. Downloaded-copy launch and denied-access validation remain | T20/T24/T26 release acceptance |
 | Publisher identity | Confirmed: Habitusnet Consulting AG, team `B5A5D69S46`, Developer ID certificate, notarization API key, bundle ID `ch.habitusnet.aiswitch` with one-time preference migration. Support/privacy destinations unconfirmed | Public publisher metadata |
 | Operational data policy | Per-category local storage/access, retention, diagnostic redaction/export and recovery-record protection | T07/T23 and any export feature |
 | Process/user ownership | Single-writer coordination, crash recovery and setting scope/acting identity | T23 and persistent mutation |
@@ -190,7 +190,7 @@ Accepted policy source: `DECISIONS.md`. Implementation is an owner alpha, not a 
 - Inference: pinned native MLX backend, two revision-pinned model manifests, explicit network downloads with hash checks and file-level retry, data-only imports, streaming text, bounded settings, cancellation, context reset, unload/reload, manual transcript saving, and comparative run measurements.
 - Packaging: resource/Metal bundle inclusion and opt-in real-model smoke executable. Dependency lockfile is part of the reproducible source.
 
-Validation results are recorded in [VALIDATION.md](VALIDATION.md): 16 passing XCTest cases, successful ad-hoc release packaging/signature verification, both pinned models running in the bundled smoke workflow, and a real native import/load/generate/stop/unload check. No task is considered fully qualified solely because its UI exists. Typed general multi-action dependency planning, broader OS capability coverage, elevated target execution, full failure injection across mutation boundaries, exact performance budgets, older-OS/Intel qualification, and public signing/notarization remain release gates.
+Validation results are recorded in [VALIDATION.md](VALIDATION.md): 16 passing XCTest cases, successful ad-hoc release packaging/signature verification, both pinned models running in the bundled smoke workflow, and a real native import/load/generate/stop/unload check. No task is considered fully qualified solely because its UI exists. Typed general multi-action dependency planning, broader OS capability coverage, elevated target execution, full failure injection across mutation boundaries, exact performance budgets, older-OS/Intel qualification, and launch of a downloaded notarized copy remain release gates.
 
 ### UI and Settings Hardening — 0.2.1
 
