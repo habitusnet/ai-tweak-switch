@@ -17,6 +17,20 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable {
     public let license: String
     public var size: Int64 { files.reduce(0) { $0 + $1.size } }
     public var folderName: String { id.replacingOccurrences(of: "/", with: "--") + "--" + revision }
+
+    /// A readable model name for a library folder: the catalog name for a pinned folder,
+    /// otherwise the folder name without its trailing revision hash.
+    public static func displayName(forFolder folder: String) -> String {
+        if let match = catalog.first(where: { $0.folderName == folder }) { return match.name }
+        return folder.replacingOccurrences(of: "--[0-9a-f]{40}$", with: "", options: .regularExpression)
+    }
+
+    /// Replaces library folder names inside recorded titles, including records written before names were resolved.
+    public static func readableTitle(_ title: String) -> String {
+        var text = title
+        for item in catalog { text = text.replacingOccurrences(of: item.folderName, with: item.name) }
+        return text.replacingOccurrences(of: "--[0-9a-f]{40}\\b", with: "", options: .regularExpression)
+    }
     public static let catalog: [ModelDescriptor] = {
         guard let url = Bundle.module.url(forResource: "Models", withExtension: "json"),
               let data = try? Data(contentsOf: url),

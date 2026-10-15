@@ -1,4 +1,5 @@
 @testable import AISwitch
+import AISwitchCore
 import AppKit
 import SwiftUI
 import XCTest
@@ -38,5 +39,76 @@ final class WorkspaceLayoutTests: XCTestCase {
 
     private func tables(in view: NSView) -> [NSTableView] {
         (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+    }
+}
+
+final class WorkspaceNavigationTests: XCTestCase {
+    func testEveryCapabilityOpensAnExistingSection() {
+        for capability in Capabilities.all {
+            XCTAssertNotNil(WorkspaceSection(rawValue: capability.destination), "\(capability.id) points to \(capability.destination)")
+        }
+    }
+
+    func testSectionsFitSingleDigitShortcuts() {
+        XCTAssertEqual(WorkspaceSection.allCases.map(\.rawValue), ["Overview", "Discover", "Privacy", "Local AI", "History"])
+    }
+}
+
+@MainActor
+final class OverviewNextStepTests: XCTestCase {
+    func testIdleOverviewPointsToPrivacy() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        XCTAssertEqual(model.nextStep, .reviewPrivacy)
+    }
+}
+
+final class HistoryEntryTests: XCTestCase {
+    private func record(_ capability: String, _ title: String, _ state: OperationRecord.State) -> OperationRecord {
+        var record = OperationRecord(capability: capability, title: title); record.state = state; return record
+    }
+
+    func testConsecutiveResolvedGenerationsGroupAndOthersStaySeparate() {
+        let records = [
+            record("mlx.generation", "Local generation · A", .completed),
+            record("mlx.generation", "Local generation · A", .cancelled),
+            record("mlx.generation", "Local generation · A", .failed),
+            record("mlx.generation", "Local generation · A", .completed),
+            record("mlx.load", "Load A", .completed),
+            record("mlx.generation", "Local generation · B", .completed),
+            record("mlx.generation", "Local generation · A", .completed),
+        ]
+        let shape = HistoryEntry.entries(records).map { entry -> String in
+            switch entry {
+            case .record(let record): return "\(record.capability):\(record.state.rawValue)"
+            case .generations(let group): return "group×\(group.count)"
+            }
+        }
+        XCTAssertEqual(shape, ["group×2", "mlx.generation:failed", "mlx.generation:completed", "mlx.load:completed",
+                               "mlx.generation:completed", "mlx.generation:completed"])
+    }
+
+    func testReviewMatchesWhatClearingKeeps() {
+        XCTAssertTrue(HistoryEntry.needsReview(record("siri.preference", "Siri", .applied)))
+        XCTAssertFalse(HistoryEntry.needsReview(record("mlx.generation", "G", .failed)))
+    }
+}
+
+@MainActor
+final class MessageSeverityTests: XCTestCase {
+    func testSeverityFollowsEachMessageAndDefaultsToInfo() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        for _ in 0..<200 where !model.canAct { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.canAct)
+
+        XCTAssertTrue(model.savePreset(named: "Mine"))
+        XCTAssertEqual(model.messageSeverity, .success)
+        XCTAssertFalse(model.savePreset(named: "Mine"))
+        XCTAssertEqual(model.messageSeverity, .failure)
+        model.message = "Plain status"
+        XCTAssertEqual(model.messageSeverity, .info)
     }
 }

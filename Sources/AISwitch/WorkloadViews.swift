@@ -7,79 +7,63 @@ struct WorkloadNextStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your next step").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            if model.inferencePhase.isWorking {
+            switch model.nextStep {
+            case .reviewRecovery:
+                Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward")
+                    .font(.headline)
+                Text("Review the current state before restoring an earlier Siri preference.")
+                Button("Review Changes") { model.section = .history }.buttonStyle(.borderedProminent)
+            case .activeWork:
                 Text("\(model.inferenceState). Closing this window keeps the app running.")
                 AdaptiveActions {
                     Button("View Active Work") { model.section = .localAI }.buttonStyle(.borderedProminent)
                     if model.inferencePhase.canStop { Button("Stop Work") { model.stop() } }
                 }
-            } else if let name = model.loadedName {
-                Text("\(name) is loaded. Continue locally, or release its resources when you need them.")
+            case .continueLocal:
+                Text("\(model.loadedName ?? "A model") is loaded. Continue locally, or release its resources when you need them.")
                     .fixedSize(horizontal: false, vertical: true)
                 AdaptiveActions {
                     Button("Continue in Local AI") { model.section = .localAI }.buttonStyle(.borderedProminent)
                     Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
                 }
-            } else {
+            case .reviewPrivacy:
                 if model.releaseReadings != nil {
                     Label("The app-owned model was unloaded.", systemImage: "checkmark.circle")
-                    Button("Review Release Readings") { model.section = .localAI }
                 }
-                Text("Review current conditions, choose bounded settings, and prepare a local model for your workload.")
-                Button("Prepare for Demanding Work") { model.section = .tuning }.buttonStyle(.borderedProminent)
+                Text("Review observed preferences and choose what this app stores.")
+                AdaptiveActions {
+                    Button("Review Privacy") { model.section = .privacy }.buttonStyle(.borderedProminent)
+                    Button(model.releaseReadings != nil ? "Review Release Readings" : "Prepare for Demanding Work") { model.section = .localAI }
+                }
             }
-            Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
 }
 
-struct WorkloadPlanView: View {
+/// Local AI before the first model session: what will appear here, current conditions, and the path to it.
+struct LocalAIPlanView: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Prepare for demanding work").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 16) {
+            Label("No model loaded", systemImage: "cpu").font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
             Text("A local-inference plan: review conditions, choose settings, run, compare, and release app-owned resources.")
-            VStack(alignment: .leading, spacing: 12) {
-                planHeading("Review conditions")
+            VStack(alignment: .leading, spacing: 10) {
                 EvidenceValue(label: "Memory pressure", value: model.snapshot?.pressure.rawValue ?? "Unknown")
-                EvidenceValue(label: "App-owned model", value: model.loadedName ?? "None loaded")
                 if let date = model.snapshot?.date {
                     Text("Sampled \(date.formatted(date: .omitted, time: .standard)). These readings do not guarantee that a model will fit.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            VStack(alignment: .leading, spacing: 12) {
-                planHeading("Choose generation settings")
-                GenerationPresetControls(model: model)
-                Toggle("Start each generation with fresh context", isOn: $model.freshContext).disabled(!model.canAct)
-                Toggle("Prevent idle system sleep during generation", isOn: $model.keepAwake).disabled(!model.canAct)
-                Text("The idle-sleep assertion lasts only for generation. Stop waits for runtime work to settle before releasing it. Display sleep, explicit sleep, and lid-close sleep still apply; battery use may increase.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                planHeading("Run, compare, and release")
-                Text("Prepare and load a model in Local AI, then enter your own prompt. Repeat the same conditions to inspect measured differences. Stop and Unload are separate actions.")
-                AdaptiveActions {
-                    Button(model.inferencePhase.isWorking ? "View Active Work" : model.loadedName == nil ? "Prepare Model in Local AI" : "Open Local AI") {
-                        model.section = .localAI
-                    }.buttonStyle(.borderedProminent)
-                    if model.loadedName != nil {
-                        Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
-                    }
-                }
-                Text("No OS preference is changed by this plan. Helper termination below remains a separate, explicitly reviewed action.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            Text("Prepare and load a model above, then enter your own prompt. Conversation and measured runs appear here. Repeat the same conditions to inspect measured differences. Stop and Unload are separate actions.")
+                .foregroundStyle(.secondary)
+            Text("No OS preference is changed by this plan. Helper termination in Overview remains a separate, explicitly reviewed action.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-    }
-
-    private func planHeading(_ text: String) -> some View {
-        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -94,7 +78,7 @@ struct GenerationPresetControls: View {
             )) {
                 Text("Custom settings").tag(UUID?.none)
                 ForEach(model.presets) { preset in Text(preset.name).tag(Optional(preset.id)) }
-            }
+            }.frame(maxWidth: 360, alignment: .leading)
             Text("\(model.settings.maxTokens) tokens · temperature \(model.settings.temperature.formatted(.number.precision(.fractionLength(1)))) · top-p \(model.settings.topP.formatted(.number.precision(.fractionLength(2)))) · seed \(model.settings.seed)")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("Save or manage personal presets") {
@@ -154,8 +138,10 @@ struct WorkloadResultsView: View {
                 Button(model.comparisonReference?.freshContext == false ? "Start Fresh Reference" : "Repeat Same Conditions") {
                     model.repeatSameConditions()
                 }.disabled(!model.canRepeatConditions)
+                    .disabledReason(model.canRepeatConditions ? nil : "Complete a run with the loaded model first; the reference must come from this session.")
                 Button("Repeat Prompt with Current Settings") { model.generate(repeatLast: true) }
                     .disabled(!model.canGenerate || !model.hasLastPrompt)
+                    .disabledReason(!model.canGenerate ? "Load a model first." : model.hasLastPrompt ? nil : "Generate once to set the prompt to repeat.")
             }
             Text("Same Conditions uses recorded settings and the idle-sleep option with fresh context; your draft is kept. Current Settings explores a change. Earlier output remains available for inspecting answer quality.")
                 .font(.caption).foregroundStyle(.secondary)

@@ -8,17 +8,68 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 enum WorkspaceSection: String, CaseIterable, Identifiable {
-    case overview = "Overview", discover = "Discover", privacy = "Privacy", tuning = "Tuning", localAI = "Local AI", history = "History"
+    case overview = "Overview", discover = "Discover", privacy = "Privacy", localAI = "Local AI", history = "History"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .overview: return "waveform.path.ecg"
         case .discover: return "safari"
         case .privacy: return "hand.raised"
-        case .tuning: return "slider.horizontal.3"
         case .localAI: return "bubble.left.and.text.bubble.right"
         case .history: return "clock.arrow.circlepath"
         }
+    }
+}
+
+enum MessageSeverity: Equatable {
+    case info, success, warning, failure
+    var symbol: String {
+        switch self {
+        case .info: return "info.circle"
+        case .success: return "checkmark.circle"
+        case .warning: return "exclamationmark.triangle"
+        case .failure: return "xmark.octagon"
+        }
+    }
+}
+
+enum NextStep: Equatable { case reviewRecovery, activeWork, continueLocal, reviewPrivacy }
+
+/// History rows: single records, or a run of consecutive resolved local generations shown together.
+enum HistoryEntry: Identifiable {
+    case record(OperationRecord)
+    case generations([OperationRecord])
+    var id: UUID {
+        switch self {
+        case .record(let record): return record.id
+        case .generations(let records): return records[0].id
+        }
+    }
+
+    /// Records the journal keeps until resolved; shown first and never removed by Clear Resolved History.
+    static func needsReview(_ record: OperationRecord) -> Bool { record.state.needsRecovery }
+    private static func groupable(_ record: OperationRecord) -> Bool {
+        record.capability == "mlx.generation" && !record.state.needsRecovery && record.state != .failed
+    }
+
+    /// Groups newest-first records; only consecutive, resolved generations with the same title are combined.
+    static func entries(_ records: [OperationRecord]) -> [HistoryEntry] {
+        var result: [HistoryEntry] = []
+        var run: [OperationRecord] = []
+        func flush() {
+            if run.count > 1 { result.append(.generations(run)) } else if let only = run.first { result.append(.record(only)) }
+            run = []
+        }
+        for record in records {
+            if groupable(record), run.isEmpty || run[0].title == record.title {
+                run.append(record)
+            } else {
+                flush()
+                if groupable(record) { run.append(record) } else { result.append(.record(record)) }
+            }
+        }
+        flush()
+        return result
     }
 }
 
@@ -37,9 +88,15 @@ final class AppModel: ObservableObject {
     @Published var section: WorkspaceSection = .overview
     @Published private(set) var snapshot: SystemSnapshot?
     @Published private(set) var refreshing = false
+    /// Every message carries a severity; assignments without one are informational.
     @Published var message = "" {
-        didSet { if message != oldValue { announceStatus() } }
+        didSet {
+            messageSeverity = pendingSeverity ?? .info; pendingSeverity = nil
+            if message != oldValue { announceStatus() }
+        }
     }
+    @Published private(set) var messageSeverity: MessageSeverity = .info
+    private var pendingSeverity: MessageSeverity?
     @Published private(set) var records: [OperationRecord] = []
     @Published private(set) var busy = false
     @Published private(set) var inferencePhase: InferencePhase = .idle
@@ -120,7 +177,7 @@ final class AppModel: ObservableObject {
                     checked.append(preset)
                 }
                 savedPresets = checked
-            } catch { message = "Saved presets could not be read. Built-in settings remain available. \(error.localizedDescription)" }
+            } catch { pendingSeverity = .warning; message = "Saved presets could not be read. Built-in settings remain available. \(error.localizedDescription)" }
         }
         Task {
             do {
@@ -129,7 +186,7 @@ final class AppModel: ObservableObject {
             } catch {
                 applyJournal(await journal.snapshot())
                 recoveryStatus = "Recovery storage needs attention. New changes are disabled. \(error.localizedDescription)"
-                message = recoveryStatus
+                pendingSeverity = .warning; message = recoveryStatus
             }
         }
         guard automaticMonitoring else { return }
@@ -172,7 +229,7 @@ final class AppModel: ObservableObject {
             catch {
                 applyJournal(await journal.snapshot())
                 recoveryStatus = "History cleanup could not finish. Older entries are retained. \(error.localizedDescription)"
-                message = recoveryStatus
+                pendingSeverity = .warning; message = recoveryStatus
             }
         }
     }
@@ -185,12 +242,19 @@ final class AppModel: ObservableObject {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self, self.message == announcement else { return }
             NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
-                userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                userInfo: [.announcement: announcement, .priority: (self.messageSeverity == .failure || self.messageSeverity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
         }
     }
 
     var warning: Bool { Guard.shouldWarn(keepOff: keepOff, optedIn: snapshot?.intelligence) }
     var recoveryRecords: [OperationRecord] { records.filter { $0.state.needsRecovery && $0.capability == "siri.preference" } }
+    /// Overview offers one prominent action, chosen from the most pressing state.
+    var nextStep: NextStep {
+        if !recoveryRecords.isEmpty { return .reviewRecovery }
+        if inferencePhase.isWorking { return .activeWork }
+        if loadedName != nil { return .continueLocal }
+        return .reviewPrivacy
+    }
     var selectedModel: ModelDescriptor? { ModelDescriptor.catalog.first { $0.id == selectedModelID } }
     var modelLibrary: ModelLibrary { ModelLibrary(root: libraryRoot) }
     var hasAwakeAssertion: Bool { assertion.isActive }
@@ -232,9 +296,9 @@ final class AppModel: ObservableObject {
             let next = savedPresets + [preset]
             let data = try JSONEncoder().encode(next)
             defaults.set(data, forKey: "generationPresets.v1"); savedPresets = next
-            message = "Preset saved locally. It contains generation settings, not prompts or conversations."
+            pendingSeverity = .success; message = "Preset saved locally. It contains generation settings, not prompts or conversations."
             return true
-        } catch { message = error.localizedDescription; return false }
+        } catch { pendingSeverity = .failure; message = error.localizedDescription; return false }
     }
 
     func removePreset(_ preset: GenerationPreset) {
@@ -242,8 +306,8 @@ final class AppModel: ObservableObject {
         let next = savedPresets.filter { $0.id != preset.id }
         do {
             defaults.set(try JSONEncoder().encode(next), forKey: "generationPresets.v1"); savedPresets = next
-            message = "Personal preset removed. Current generation settings were kept."
-        } catch { message = error.localizedDescription }
+            pendingSeverity = .success; message = "Personal preset removed. Current generation settings were kept."
+        } catch { pendingSeverity = .failure; message = error.localizedDescription }
     }
 
     func repeatSameConditions() {
@@ -308,7 +372,7 @@ final class AppModel: ObservableObject {
             await readNotificationPermission()
             if notificationPermission == .notRequested {
                 do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) }
-                catch { message = "Could not request notifications. Review System Settings. \(error.localizedDescription)" }
+                catch { pendingSeverity = .failure; message = "Could not request notifications. Review System Settings. \(error.localizedDescription)" }
                 await readNotificationPermission()
             }
             if !notificationPermission.canDeliver || !notificationsEnabled {
@@ -336,7 +400,7 @@ final class AppModel: ObservableObject {
         do {
             try await center.add(UNNotificationRequest(identifier: "ai-on-\(os)", content: content, trigger: nil))
             defaults.set(os, forKey: "notifiedOS")
-        } catch { message = "Could not schedule the notification: \(error.localizedDescription)" }
+        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)" }
     }
 
     private func begin(_ record: OperationRecord) async throws {
@@ -349,7 +413,7 @@ final class AppModel: ObservableObject {
         catch {
             applyJournal(await journal.snapshot())
             recoveryStatus = "Recovery history could not record the result. New changes are disabled; Unload and Clear remain available when work settles. \(error.localizedDescription)"
-            message = recoveryStatus
+            pendingSeverity = .warning; message = recoveryStatus
         }
     }
 
@@ -358,7 +422,7 @@ final class AppModel: ObservableObject {
         busy = true; message = "Checking and recording the original Siri preference…"
         task = Task {
             let original = await Task.detached { SystemSettings.siriEnabled() }.value
-            guard let original else { message = "Siri is Unknown. Open System Settings; no preference was written."; busy = false; return }
+            guard let original else { pendingSeverity = .warning; message = "Siri is Unknown. Open System Settings; no preference was written."; busy = false; return }
             guard original != value else { message = "The preference already matches."; busy = false; refresh(); return }
             let record = OperationRecord(capability: "siri.preference", title: "Siri preference \(value ? "On" : "Off")", original: original, intended: value)
             do {
@@ -367,10 +431,10 @@ final class AppModel: ObservableObject {
                     guard SystemSettings.siriEnabled() == original else { throw ControlError.message("Siri changed since the preview. Refresh before trying again.") }
                     try SystemSettings.setSiri(value)
                 }.value
-                message = "Siri preference readback verified. Functional behavior is not independently verified. Restore is available in History."
+                pendingSeverity = .success; message = "Siri preference readback verified. Functional behavior is not independently verified. Restore is available in History."
                 await finish(record, state: .applied, detail: message)
             } catch {
-                message = error.localizedDescription
+                pendingSeverity = .failure; message = error.localizedDescription
                 if records.contains(where: { $0.id == record.id }) { await finish(record, state: .needsReview, detail: message) }
             }
             busy = false; refresh()
@@ -390,13 +454,13 @@ final class AppModel: ObservableObject {
                 }.value
                 switch result {
                 case .restore, .alreadyRestored:
-                    message = "Original Siri preference verified."
+                    pendingSeverity = .success; message = "Original Siri preference verified."
                     await finish(record, state: .restored, detail: message)
                 case .conflict, .unavailable:
-                    message = "Cannot safely restore the current preference. Review System Settings; no write was made."
+                    pendingSeverity = .warning; message = "Cannot safely restore the current preference. Review System Settings; no write was made."
                     await finish(record, state: .conflict, detail: message)
                 }
-            } catch { message = error.localizedDescription; await finish(record, state: .needsReview, detail: message) }
+            } catch { pendingSeverity = .failure; message = error.localizedDescription; await finish(record, state: .needsReview, detail: message) }
             busy = false; refresh()
         }
     }
@@ -417,7 +481,7 @@ final class AppModel: ObservableObject {
         let record = OperationRecord(capability: "helpers.reclaim", title: "Request helper termination")
         busy = true
         task = Task {
-            do { try await begin(record) } catch { message = error.localizedDescription; busy = false; return }
+            do { try await begin(record) } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; return }
             let results = await Task.detached { ProcessProbe.reclaim(targets) }.value
             reclaimResults = results
             let requested = results.filter { $0.outcome == .requested }.count
@@ -440,10 +504,10 @@ final class AppModel: ObservableObject {
                 }
                 try Task.checkCancellation()
                 selectedDirectory = folder; importedName = nil
-                message = "Model files verified against the pinned revision. Ready to load."
+                pendingSeverity = .success; message = "Model files verified against the pinned revision. Ready to load."
                 await finish(record, state: .completed, detail: "Verified \(model.id) at \(model.revision).")
             } catch {
-                message = Task.isCancelled ? "Download stopped. Retry to reuse verified files." : error.localizedDescription
+                pendingSeverity = Task.isCancelled ? .info : .failure; message = Task.isCancelled ? "Download stopped. Retry to reuse verified files." : error.localizedDescription
                 if records.contains(where: { $0.id == record.id }) { await finish(record, state: .failed, detail: message) }
             }
             busy = false; inferencePhase = .idle
@@ -464,9 +528,9 @@ final class AppModel: ObservableObject {
         task = Task {
             do {
                 _ = try await Task.detached { try ModelValidation.inspect(url) }.value
-                selectedDirectory = url; importedName = url.lastPathComponent
-                message = "Imported folder validated for structure. Publisher identity and model quality are not verified."
-            } catch { message = error.localizedDescription }
+                selectedDirectory = url; importedName = ModelDescriptor.displayName(forFolder: url.lastPathComponent)
+                pendingSeverity = .success; message = "Imported folder validated for structure. Publisher identity and model quality are not verified."
+            } catch { pendingSeverity = .failure; message = error.localizedDescription }
             busy = false; inferencePhase = .idle
         }
     }
@@ -498,12 +562,12 @@ final class AppModel: ObservableObject {
                 modelSessionID = UUID(); runtimeContextFresh = true
                 comparisonPrompt = ""; comparisonReferenceID = nil; releaseReadings = nil
                 transcript = []; metrics = nil
-                message = "Model loaded. Prompts stay in this process; transcripts are not saved automatically."
+                pendingSeverity = .success; message = "Model loaded. Prompts stay in this process; transcripts are not saved automatically."
                 await finish(record, state: .completed, detail: "Model loaded locally. Unload to release app-owned model resources.")
             } catch {
                 await runtime.unload()
                 modelSessionID = nil
-                message = Task.isCancelled ? "Loading cancelled." : error.localizedDescription
+                pendingSeverity = Task.isCancelled ? .info : .failure; message = Task.isCancelled ? "Loading cancelled." : error.localizedDescription
                 inferencePhase = .idle
                 if records.contains(where: { $0.id == record.id }) { await finish(record, state: .failed, detail: message) }
             }
@@ -523,10 +587,10 @@ final class AppModel: ObservableObject {
         guard canGenerate, let modelSession = modelSessionID, let modelName = loadedName else { return }
         guard !input.isEmpty else { return }
         guard input.utf8.count <= 16_384 else {
-            message = "Enter a prompt up to 16 KB. Your draft and existing conversation context were kept."
+            pendingSeverity = .warning; message = "Enter a prompt up to 16 KB. Your draft and existing conversation context were kept."
             return
         }
-        do { try parameters.validate() } catch { message = error.localizedDescription; return }
+        do { try parameters.validate() } catch { pendingSeverity = .failure; message = error.localizedDescription; return }
         let record = OperationRecord(capability: "mlx.generation", title: "Local generation · \(loadedName ?? "model")")
         let capture = captureResources
         let fingerprint = SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -539,7 +603,7 @@ final class AppModel: ObservableObject {
                 try Task.checkCancellation()
                 if preventSleep { try assertion.start() }
             } catch {
-                message = Task.isCancelled ? "Generation preparation stopped. Your draft and conversation were kept." : error.localizedDescription
+                pendingSeverity = Task.isCancelled ? .info : .failure; message = Task.isCancelled ? "Generation preparation stopped. Your draft and conversation were kept." : error.localizedDescription
                 if records.contains(where: { $0.id == record.id }) {
                     await finish(record, state: Task.isCancelled ? .cancelled : .failed, detail: message)
                 }
@@ -563,7 +627,7 @@ final class AppModel: ObservableObject {
                 flushOutput()
                 if !transcript.isEmpty { transcript[transcript.count - 1].state = .complete }
                 runtimeContextFresh = false
-                message = "Generation finished. The model remains loaded for another turn."
+                pendingSeverity = .success; message = "Generation finished. The model remains loaded for another turn."
             } catch {
                 flushOutput()
                 outcome = Task.isCancelled ? .cancelled : .failed
@@ -573,12 +637,12 @@ final class AppModel: ObservableObject {
                     transcript[transcript.count - 1].state = Task.isCancelled ? .stopped : .failed
                     transcript[transcript.count - 1].contextEnded = true
                 }
-                message = Task.isCancelled ? "Generation stopped; runtime work settled. Conversation context was reset."
+                pendingSeverity = Task.isCancelled ? .info : .failure; message = Task.isCancelled ? "Generation stopped; runtime work settled. Conversation context was reset."
                     : "\(error.localizedDescription) Conversation context was reset."
                 resultDetail = message
             }
             do { try assertion.stop() }
-            catch { message = error.localizedDescription; outcome = .needsReview; runOutcome = .needsReview; resultDetail = message }
+            catch { pendingSeverity = .failure; message = error.localizedDescription; outcome = .needsReview; runOutcome = .needsReview; resultDetail = message }
             let after = await Task.detached(priority: .utility) { capture() }.value
             let run = WorkloadRun(id: record.id, modelSession: modelSession, modelName: modelName,
                 promptFingerprint: fingerprint, settings: parameters, freshContext: reset, keepAwake: preventSleep,
@@ -630,7 +694,7 @@ final class AppModel: ObservableObject {
             releaseReadings = (before, after)
             modelSessionID = nil; runtimeContextFresh = true; comparisonPrompt = ""; comparisonReferenceID = nil
             loadedName = nil; inferencePhase = .idle; busy = false
-            message = "Model references and MLX cache released. macOS memory readings may settle later."; refresh()
+            pendingSeverity = .success; message = "Model references and MLX cache released. macOS memory readings may settle later."; refresh()
         }
     }
 
@@ -659,8 +723,8 @@ final class AppModel: ObservableObject {
         busy = true
         let library = modelLibrary
         task = Task {
-            do { try await library.remove(model); selectedDirectory = nil; message = "App-managed files for \(model.name) removed. Imported files were not touched." }
-            catch { message = error.localizedDescription }
+            do { try await library.remove(model); selectedDirectory = nil; pendingSeverity = .success; message = "App-managed files for \(model.name) removed. Imported files were not touched." }
+            catch { pendingSeverity = .failure; message = error.localizedDescription }
             busy = false
         }
     }
@@ -674,7 +738,7 @@ final class AppModel: ObservableObject {
                 try await Task.detached {
                     if value { try SMAppService.mainApp.register() } else { try await SMAppService.mainApp.unregister() }
                 }.value
-            } catch { message = "Could not change launch at login. Review Login Items in System Settings. \(error.localizedDescription)" }
+            } catch { pendingSeverity = .failure; message = "Could not change launch at login. Review Login Items in System Settings. \(error.localizedDescription)" }
             updateLoginStatus(); permissionsBusy = false; busy = false
         }
     }
@@ -683,7 +747,7 @@ final class AppModel: ObservableObject {
     }
     private func openSystemURL(_ url: URL) {
         if !NSWorkspace.shared.open(url) {
-            message = "Could not open System Settings. Open it from the Apple menu and navigate to the requested section."
+            pendingSeverity = .failure; message = "Could not open System Settings. Open it from the Apple menu and navigate to the requested section."
         }
     }
     func clearHistory() {
@@ -692,22 +756,22 @@ final class AppModel: ObservableObject {
         task = Task {
             do {
                 applyJournal(try await journal.prune(clearResolved: true)); lastPruned = Date()
-                message = "Resolved history cleared. Recovery records retained."
-            } catch { applyJournal(await journal.snapshot()); message = error.localizedDescription }
+                pendingSeverity = .success; message = "Resolved history cleared. Recovery records retained."
+            } catch { applyJournal(await journal.snapshot()); pendingSeverity = .failure; message = error.localizedDescription }
             busy = false
         }
     }
     func previewExport() {
         Task {
             do { exportPreview = String(decoding: try await journal.redactedExport(), as: UTF8.self) }
-            catch { message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
+            catch { pendingSeverity = .failure; message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
         }
     }
     func saveText(_ text: String, name: String, type: UTType) {
         let panel = NSSavePanel(); panel.nameFieldStringValue = name; panel.allowedContentTypes = [type]
         if panel.runModal() == .OK, let url = panel.url {
-            do { try text.write(to: url, atomically: true, encoding: .utf8); message = "Saved \(url.lastPathComponent)." }
-            catch { message = error.localizedDescription }
+            do { try text.write(to: url, atomically: true, encoding: .utf8); pendingSeverity = .success; message = "Saved \(url.lastPathComponent)." }
+            catch { pendingSeverity = .failure; message = error.localizedDescription }
         }
     }
     func saveTranscript() { saveText(transcript.map { "\($0.role):\n\($0.text)" }.joined(separator: "\n\n"), name: "AI Switch conversation.txt", type: .plainText) }
@@ -732,7 +796,7 @@ final class AppModel: ObservableObject {
         Task {
             await activeTask?.value
             await runtime.unload()
-            do { try assertion.stop() } catch { message = error.localizedDescription; busy = false; quitting = false; return }
+            do { try assertion.stop() } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false; return }
             quitApproved = true; NSApp.terminate(nil)
         }
     }

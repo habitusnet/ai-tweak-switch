@@ -4,31 +4,23 @@ import SwiftUI
 struct AppSettingsView: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        ScrollView {
-            Form {
-                Section("Startup") { LoginPreferences(model: model) }
-                Section("Apple Intelligence warnings") { WarningPreferences(model: model) }
-                Section("Model storage") {
-                    Text(model.libraryRoot.path).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Choose Library…") { model.chooseLibrary() }
-                        .disabled(!model.canAct || model.loadedName != nil)
-                    Text("Changes apply to future downloads. Existing downloads and imported folders are not moved or deleted. Unload the current model before changing this location.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section("Data and recovery") {
-                    Text("Conversations stay in memory unless you explicitly save them. Older resolved history is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records are retained.")
-                    RecoveryStorageNotice(model: model)
-                    Text("Generation settings and keep-awake options apply to the current workload. Adjust them in Local AI or Tuning.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if !model.message.isEmpty {
-                    Section("Latest result") { Text(model.message).textSelection(.enabled) }
-                }
+        Form {
+            Section("Startup") { LoginPreferences(model: model) }
+            Section("Apple Intelligence warnings") { WarningPreferences(model: model) }
+            Section("Model storage") {
+                Text(model.libraryRoot.path).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Choose Library…") { model.chooseLibrary() }
+                    .disabled(!model.canAct || model.loadedName != nil)
+                Text("Changes apply to future downloads. Existing downloads and imported folders are not moved or deleted. Unload the current model before changing this location.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .formStyle(.grouped)
-            .padding(20)
+            Section("Data and recovery") {
+                Text("Conversations stay in memory unless you explicitly save them. Older resolved history is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records are retained.")
+                RecoveryStorageNotice(model: model)
+            }
         }
+        .formStyle(.grouped)
         .frame(width: 580, height: 630)
         .onAppear { model.refreshPermissions() }
     }

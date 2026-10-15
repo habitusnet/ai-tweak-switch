@@ -36,7 +36,7 @@ This document records the implementation in `Sources/AISwitch/WorkspaceView.swif
 
 **Key Characteristics:**
 - Native system appearance and controls.
-- Six-section sidebar with a readable, scrolling detail area.
+- Five-section sidebar with a readable, scrolling detail area.
 - Compact menu companion with status and quick access.
 - Plain evidence, explicit outcomes, and reachable recovery.
 - Deeper detail disclosed when needed.
@@ -82,7 +82,7 @@ Use the default macOS system font through SwiftUI semantic roles. No custom fami
 
 ## Layout
 
-The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Tuning, Local AI, and History. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
+The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Local AI, and History; `⌘1`–`⌘5` select them from the View menu. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
 
 The detail area scrolls vertically, aligns content to the leading edge, and caps its content frame at 920 points before outer padding. Use the frontmatter's workspace padding and section rhythm; shared blocks use its inner spacing. The heading separates its title and subtitle by 8 points. Label/value rows align on the first text baseline, keep at least 12 points between columns, and place values at the trailing edge.
 
@@ -124,13 +124,13 @@ The shared block is a leading-aligned vertical stack with a semibold block title
 
 ### Recovery and Feedback
 
-A native `GroupBox` calls attention to recoverable changes. History presents operation title, state, date, detail, and eligible recovery actions with separators. Messages have an information symbol, readable selectable text, and an explicitly labeled dismiss control. Unknown, Unavailable, no matching processes, read-only, failure, conflict, and non-restorable outcomes need distinct wording. An empty process sample must not imply that an OS feature is disabled.
+Overview's next step names a pending recovery first. History lists records awaiting recovery under "Needs your review", then recent records; consecutive resolved local generations collapse into one disclosure row. Recovery and failed states carry an SF Symbol beside their text; library folder names display as catalog model names. Messages carry a severity: information (`info.circle`) and success (`checkmark.circle`) use a secondary symbol, warnings `exclamationmark.triangle` in `.orange`, failures `xmark.octagon` in `.red`; text stays primary and the words state the outcome. Each message is selectable and has an explicitly labeled dismiss control (Esc). Unknown, Unavailable, no matching processes, read-only, failure, conflict, and non-restorable outcomes need distinct wording. An empty process sample must not imply that an OS feature is disabled.
 
 Recovery-storage failure has a persistent notice independent of dismissible messages. Block new recorded work while retaining app-owned resource cleanup after active work settles. Requested preferences and observed OS permission states use separate labels and recovery guidance. Failed or cancelled generation preparation preserves the draft and conversation. Transcript/history stacks are lazy; streaming updates are buffered for 50 ms and flushed before final status.
 
 ### Keyboard and Accessibility
 
-Retain native keyboard access and focus treatment for navigation, controls, sheets, and dialogs. Generate uses Command-Return; Quit uses Command-Q and routes through the explicit quit workflow. The refresh action has a text label and help description; the icon-only message close action has `Dismiss message` as its accessibility label. State combines words and, where useful, SF Symbols rather than relying on hue.
+Retain native keyboard access and focus treatment for navigation, controls, sheets, and dialogs. The View menu selects sections with Command-1 to Command-5, refreshes readings with Command-R, and stops work with Command-period. Generate uses Command-Return; Esc dismisses the status message; Quit uses Command-Q and routes through the explicit quit workflow. Disabled controls explain their reason as a tooltip and VoiceOver hint. The refresh action has a text label and help description; the icon-only message close action has `Dismiss message` as its accessibility label. State combines words and, where useful, SF Symbols rather than relying on hue.
 
 Expose workspace and block titles with native heading traits and preserve child accessibility elements. Significant messages request a coalesced native announcement; streamed tokens are not announced individually. Format binary memory values as locale-aware MiB. These semantics are implemented; live AX heading checks do not certify VoiceOver speech or full traversal.
 

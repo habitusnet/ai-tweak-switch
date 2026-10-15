@@ -6,7 +6,7 @@ Publisher: **Habitusnet Consulting AG** (Apple team `B5A5D69S46`). The private r
 
 ## What works in this build
 
-- A six-section native window: Overview, Discover, Privacy, Tuning, Local AI, and History, with a compact menu-bar companion.
+- A five-section native window: Overview, Discover, Privacy, Local AI, and History (`⌘1`–`⌘5`), with a compact menu-bar companion.
 - Background AI-process sampling, memory-pressure observations, timestamps, and explicit unavailable readings.
 - Read-only Apple Intelligence opt-in inspection. Siri preference changes record the original value, check command results and readback, and expose recovery in History. Readback does not prove functional behavior.
 - Explicit SIGTERM requests for allowlisted same-user helpers after fresh PID/name/start-time/UID checks. Administrator termination is disabled pending a safe execution-time identity boundary. Helpers can restart; reclamation may interrupt work and does not guarantee a performance improvement.
@@ -14,7 +14,7 @@ Publisher: **Habitusnet Consulting AG** (Apple team `B5A5D69S46`). The private r
 - Optional workload-scoped idle-sleep prevention; release when generation ends or is stopped. It does not override explicit sleep or lid-close sleep.
 - Durable local operation records, one mutation owner per user, contextual notifications, and redacted diagnostic export previews.
 - Native **Settings…** (`⌘,`) for startup, warning delivery, model storage, and recovery status. Login approval and notification permission remain distinct from requested preferences.
-- A connected **Prepare for Demanding Work** journey: contextual Overview actions, a local-workload plan in Tuning, explicit generation presets, captured run conditions, qualified comparisons, and visible unload observations.
+- A connected **Prepare for Demanding Work** journey: contextual Overview actions, a local-workload plan in Local AI, explicit generation presets, captured run conditions, qualified comparisons, and visible unload observations.
 
 ## Build and run
 

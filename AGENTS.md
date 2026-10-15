@@ -6,7 +6,7 @@ AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelli
 
 This file and `CLAUDE.md` describe the current working-tree implementation. Check `git status` when assessing committed or reproducible behavior: documentation can describe local changes that have not yet been committed. Keep shared facts consistent between both files.
 
-- `Sources/AISwitch/`: six-section SwiftUI workspace, Settings, menu-bar companion, `@MainActor AppModel`, workload value types, notifications, and login-item integration.
+- `Sources/AISwitch/`: five-section SwiftUI workspace, Settings, menu-bar companion, `@MainActor AppModel`, workload value types, notifications, and login-item integration.
 - `Sources/AISwitchCore/`: process catalog, memory probes, system preferences, permissions, recovery journal, model library, and workload assertions. `Resources/Models.json` is the pinned model catalog processed by SwiftPM.
 - `Sources/AISwitchInference/`: actor-based MLX runtime behind the injectable `InferenceRuntime` protocol; one model/session at a time.
 - `Sources/AISwitchSmoke/`: opt-in real-model lifecycle executable; does not access system preferences or the user's journal.

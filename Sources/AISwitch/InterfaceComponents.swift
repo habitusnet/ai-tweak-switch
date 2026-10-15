@@ -43,3 +43,36 @@ struct SplitActions<Leading: View, Trailing: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// Observed preference states lead Overview and the menu bar. Unknown stays Unknown.
+struct PreferenceStatusRows: View {
+    @ObservedObject var model: AppModel
+    var compact = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
+            row("Apple Intelligence", model.snapshot?.intelligence, warning: model.warning)
+            row("Siri", model.snapshot?.siri, warning: false)
+        }
+    }
+    private func row(_ name: String, _ value: Bool?, warning: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: warning ? "exclamationmark.triangle.fill" : value == nil ? "questionmark.circle" : value! ? "power.circle.fill" : "power.circle")
+                .foregroundStyle(warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .imageScale(compact ? .medium : .large)
+                .accessibilityHidden(true)
+            Text(name).font(compact ? .callout.weight(.medium) : .title3.weight(.semibold))
+            Spacer(minLength: 12)
+            Text(model.status(value)).font(compact ? .callout.weight(.medium) : .title3.weight(.semibold))
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name): observed \(model.status(value))\(warning ? ", warning active" : "")")
+    }
+}
+
+extension View {
+    /// Explains why a control is unavailable, as a tooltip and a VoiceOver hint. Pass nil when it is available.
+    @ViewBuilder func disabledReason(_ reason: String?) -> some View {
+        if let reason { help(reason).accessibilityHint(reason) } else { self }
+    }
+}

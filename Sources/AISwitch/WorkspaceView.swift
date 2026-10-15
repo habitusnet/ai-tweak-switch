@@ -10,6 +10,7 @@ struct WorkspaceView: View {
     @State private var showSiri = false
     @State private var siriTarget: Bool?
     @State private var showDelete = false
+    @State private var showClearHistory = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -41,7 +42,6 @@ struct WorkspaceView: View {
                         case .overview: overview
                         case .discover: discovery
                         case .privacy: privacy
-                        case .tuning: tuning
                         case .localAI: inference
                         case .history: history
                         }
@@ -53,11 +53,15 @@ struct WorkspaceView: View {
                 if !model.message.isEmpty {
                     Divider()
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "info.circle").foregroundStyle(.secondary).padding(.top, 2)
+                        Image(systemName: model.messageSeverity.symbol)
+                            .foregroundStyle(model.messageSeverity == .warning ? AnyShapeStyle(.orange) : model.messageSeverity == .failure ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            .padding(.top, 2)
+                            .accessibilityLabel(model.messageSeverity == .failure ? "Failed" : model.messageSeverity == .warning ? "Warning" : model.messageSeverity == .success ? "Done" : "Status")
                         Text(model.message).font(.callout).textSelection(.enabled)
                         Spacer(minLength: 0)
                         Button { model.message = "" } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain).accessibilityLabel("Dismiss message")
+                            .keyboardShortcut(.cancelAction).help("Dismiss message (Esc)")
                     }.padding(14).background(.bar)
                 }
             }
@@ -116,10 +120,9 @@ struct WorkspaceView: View {
     }
     private var subtitle: String {
         switch model.section {
-        case .overview: return "Resource conditions, observed AI activity, and changes that need your attention."
+        case .overview: return "Observed AI preferences, resource conditions, and changes that need your attention."
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
-        case .tuning: return "Prepare for demanding work with explicit, temporary controls."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
         case .history: return "Inspect results and restore eligible changes without replaying old actions."
         }
@@ -127,31 +130,27 @@ struct WorkspaceView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
-            if !model.recoveryRecords.isEmpty {
-                GroupBox {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward")
-                                .font(.headline)
-                            Text("Review the current state before restoring an earlier Siri preference.").font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Review Changes") { model.section = .history }
-                    }.padding(8)
-                }
+            block("Apple Intelligence and Siri") {
+                PreferenceStatusRows(model: model)
+                Text("Stored preferences do not verify feature behavior or network privacy.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
+            WorkloadNextStep(model: model)
             block("Resource conditions") {
                 value("Memory pressure", model.snapshot?.pressure.rawValue ?? "Unknown")
-                value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
-                value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
                 if let snapshot = model.snapshot {
                     Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard)). Pressure is a kernel observation; process footprints are separate measurements.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else { ProgressView("Reading system observations…").controlSize(.small) }
+                DisclosureGroup("Memory details") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
+                        value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
+                    }.padding(.top, 8)
+                }
             }
-            WorkloadNextStep(model: model)
             block("AI activity") {
-                ForEach(Feature.allCases, id: \.self) { feature in value(feature.rawValue, model.reading(feature).summary) }
+                ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.reading(feature).summary) }
                 if model.processList.isEmpty {
                     Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
                         .foregroundStyle(.secondary)
@@ -163,7 +162,23 @@ struct WorkspaceView: View {
                         TableColumn("Footprint") { Text($0.footprint?.megabytes ?? "Unavailable").monospacedDigit() }.width(min: 85, ideal: 100)
                     }.frame(height: 230)
                 }
+                Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            block("Request helper reclamation") {
+                Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
+                let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
+                if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
+                ForEach(targets) { target in
+                    value(target.name, target.footprint?.megabytes ?? "Unavailable")
+                }
+                Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
+                ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
+                    Text("\(result.target.name): \(result.outcome.description)").font(.callout)
+                }
+                Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             block("Your local workload") {
@@ -216,7 +231,9 @@ struct WorkspaceView: View {
                     Button("Open Apple Intelligence & Siri…") { model.openSettings() }
                     if model.warning { Label("Your warning preference is active", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
-                WarningPreferences(model: model)
+                value("Warn when preferences read as On", model.keepOff ? "On" : "Off")
+                value("Notification delivery", model.notificationStatus)
+                SettingsLink { Text("Change in Settings…") }
             }
             block("Siri") {
                 value("Observed preference", model.status(model.snapshot?.siri))
@@ -227,6 +244,9 @@ struct WorkspaceView: View {
                     showSiri = true
                 }
                     .disabled(!model.canAct || model.snapshot?.siri == nil || !model.recoveryRecords.isEmpty)
+                    .disabledReason(!model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
+                        : model.snapshot?.siri == nil ? "The Siri preference reads as Unknown, so no change can be prepared."
+                        : model.canAct ? nil : unavailableReason)
                 if !model.recoveryRecords.isEmpty { Button("Review existing change first") { model.section = .history } }
             }
             block("Mac privacy permissions") {
@@ -242,27 +262,6 @@ struct WorkspaceView: View {
                 value("Analytics", "No remote analytics or automatic diagnostic upload")
                 Text("Model downloads contact Hugging Face and its file hosts only when requested. Local inference uses prepared files. Diagnostic exports are redacted and previewed. Model files remain until you explicitly remove app-managed downloads.")
                     .font(.callout).foregroundStyle(.secondary)
-                LoginPreferences(model: model)
-            }
-        }
-    }
-
-    private var tuning: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            WorkloadPlanView(model: model)
-            block("Request helper reclamation") {
-                Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
-                let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
-                if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
-                ForEach(targets) { target in
-                    value(target.name, target.footprint?.megabytes ?? "Unavailable")
-                }
-                Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
-                ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
-                    Text("\(result.target.name): \(result.outcome.description)").font(.callout)
-                }
-                Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -273,7 +272,7 @@ struct WorkspaceView: View {
             block("Model library") {
                 Picker("Model", selection: $model.selectedModelID) {
                     ForEach(ModelDescriptor.catalog) { item in Text(item.name).tag(item.id) }
-                }.disabled(!model.canAct || model.loadedName != nil)
+                }.frame(maxWidth: 360, alignment: .leading).disabled(!model.canAct || model.loadedName != nil)
                     .onChange(of: model.selectedModelID) { _, _ in model.selectCatalogModel() }
                 if let name = model.importedName {
                     value("Imported folder", name)
@@ -284,15 +283,7 @@ struct WorkspaceView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Link("Model source and terms", destination: URL(string: "https://huggingface.co/\(item.id)/tree/\(item.revision)")!)
                 }
-                SplitActions {
-                    Button("Download / Verify") { model.downloadModel() }
-                        .disabled(!model.canAct || model.loadedName != nil || model.importedName != nil)
-                    Button("Import Folder…") { model.importModel() }.disabled(!model.canAct || model.loadedName != nil)
-                } trailing: {
-                    Button("Load Model") { model.loadModel() }.buttonStyle(.borderedProminent)
-                        .disabled(!model.canLoad)
-                    Button("Unload") { model.unload() }.disabled(!model.canRelease || model.loadedName == nil)
-                }
+                modelActions
                 if !model.canLoad, model.loadedName == nil, !model.busy, NativeRuntime.readiness == nil {
                     Text("Download or import a model to enable loading.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -305,9 +296,10 @@ struct WorkspaceView: View {
                         Text(model.libraryRoot.path).font(.caption).textSelection(.enabled)
                         Text("Pinned downloads are checked against their artifact hashes. Imports are validated for structure and stay user-owned. Hashes do not prove publisher trust. Custom executable model code is not supported.").font(.callout)
                         AdaptiveActions {
-                            Button("Choose Library…") { model.chooseLibrary() }
-                            Button("Remove Selected Download…", role: .destructive) { showDelete = true }.disabled(model.importedName != nil)
-                        }.disabled(!model.canAct || model.loadedName != nil)
+                            SettingsLink { Text("Change in Settings…") }
+                            Button("Remove Selected Download…", role: .destructive) { showDelete = true }
+                                .disabled(!model.canAct || model.loadedName != nil || model.importedName != nil)
+                        }
                     }.padding(.top, 8)
                 }
                 value("Session", model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState)
@@ -338,90 +330,184 @@ struct WorkspaceView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start each generation with fresh context", isOn: $model.freshContext)
                 Toggle("Prevent idle system sleep during generation", isOn: $model.keepAwake)
+                Text("The idle-sleep assertion lasts only for generation. Stop waits for runtime work to settle before releasing it. Display sleep, explicit sleep, and lid-close sleep still apply; battery use may increase.")
+                    .font(.caption).foregroundStyle(.secondary)
             }.disabled(!model.canAct)
-            block("Conversation") {
-                if model.transcript.isEmpty {
-                    Text("Load a model, then enter a prompt. Conversation content stays in memory unless you explicitly save it.")
-                        .foregroundStyle(.secondary).padding(.vertical, 12)
-                }
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.transcript) { line in
-                        VStack(alignment: .leading, spacing: 6) {
-                            if line.startsFreshContext {
-                                Label("New context", systemImage: "arrow.counterclockwise").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Text(line.role).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(line.text.isEmpty ? (line.state == .streaming ? "Waiting for output…" : "No output returned.") : line.text).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if line.contextEnded {
-                                Label(line.state == .stopped ? "Stopped · context reset" : "Failed · context reset", systemImage: "arrow.counterclockwise")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Text("The next turn starts a new context; earlier messages remain here for reference.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.padding(.vertical, 6)
+            if model.loadedName == nil, model.transcript.isEmpty, model.runs.isEmpty {
+                LocalAIPlanView(model: model)
+            } else {
+                block("Conversation") {
+                    if model.transcript.isEmpty {
+                        Text("Load a model, then enter a prompt. Conversation content stays in memory unless you explicitly save it.")
+                            .foregroundStyle(.secondary).padding(.vertical, 12)
+                    }
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(model.transcript) { line in
+                            VStack(alignment: .leading, spacing: 6) {
+                                if line.startsFreshContext {
+                                    Label("New context", systemImage: "arrow.counterclockwise").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text(line.role).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                                Text(line.text.isEmpty ? (line.state == .streaming ? "Waiting for output…" : "No output returned.") : line.text).textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if line.contextEnded {
+                                    Label(line.state == .stopped ? "Stopped · context reset" : "Failed · context reset", systemImage: "arrow.counterclockwise")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Text("The next turn starts a new context; earlier messages remain here for reference.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.padding(.vertical, 6)
+                        }
+                    }
+                    if model.prompt.utf8.count > 16_384 {
+                        Label("Prompt exceeds 16 KiB. Shorten it; your draft is preserved.", systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.red)
+                    }
+                    Text("Prompt").font(.callout.weight(.medium))
+                    TextEditor(text: $model.prompt).font(.body).frame(height: 90)
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                        .accessibilityLabel("Prompt").disabled(!model.canGenerate)
+                    SplitActions {
+                        Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.return, modifiers: [.command])
+                            .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabledReason(model.loadedName == nil ? "Load a model first."
+                            : !model.canGenerate ? unavailableReason
+                            : model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a prompt first." : nil)
+                        Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
+                    } trailing: {
+                        Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
+                        Button("Save Conversation…") { model.saveTranscript() }.disabled(model.busy || model.transcript.isEmpty)
                     }
                 }
-                if model.prompt.utf8.count > 16_384 {
-                    Label("Prompt exceeds 16 KiB. Shorten it; your draft is preserved.", systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red)
-                }
-                Text("Prompt").font(.callout.weight(.medium))
-                TextEditor(text: $model.prompt).font(.body).frame(height: 90)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                    .accessibilityLabel("Prompt").disabled(!model.canGenerate)
-                SplitActions {
-                    Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.return, modifiers: [.command])
-                        .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
-                } trailing: {
-                    Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
-                    Button("Save Conversation…") { model.saveTranscript() }.disabled(model.busy || model.transcript.isEmpty)
-                }
+                block("Measured runs") { WorkloadResultsView(model: model) }
             }
-            block("Measured runs") { WorkloadResultsView(model: model) }
+        }
+    }
+
+    private var unavailableReason: String {
+        model.canWrite ? "Unavailable while other work is running." : "Unavailable because recovery storage cannot record new changes."
+    }
+
+    /// One prominent model action, following readiness: Download → Load → (loaded) Unload.
+    @ViewBuilder private var modelActions: some View {
+        AdaptiveActions {
+            if model.loadedName != nil {
+                Button("Unload") { model.unload() }.disabled(!model.canRelease)
+            } else if model.canLoad {
+                Button("Load Model") { model.loadModel() }.buttonStyle(.borderedProminent)
+                if model.importedName == nil {
+                    Button("Verify Files") { model.downloadModel() }.disabled(!model.canAct)
+                }
+                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
+            } else {
+                Button(model.selectedModel.map { "Download (\(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file)))" } ?? "Download") {
+                    model.downloadModel()
+                }.buttonStyle(.borderedProminent)
+                    .disabled(!model.canAct || model.importedName != nil || NativeRuntime.readiness != nil)
+                    .disabledReason(NativeRuntime.readiness ?? (model.importedName != nil ? "An imported folder is selected. Use the catalog model to download." : model.canAct ? nil : unavailableReason))
+                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
+            }
         }
     }
 
     private var history: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        let newestFirst = Array(model.records.reversed())
+        let attention = newestFirst.filter(HistoryEntry.needsReview)
+        let recent = HistoryEntry.entries(newestFirst.filter { !HistoryEntry.needsReview($0) })
+        return VStack(alignment: .leading, spacing: 20) {
             SplitActions {
                 Button("Preview Diagnostic Export…") { model.previewExport() }
             } trailing: {
-                Button("Clear Resolved History") { model.clearHistory() }.disabled(!model.canAct)
+                Button("Clear Resolved History…") { showClearHistory = true }.disabled(!model.canAct || recent.isEmpty)
             }
             Text("Original settings are retained before a change. Restoration compares the current value with the recorded change. Equal-value comparisons cannot detect an external change away and back again; inspect System Settings when unsure.")
                 .font(.callout).foregroundStyle(.secondary)
             if model.records.isEmpty {
                 ContentUnavailableView("No recorded operations", systemImage: "clock.arrow.circlepath", description: Text("Actions appear here with their verified outcomes and recovery options."))
             }
-            LazyVStack(alignment: .leading, spacing: 20) {
-                ForEach(model.records.reversed()) { record in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(record.title).font(.headline)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Text(record.state.label).font(.caption).foregroundStyle(.secondary)
-                                .fixedSize()
-                                .accessibilityLabel("Operation status: \(record.state.label)")
-                        }
-                        Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
-                        Text(record.detail).font(.callout).textSelection(.enabled)
-                        if record.capability == "siri.preference", record.state.needsRecovery {
-                            Text("Original: \(model.status(record.original)) · Requested: \(model.status(record.intended))").font(.callout)
-                            AdaptiveActions {
-                                Button("Check and Restore Original") { model.restore(record) }
-                                Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
-                                Button("Open Settings…") { model.openSettings() }
-                            }.disabled(!model.canAct)
-                        }
-                        Divider().padding(.top, 8)
-                    }.accessibilityElement(children: .contain)
+            if !attention.isEmpty {
+                Text("Needs your review").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ForEach(attention) { record in historyRow(record) }
                 }
             }
+            if !recent.isEmpty {
+                if !attention.isEmpty { Text("Recent").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader) }
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ForEach(recent) { entry in
+                        switch entry {
+                        case .record(let record): historyRow(record)
+                        case .generations(let records): generationGroup(records)
+                        }
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Clear resolved history?", isPresented: $showClearHistory, titleVisibility: .visible) {
+            Button("Clear Resolved History", role: .destructive) { model.clearHistory() }
+        } message: { Text("Completed, cancelled, failed, and restored records are removed. Records that need recovery are kept.") }
+    }
+
+    private func historyRow(_ record: OperationRecord) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(ModelDescriptor.readableTitle(record.title)).font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                stateLabel(record.state)
+            }
+            Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
+            Text(ModelDescriptor.readableTitle(record.detail)).font(.callout).textSelection(.enabled)
+            if record.capability == "siri.preference", record.state.needsRecovery {
+                Text("Original: \(model.status(record.original)) · Requested: \(model.status(record.intended))").font(.callout)
+                AdaptiveActions {
+                    Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
+                    Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
+                    Button("Open Settings…") { model.openSettings() }
+                }.disabled(!model.canAct)
+            }
+            Divider().padding(.top, 8)
+        }.accessibilityElement(children: .contain)
+    }
+
+    private func generationGroup(_ records: [OperationRecord]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(records) { record in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                stateLabel(record.state)
+                            }
+                            Text(record.detail).font(.callout).textSelection(.enabled)
+                        }.accessibilityElement(children: .contain)
+                    }
+                }.padding(.top, 8)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(records.count) local generations · \(ModelDescriptor.readableTitle(records[0].title).replacingOccurrences(of: "Local generation · ", with: ""))")
+                        .font(.headline).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(records.last!.created.formatted()) – \(records[0].created.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Divider().padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder private func stateLabel(_ state: OperationRecord.State) -> some View {
+        if state.needsRecovery || state == .failed {
+            Label(state.label, systemImage: state == .failed ? "xmark.octagon" : "exclamationmark.circle")
+                .font(.callout.weight(.medium)).fixedSize()
+                .accessibilityLabel("Operation status: \(state.label)")
+        } else {
+            Text(state.label).font(.caption).foregroundStyle(.secondary).fixedSize()
+                .accessibilityLabel("Operation status: \(state.label)")
         }
     }
 
@@ -443,21 +529,22 @@ struct MenuSummary: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("AI Switch").font(.headline)
-                Spacer()
-                Text(model.snapshot?.pressure.rawValue ?? "Unknown").foregroundStyle(.secondary)
-            }
-            Text("Memory pressure").font(.caption).foregroundStyle(.secondary)
+            Text("AI Switch").font(.headline)
+            PreferenceStatusRows(model: model, compact: true)
             Divider()
+            HStack {
+                Text("Memory pressure").font(.callout)
+                Spacer()
+                Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
+            }
             ForEach(Feature.allCases, id: \.self) { feature in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(feature.rawValue).font(.callout.weight(.medium))
-                    Text(model.reading(feature).summary).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("\(feature.rawValue) helpers").font(.callout)
+                    Spacer()
+                    Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
-            if model.warning { Label("Apple Intelligence preferences read as On", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            if !model.recoveryRecords.isEmpty { Text("\(model.recoveryRecords.count) change(s) available for recovery").font(.callout) }
+            if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }
             Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
             if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
             if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
@@ -466,7 +553,10 @@ struct MenuSummary: View {
             Button("Open AI Switch") { openWorkspace() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
             HStack {
                 Button("Privacy") { model.section = .privacy; openWorkspace() }
+                Button("Local AI") { model.section = .localAI; openWorkspace() }
                 Button("History") { model.section = .history; openWorkspace() }
+            }.font(.callout)
+            HStack {
                 SettingsLink { Text("Settings…") }
                 Spacer()
                 Button("Quit") { model.requestQuit() }
