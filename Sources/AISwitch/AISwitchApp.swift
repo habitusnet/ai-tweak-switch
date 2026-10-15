@@ -20,6 +20,10 @@ struct AISwitchApp: App {
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                 }
                 Divider()
+                Button("Refresh Readings") { model.refresh() }.keyboardShortcut("r").disabled(model.refreshing)
+                Button("Stop Work") { model.stop() }.keyboardShortcut(".")
+                    .disabled(!model.busy || !model.inferencePhase.canStop)
+                Divider()
             }
         }
         Settings {

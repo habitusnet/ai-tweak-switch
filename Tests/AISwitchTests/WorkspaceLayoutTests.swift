@@ -94,3 +94,21 @@ final class HistoryEntryTests: XCTestCase {
         XCTAssertFalse(HistoryEntry.needsReview(record("mlx.generation", "G", .failed)))
     }
 }
+
+@MainActor
+final class MessageSeverityTests: XCTestCase {
+    func testSeverityFollowsEachMessageAndDefaultsToInfo() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        for _ in 0..<200 where !model.canAct { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.canAct)
+
+        XCTAssertTrue(model.savePreset(named: "Mine"))
+        XCTAssertEqual(model.messageSeverity, .success)
+        XCTAssertFalse(model.savePreset(named: "Mine"))
+        XCTAssertEqual(model.messageSeverity, .failure)
+        model.message = "Plain status"
+        XCTAssertEqual(model.messageSeverity, .info)
+    }
+}

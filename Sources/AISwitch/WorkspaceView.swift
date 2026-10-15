@@ -53,11 +53,15 @@ struct WorkspaceView: View {
                 if !model.message.isEmpty {
                     Divider()
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "info.circle").foregroundStyle(.secondary).padding(.top, 2)
+                        Image(systemName: model.messageSeverity.symbol)
+                            .foregroundStyle(model.messageSeverity == .warning ? AnyShapeStyle(.orange) : model.messageSeverity == .failure ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            .padding(.top, 2)
+                            .accessibilityLabel(model.messageSeverity == .failure ? "Failed" : model.messageSeverity == .warning ? "Warning" : model.messageSeverity == .success ? "Done" : "Status")
                         Text(model.message).font(.callout).textSelection(.enabled)
                         Spacer(minLength: 0)
                         Button { model.message = "" } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain).accessibilityLabel("Dismiss message")
+                            .keyboardShortcut(.cancelAction).help("Dismiss message (Esc)")
                     }.padding(14).background(.bar)
                 }
             }
@@ -240,6 +244,9 @@ struct WorkspaceView: View {
                     showSiri = true
                 }
                     .disabled(!model.canAct || model.snapshot?.siri == nil || !model.recoveryRecords.isEmpty)
+                    .disabledReason(!model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
+                        : model.snapshot?.siri == nil ? "The Siri preference reads as Unknown, so no change can be prepared."
+                        : model.canAct ? nil : unavailableReason)
                 if !model.recoveryRecords.isEmpty { Button("Review existing change first") { model.section = .history } }
             }
             block("Mac privacy permissions") {
@@ -364,6 +371,9 @@ struct WorkspaceView: View {
                         Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
                             .keyboardShortcut(.return, modifiers: [.command])
                             .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabledReason(model.loadedName == nil ? "Load a model first."
+                            : !model.canGenerate ? unavailableReason
+                            : model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a prompt first." : nil)
                         Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
                     } trailing: {
                         Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
@@ -373,6 +383,10 @@ struct WorkspaceView: View {
                 block("Measured runs") { WorkloadResultsView(model: model) }
             }
         }
+    }
+
+    private var unavailableReason: String {
+        model.canWrite ? "Unavailable while other work is running." : "Unavailable because recovery storage cannot record new changes."
     }
 
     /// One prominent model action, following readiness: Download → Load → (loaded) Unload.
@@ -391,6 +405,7 @@ struct WorkspaceView: View {
                     model.downloadModel()
                 }.buttonStyle(.borderedProminent)
                     .disabled(!model.canAct || model.importedName != nil || NativeRuntime.readiness != nil)
+                    .disabledReason(NativeRuntime.readiness ?? (model.importedName != nil ? "An imported folder is selected. Use the catalog model to download." : model.canAct ? nil : unavailableReason))
                 Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
             }
         }

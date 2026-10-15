@@ -69,3 +69,10 @@ struct PreferenceStatusRows: View {
         .accessibilityLabel("\(name): observed \(model.status(value))\(warning ? ", warning active" : "")")
     }
 }
+
+extension View {
+    /// Explains why a control is unavailable, as a tooltip and a VoiceOver hint. Pass nil when it is available.
+    @ViewBuilder func disabledReason(_ reason: String?) -> some View {
+        if let reason { help(reason).accessibilityHint(reason) } else { self }
+    }
+}
