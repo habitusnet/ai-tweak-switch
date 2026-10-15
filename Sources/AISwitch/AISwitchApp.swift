@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct AISwitchApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel(legacyDefaults: PreferenceMigration.legacyDefaults())
     var body: some Scene {
         Window("AI Switch", id: "workspace") {
             WorkspaceView(model: model).onAppear { delegate.model = model }

@@ -163,7 +163,7 @@ Six passing baseline tests do not exercise nonzero process exits, real restorati
 | Overhead/support budgets | Representative supported environments and sampling/inference measurements | T21 release qualification |
 | Bounded release catalog | Initial capability list, recipe, supported model workflow and acceptance matrix | T11/T13/T15 release scope |
 | Distribution/permissions | Direct distribution accepted; Developer ID/notarization and denied-access validation remain | T20/T24/T26 release acceptance |
-| Publisher identity | Habitusnet preferred; requested repository `habitusnet/ai-tweak-switch`; legal publisher, Apple organization team/certificate, owned domain/public bundle ID and support/privacy destinations unconfirmed | Public signing and publisher metadata; preserve preference/login continuity when identity changes |
+| Publisher identity | Confirmed: Habitusnet Consulting AG, team `B5A5D69S46`, Developer ID certificate, notarization API key, bundle ID `ch.habitusnet.aiswitch` with one-time preference migration. Support/privacy destinations unconfirmed | Public publisher metadata |
 | Operational data policy | Per-category local storage/access, retention, diagnostic redaction/export and recovery-record protection | T07/T23 and any export feature |
 | Process/user ownership | Single-writer coordination, crash recovery and setting scope/acting identity | T23 and persistent mutation |
 | Model/runtime trust | Pinned sources/revisions, validation method, import boundaries and custom-code policy | T25/T15 production preparation |
