@@ -207,3 +207,14 @@ The 2026-10-14 [0.2.2 native polish pass](POLISH.md) adds shared reading/accessi
 Evidence: 34 passing tests, successful local packaging/strict signature verification, prepared small-model smoke lifecycle, and native generation/repeat/unload observations. This advances workload, inference, data-policy, and interface acceptance evidence without completing public-release gates. The finish review's scrolling/navigation finding remains open; unsuccessful layout/input experiments were removed. Owner-approved disposal and final-bundle recapture are complete; the navigation displacement persisted. On 2026-10-15 its cause was identified as the message bar's vertical `fixedSize` raising the window's minimum height; it is fixed in 0.3.1 build 7 and covered by a window layout test. Native visual acceptance remains open. See [VALIDATION.md](VALIDATION.md) and the workload finish/design reports. This remains an owner alpha.
 
 0.3.2 (2026-10-15): critique-driven workspace refinement — five sections, observed-state headline, readiness-driven Local AI actions, single control owners, readable History, and message severity. 45 tests, signed build, and smoke lifecycle passed; dark-mode and native visual acceptance remain open. See VALIDATION.md.
+
+### Exposure Map — 0.4 (in progress)
+
+[EXPOSURE_MAP.md](EXPOSURE_MAP.md) sets direction. Implemented on `exposure-map`: Standard and Advanced perspectives; the exposure map of observed AI reach; What changed against a reviewed baseline with Mark as Reviewed; features blocked by a configuration profile, from documented restriction keys counted only when forced; and the half-lit brain app icon. 58 tests pass. Remaining for 0.4: polish, a new critique, documentation, the version bump, and native visual acceptance.
+
+Follow-ups from the [RemoveMacAI](https://github.com/omlahore/RemoveMacAI) comparison (read-only; neither is scheduled):
+
+- **AI models on disk.** An approximate reading from `/System/Library/AssetsV2/com_apple_MobileAsset_UAF_*` folders (28 present on the owner's Mac). Needs a spike on how to size them without the private UnifiedAssetFramework, whose reset call deletes models and must not be used.
+- **Third-party AI-blocking profiles.** Say when RemoveMacAI or pared has a profile in force (forced marker `io.github.omlahore.removemacai`, forced `com.apple.MobileAsset` download-server overrides), so the map and those tools do not silently contradict each other. Both signals are undocumented.
+
+The comparison itself: RemoveMacAI changes settings broadly through an unsigned configuration profile, `defaults`-style writes, and admin shell commands, and deletes models through a private framework. AI Switch observes, explains, and makes one recorded, restorable change (Siri), restoring only when the current value still equals what it applied.
