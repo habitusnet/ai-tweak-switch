@@ -226,7 +226,9 @@ struct WorkspaceView: View {
                     Button("Open Apple Intelligence & Siri…") { model.openSettings() }
                     if model.warning { Label("Your warning preference is active", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
-                WarningPreferences(model: model)
+                value("Warn when preferences read as On", model.keepOff ? "On" : "Off")
+                value("Notification delivery", model.notificationStatus)
+                SettingsLink { Text("Change in Settings…") }
             }
             block("Siri") {
                 value("Observed preference", model.status(model.snapshot?.siri))
@@ -252,7 +254,6 @@ struct WorkspaceView: View {
                 value("Analytics", "No remote analytics or automatic diagnostic upload")
                 Text("Model downloads contact Hugging Face and its file hosts only when requested. Local inference uses prepared files. Diagnostic exports are redacted and previewed. Model files remain until you explicitly remove app-managed downloads.")
                     .font(.callout).foregroundStyle(.secondary)
-                LoginPreferences(model: model)
             }
         }
     }
@@ -287,9 +288,10 @@ struct WorkspaceView: View {
                         Text(model.libraryRoot.path).font(.caption).textSelection(.enabled)
                         Text("Pinned downloads are checked against their artifact hashes. Imports are validated for structure and stay user-owned. Hashes do not prove publisher trust. Custom executable model code is not supported.").font(.callout)
                         AdaptiveActions {
-                            Button("Choose Library…") { model.chooseLibrary() }
-                            Button("Remove Selected Download…", role: .destructive) { showDelete = true }.disabled(model.importedName != nil)
-                        }.disabled(!model.canAct || model.loadedName != nil)
+                            SettingsLink { Text("Change in Settings…") }
+                            Button("Remove Selected Download…", role: .destructive) { showDelete = true }
+                                .disabled(!model.canAct || model.loadedName != nil || model.importedName != nil)
+                        }
                     }.padding(.top, 8)
                 }
                 value("Session", model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState)
