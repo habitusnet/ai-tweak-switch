@@ -263,7 +263,7 @@ struct WorkspaceView: View {
             block("Model library") {
                 Picker("Model", selection: $model.selectedModelID) {
                     ForEach(ModelDescriptor.catalog) { item in Text(item.name).tag(item.id) }
-                }.disabled(!model.canAct || model.loadedName != nil)
+                }.frame(maxWidth: 360, alignment: .leading).disabled(!model.canAct || model.loadedName != nil)
                     .onChange(of: model.selectedModelID) { _, _ in model.selectCatalogModel() }
                 if let name = model.importedName {
                     value("Imported folder", name)
@@ -274,15 +274,7 @@ struct WorkspaceView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Link("Model source and terms", destination: URL(string: "https://huggingface.co/\(item.id)/tree/\(item.revision)")!)
                 }
-                SplitActions {
-                    Button("Download / Verify") { model.downloadModel() }
-                        .disabled(!model.canAct || model.loadedName != nil || model.importedName != nil)
-                    Button("Import Folder…") { model.importModel() }.disabled(!model.canAct || model.loadedName != nil)
-                } trailing: {
-                    Button("Load Model") { model.loadModel() }.buttonStyle(.borderedProminent)
-                        .disabled(!model.canLoad)
-                    Button("Unload") { model.unload() }.disabled(!model.canRelease || model.loadedName == nil)
-                }
+                modelActions
                 if !model.canLoad, model.loadedName == nil, !model.busy, NativeRuntime.readiness == nil {
                     Text("Download or import a model to enable loading.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -328,49 +320,76 @@ struct WorkspaceView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start each generation with fresh context", isOn: $model.freshContext)
                 Toggle("Prevent idle system sleep during generation", isOn: $model.keepAwake)
+                Text("The idle-sleep assertion lasts only for generation. Stop waits for runtime work to settle before releasing it. Display sleep, explicit sleep, and lid-close sleep still apply; battery use may increase.")
+                    .font(.caption).foregroundStyle(.secondary)
             }.disabled(!model.canAct)
-            block("Conversation") {
-                if model.transcript.isEmpty {
-                    Text("Load a model, then enter a prompt. Conversation content stays in memory unless you explicitly save it.")
-                        .foregroundStyle(.secondary).padding(.vertical, 12)
-                }
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.transcript) { line in
-                        VStack(alignment: .leading, spacing: 6) {
-                            if line.startsFreshContext {
-                                Label("New context", systemImage: "arrow.counterclockwise").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Text(line.role).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(line.text.isEmpty ? (line.state == .streaming ? "Waiting for output…" : "No output returned.") : line.text).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if line.contextEnded {
-                                Label(line.state == .stopped ? "Stopped · context reset" : "Failed · context reset", systemImage: "arrow.counterclockwise")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Text("The next turn starts a new context; earlier messages remain here for reference.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.padding(.vertical, 6)
+            if model.loadedName == nil, model.transcript.isEmpty, model.runs.isEmpty {
+                LocalAIPlanView(model: model)
+            } else {
+                block("Conversation") {
+                    if model.transcript.isEmpty {
+                        Text("Load a model, then enter a prompt. Conversation content stays in memory unless you explicitly save it.")
+                            .foregroundStyle(.secondary).padding(.vertical, 12)
+                    }
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(model.transcript) { line in
+                            VStack(alignment: .leading, spacing: 6) {
+                                if line.startsFreshContext {
+                                    Label("New context", systemImage: "arrow.counterclockwise").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text(line.role).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                                Text(line.text.isEmpty ? (line.state == .streaming ? "Waiting for output…" : "No output returned.") : line.text).textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if line.contextEnded {
+                                    Label(line.state == .stopped ? "Stopped · context reset" : "Failed · context reset", systemImage: "arrow.counterclockwise")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Text("The next turn starts a new context; earlier messages remain here for reference.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.padding(.vertical, 6)
+                        }
+                    }
+                    if model.prompt.utf8.count > 16_384 {
+                        Label("Prompt exceeds 16 KiB. Shorten it; your draft is preserved.", systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.red)
+                    }
+                    Text("Prompt").font(.callout.weight(.medium))
+                    TextEditor(text: $model.prompt).font(.body).frame(height: 90)
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                        .accessibilityLabel("Prompt").disabled(!model.canGenerate)
+                    SplitActions {
+                        Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.return, modifiers: [.command])
+                            .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
+                    } trailing: {
+                        Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
+                        Button("Save Conversation…") { model.saveTranscript() }.disabled(model.busy || model.transcript.isEmpty)
                     }
                 }
-                if model.prompt.utf8.count > 16_384 {
-                    Label("Prompt exceeds 16 KiB. Shorten it; your draft is preserved.", systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red)
-                }
-                Text("Prompt").font(.callout.weight(.medium))
-                TextEditor(text: $model.prompt).font(.body).frame(height: 90)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                    .accessibilityLabel("Prompt").disabled(!model.canGenerate)
-                SplitActions {
-                    Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.return, modifiers: [.command])
-                        .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
-                } trailing: {
-                    Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
-                    Button("Save Conversation…") { model.saveTranscript() }.disabled(model.busy || model.transcript.isEmpty)
-                }
+                block("Measured runs") { WorkloadResultsView(model: model) }
             }
-            block("Measured runs") { WorkloadResultsView(model: model) }
+        }
+    }
+
+    /// One prominent model action, following readiness: Download → Load → (loaded) Unload.
+    @ViewBuilder private var modelActions: some View {
+        AdaptiveActions {
+            if model.loadedName != nil {
+                Button("Unload") { model.unload() }.disabled(!model.canRelease)
+            } else if model.canLoad {
+                Button("Load Model") { model.loadModel() }.buttonStyle(.borderedProminent)
+                if model.importedName == nil {
+                    Button("Verify Files") { model.downloadModel() }.disabled(!model.canAct)
+                }
+                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
+            } else {
+                Button(model.selectedModel.map { "Download (\(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file)))" } ?? "Download") {
+                    model.downloadModel()
+                }.buttonStyle(.borderedProminent)
+                    .disabled(!model.canAct || model.importedName != nil || NativeRuntime.readiness != nil)
+                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
+            }
         }
     }
 
