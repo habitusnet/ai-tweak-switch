@@ -14,6 +14,13 @@ struct AISwitchApp: App {
             CommandGroup(replacing: .appTermination) {
                 Button("Quit AI Switch") { model.requestQuit() }.keyboardShortcut("q")
             }
+            CommandGroup(before: .sidebar) {
+                ForEach(Array(WorkspaceSection.allCases.enumerated()), id: \.element) { index, section in
+                    Button(section.rawValue) { model.section = section; model.openWorkspace?() }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                }
+                Divider()
+            }
         }
         Settings {
             AppSettingsView(model: model)

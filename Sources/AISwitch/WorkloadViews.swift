@@ -26,7 +26,7 @@ struct WorkloadNextStep: View {
                     Button("Review Release Readings") { model.section = .localAI }
                 }
                 Text("Review current conditions, choose bounded settings, and prepare a local model for your workload.")
-                Button("Prepare for Demanding Work") { model.section = .tuning }.buttonStyle(.borderedProminent)
+                Button("Prepare for Demanding Work") { model.section = .localAI }.buttonStyle(.borderedProminent)
             }
             Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct WorkloadPlanView: View {
                         Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
                     }
                 }
-                Text("No OS preference is changed by this plan. Helper termination below remains a separate, explicitly reviewed action.")
+                Text("No OS preference is changed by this plan. Helper termination in Overview remains a separate, explicitly reviewed action.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

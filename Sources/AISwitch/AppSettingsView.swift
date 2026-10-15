@@ -19,7 +19,7 @@ struct AppSettingsView: View {
                 Section("Data and recovery") {
                     Text("Conversations stay in memory unless you explicitly save them. Older resolved history is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records are retained.")
                     RecoveryStorageNotice(model: model)
-                    Text("Generation settings and keep-awake options apply to the current workload. Adjust them in Local AI or Tuning.")
+                    Text("Generation settings and keep-awake options apply to the current workload. Adjust them in Local AI.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if !model.message.isEmpty {

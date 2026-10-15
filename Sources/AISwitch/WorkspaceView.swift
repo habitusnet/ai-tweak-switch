@@ -41,7 +41,6 @@ struct WorkspaceView: View {
                         case .overview: overview
                         case .discover: discovery
                         case .privacy: privacy
-                        case .tuning: tuning
                         case .localAI: inference
                         case .history: history
                         }
@@ -119,7 +118,6 @@ struct WorkspaceView: View {
         case .overview: return "Resource conditions, observed AI activity, and changes that need your attention."
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
-        case .tuning: return "Prepare for demanding work with explicit, temporary controls."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
         case .history: return "Inspect results and restore eligible changes without replaying old actions."
         }
@@ -164,6 +162,20 @@ struct WorkspaceView: View {
                     }.frame(height: 230)
                 }
                 Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            block("Request helper reclamation") {
+                Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
+                let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
+                if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
+                ForEach(targets) { target in
+                    value(target.name, target.footprint?.megabytes ?? "Unavailable")
+                }
+                Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
+                ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
+                    Text("\(result.target.name): \(result.outcome.description)").font(.callout)
+                }
+                Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             block("Your local workload") {
@@ -243,26 +255,6 @@ struct WorkspaceView: View {
                 Text("Model downloads contact Hugging Face and its file hosts only when requested. Local inference uses prepared files. Diagnostic exports are redacted and previewed. Model files remain until you explicitly remove app-managed downloads.")
                     .font(.callout).foregroundStyle(.secondary)
                 LoginPreferences(model: model)
-            }
-        }
-    }
-
-    private var tuning: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            WorkloadPlanView(model: model)
-            block("Request helper reclamation") {
-                Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
-                let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
-                if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
-                ForEach(targets) { target in
-                    value(target.name, target.footprint?.megabytes ?? "Unavailable")
-                }
-                Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
-                ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
-                    Text("\(result.target.name): \(result.outcome.description)").font(.callout)
-                }
-                Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

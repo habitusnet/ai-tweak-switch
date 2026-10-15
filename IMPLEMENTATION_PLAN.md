@@ -186,7 +186,7 @@ Accepted policy source: `DECISIONS.md`. Implementation is an owner alpha, not a 
 - Core: bounded checked subprocesses, robust parsing, fresh PID/name/start-time/UID checks, partial memory readings, timestamped background snapshots, and capability descriptions.
 - Operations: versioned local journal, per-user process lock, durable intent before Siri writes, verified preference readback, explicit eligible restoration, recovery-preserving cleanup, and redacted export preview. Bare-PID administrator execution removed.
 - Workload: optional process-scoped idle-sleep assertion during inference, release after completion/cancellation, crash/relaunch reconciliation, explicit quit handling.
-- Native UI: Overview, Discover, Privacy, Tuning, Local AI, History, and menu-bar summary. Contextual notifications; no unsupported causation claim.
+- Native UI: Overview, Discover, Privacy, Local AI, History, and menu-bar summary (Tuning removed 2026-10-15; see DECISIONS.md). Contextual notifications; no unsupported causation claim.
 - Inference: pinned native MLX backend, two revision-pinned model manifests, explicit network downloads with hash checks and file-level retry, data-only imports, streaming text, bounded settings, cancellation, context reset, unload/reload, manual transcript saving, and comparative run measurements.
 - Packaging: resource/Metal bundle inclusion and opt-in real-model smoke executable. Dependency lockfile is part of the reproducible source.
 

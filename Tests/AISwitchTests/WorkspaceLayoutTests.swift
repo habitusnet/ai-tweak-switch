@@ -1,4 +1,5 @@
 @testable import AISwitch
+import AISwitchCore
 import AppKit
 import SwiftUI
 import XCTest
@@ -38,5 +39,17 @@ final class WorkspaceLayoutTests: XCTestCase {
 
     private func tables(in view: NSView) -> [NSTableView] {
         (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+    }
+}
+
+final class WorkspaceNavigationTests: XCTestCase {
+    func testEveryCapabilityOpensAnExistingSection() {
+        for capability in Capabilities.all {
+            XCTAssertNotNil(WorkspaceSection(rawValue: capability.destination), "\(capability.id) points to \(capability.destination)")
+        }
+    }
+
+    func testSectionsFitSingleDigitShortcuts() {
+        XCTAssertEqual(WorkspaceSection.allCases.map(\.rawValue), ["Overview", "Discover", "Privacy", "Local AI", "History"])
     }
 }

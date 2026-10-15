@@ -14,7 +14,9 @@ Use direct distribution first. Development builds remain ad-hoc signed; public r
 
 Confirmed by the owner on 2026-10-15: the publisher is **Habitusnet Consulting AG**, Apple Developer organization team `B5A5D69S46`, signing with its Developer ID Application certificate and notarizing through an App Store Connect team API key. The public bundle identifier is `ch.habitusnet.aiswitch`, on the owned `habitusnet.ch` domain, replacing the development identifier `local.groot.ai-switch` from 0.3.1. App preferences migrate once without overwriting; macOS permissions and login registration are re-granted per identifier. Support and privacy destinations remain to be confirmed. Apple organization enrollment requires a verified legal entity; a GitHub organization name alone does not establish that identity. [Apple enrollment guidance](https://developer.apple.com/help/account/membership/program-enrollment/).
 
-Use a detailed SwiftUI window with Overview, Discover, Privacy, Tuning, Local AI, and History. The menu bar provides status, active-session context, and quick access. Closing a window does not end work; quitting handles active work explicitly.
+Use a detailed SwiftUI window with Overview, Discover, Privacy, Local AI, and History. The menu bar provides status, active-session context, and quick access. Closing a window does not end work; quitting handles active work explicitly.
+
+Amended by the owner on 2026-10-15, after a scored design critique (25/40): the Tuning section is removed because its only unique content was helper reclamation, while its workload plan and generation settings duplicated Local AI. The workload plan becomes Local AI's preparation state, generation settings and the keep-awake option have one owner in Local AI, and helper reclamation sits under Overview's AI activity. Temporary optimization remains a product area; it regains its own section when a second temporary-change recipe exists. Overview and the menu bar lead with the observed Apple Intelligence and Siri preference states.
 
 ## Initial Capability Catalog
 

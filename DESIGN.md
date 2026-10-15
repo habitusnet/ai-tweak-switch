@@ -36,7 +36,7 @@ This document records the implementation in `Sources/AISwitch/WorkspaceView.swif
 
 **Key Characteristics:**
 - Native system appearance and controls.
-- Six-section sidebar with a readable, scrolling detail area.
+- Five-section sidebar with a readable, scrolling detail area.
 - Compact menu companion with status and quick access.
 - Plain evidence, explicit outcomes, and reachable recovery.
 - Deeper detail disclosed when needed.
@@ -82,7 +82,7 @@ Use the default macOS system font through SwiftUI semantic roles. No custom fami
 
 ## Layout
 
-The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Tuning, Local AI, and History. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
+The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Local AI, and History; `⌘1`–`⌘5` select them from the View menu. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
 
 The detail area scrolls vertically, aligns content to the leading edge, and caps its content frame at 920 points before outer padding. Use the frontmatter's workspace padding and section rhythm; shared blocks use its inner spacing. The heading separates its title and subtitle by 8 points. Label/value rows align on the first text baseline, keep at least 12 points between columns, and place values at the trailing edge.
 

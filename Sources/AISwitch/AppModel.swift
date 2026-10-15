@@ -8,14 +8,13 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 enum WorkspaceSection: String, CaseIterable, Identifiable {
-    case overview = "Overview", discover = "Discover", privacy = "Privacy", tuning = "Tuning", localAI = "Local AI", history = "History"
+    case overview = "Overview", discover = "Discover", privacy = "Privacy", localAI = "Local AI", history = "History"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .overview: return "waveform.path.ecg"
         case .discover: return "safari"
         case .privacy: return "hand.raised"
-        case .tuning: return "slider.horizontal.3"
         case .localAI: return "bubble.left.and.text.bubble.right"
         case .history: return "clock.arrow.circlepath"
         }
