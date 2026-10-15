@@ -152,5 +152,7 @@ A second dual-assessment critique of the polished Overview scored 27/40 (one P1,
 - Apple Intelligence and Siri rows in the map use body size, so they sit below their group heading; On uses a primary symbol.
 - Mark as Reviewed is prominent only when it is the next step; the recovery next step's button reads **Review Recovery**. Mark as Reviewed has one tooltip (its disabled reason, otherwise its purpose); Review and Reclaim… now explains why it is disabled.
 
-Evidence: `swift test` passed 60 XCTest cases (33 core, 27 app), including change grouping and nesting. The Developer ID–signed 0.4.0 build 10 passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed. One confirming offscreen capture round (light; pending changes at 1060 × 1250 and 840 × 610; after review) showed each fix. The limits listed for build 9 still apply.
+Evidence: `swift test` passed 60 XCTest cases (33 core, 27 app), including change grouping and nesting. The Developer ID–signed 0.4.0 build 10 passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed. One confirming offscreen capture round (light; pending changes at 1060 × 1250 and 840 × 610; after review) showed each fix. The limits listed for build 9 still apply, except notarization.
+
+Notarization (2026-10-15): build 10 was submitted with `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` (submission `eab65563-41c9-41e2-bbba-a3ca0e08d69e`, **Accepted**); the ticket is stapled and validated, and `spctl` reports `accepted, source=Notarized Developer ID`. A copy with a quarantine attribute was also accepted by Gatekeeper assessment. Launching a copy actually downloaded through a browser remains untested.
 
