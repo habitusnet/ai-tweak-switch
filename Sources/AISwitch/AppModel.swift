@@ -40,7 +40,7 @@ enum MessageSeverity: Equatable {
     }
 }
 
-enum NextStep: Equatable { case reviewRecovery, activeWork, continueLocal, reviewPrivacy }
+enum NextStep: Equatable { case reviewRecovery, activeWork, reviewChanges, continueLocal, reviewPrivacy }
 
 /// History rows: single records, or a run of consecutive resolved local generations shown together.
 enum HistoryEntry: Identifiable {
@@ -105,6 +105,7 @@ final class AppModel: ObservableObject {
     /// Set when a saved review exists but cannot be trusted; changes are not listed until the user reviews again.
     @Published private(set) var exposureBaselineProblem: String?
     @Published private(set) var baselineRecordedThisSession = false
+    @Published private(set) var reviewedThisSession = false
     /// Navigates to a section, switching to Advanced first when Standard hides it.
     func show(_ destination: WorkspaceSection) {
         if !perspective.sections.contains(destination) { perspective = .advanced }
@@ -284,6 +285,8 @@ final class AppModel: ObservableObject {
     var nextStep: NextStep {
         if !recoveryRecords.isEmpty { return .reviewRecovery }
         if inferencePhase.isWorking { return .activeWork }
+        // What changed owns this step's action, so Overview shows no competing next step.
+        if !exposureChanges.isEmpty || exposureBaselineProblem != nil { return .reviewChanges }
         if loadedName != nil { return .continueLocal }
         return .reviewPrivacy
     }
@@ -405,7 +408,10 @@ final class AppModel: ObservableObject {
             exposureBaseline = baseline; exposureBaselineProblem = nil
             defaults.removeObject(forKey: "notifiedExposureChanges")
             if firstLaunch { baselineRecordedThisSession = true }
-            else { pendingSeverity = .success; message = "Marked as reviewed. Later changes are compared with what you see now." }
+            else {
+                reviewedThisSession = true
+                pendingSeverity = .success; message = "Marked as reviewed. Later changes are compared with what you see now."
+            }
         } catch {
             exposureBaselineProblem = "The review baseline could not be saved. \(error.localizedDescription)"
             if !firstLaunch { pendingSeverity = .failure; message = exposureBaselineProblem ?? "" }

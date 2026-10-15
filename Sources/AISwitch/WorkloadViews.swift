@@ -26,6 +26,8 @@ struct WorkloadNextStep: View {
                     Button("Continue in Local AI") { model.show(.localAI) }.buttonStyle(.borderedProminent)
                     Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
                 }
+            case .reviewChanges:
+                EmptyView()
             case .reviewPrivacy:
                 if model.releaseReadings != nil {
                     Label("The app-owned model was unloaded.", systemImage: "checkmark.circle")

@@ -46,8 +46,12 @@ struct SplitActions<Leading: View, Trailing: View>: View {
 
 /// Observed preference states lead Overview and the menu bar. Unknown stays Unknown.
 struct PreferenceStatusRows: View {
+    /// Exposure-map labels these rows present, so the map does not repeat them.
+    static let labels: Set<String> = ["Apple Intelligence", "Siri"]
     @ObservedObject var model: AppModel
     var compact = false
+    /// Labels changed since the last review; tagged beside the name.
+    var changed: Set<String> = []
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             row("Apple Intelligence", model.snapshot?.intelligence, warning: model.warning)
@@ -61,12 +65,15 @@ struct PreferenceStatusRows: View {
                 .imageScale(compact ? .medium : .large)
                 .accessibilityHidden(true)
             Text(name).font(compact ? .callout.weight(.medium) : .title3.weight(.semibold))
+            if changed.contains(name) {
+                Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            }
             Spacer(minLength: 12)
             Text(model.status(value)).font(compact ? .callout.weight(.medium) : .title3.weight(.semibold))
                 .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name): observed \(model.status(value))\(warning ? ", warning active" : "")")
+        .accessibilityLabel("\(name): observed \(model.status(value))\(warning ? ", warning active" : "")\(changed.contains(name) ? ", changed since your last review" : "")")
     }
 }
 

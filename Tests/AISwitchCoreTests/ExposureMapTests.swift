@@ -102,4 +102,31 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(ExposureChange.between(baseline: baseline, current: blocked).map(\.kind), [.added])
         XCTAssertEqual(ExposureChange.between(baseline: current, current: baseline), [])
     }
+
+    func testSectionsGroupProvidersAndKeepUnknownEnabledStateVisible() {
+        let state = ExposureState(appleIntelligence: nil, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: [.init(name: "ChatGPT", appBundleID: nil, features: [], enabled: nil)],
+                                  siriDataReach: ["Photos"], hiddenFromSiriSuggestions: nil)
+        XCTAssertEqual(state.sections.map(\.id), [.apple, .providers, .siriReach])
+        let providers = state.sections[1].rows
+        XCTAssertEqual(providers.map(\.label), ["Outside AI providers", "ChatGPT extension"])
+        XCTAssertEqual(providers.map(\.nested), [false, true])
+        XCTAssertEqual(providers[1].value, "Installed; enabled state Unknown")
+        XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).map(\.label))
+    }
+
+    func testRenamedLabelsInSavedBaselineAreNotReportedAsChanges() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: [], siriDataReach: ["Photos"], hiddenFromSiriSuggestions: [])
+        let current = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
+        try current.save(to: directory)
+        // Rewrite the saved file with the label an earlier version used.
+        let url = ExposureBaseline.fileURL(in: directory)
+        let old = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "Siri actions installed for", with: "Siri can act on")
+        try old.write(to: url, atomically: true, encoding: .utf8)
+        let loaded = try XCTUnwrap(try ExposureBaseline.load(from: directory))
+        XCTAssertEqual(ExposureChange.between(baseline: loaded.rows, current: current.rows), [])
+    }
 }

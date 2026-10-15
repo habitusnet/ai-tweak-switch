@@ -145,7 +145,8 @@ struct WorkspaceView: View {
             if pending { WhatChangedView(model: model) }
             ExposureMapView(model: model)
             if !pending { WhatChangedView(model: model) }
-            WorkloadNextStep(model: model)
+            // While changes are pending, What changed owns the next step.
+            if model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
             if model.perspective == .advanced { advancedOverview }
         }
     }
@@ -558,13 +559,13 @@ struct MenuSummary: View {
                     Text("Memory pressure").font(.callout)
                     Spacer()
                     Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
-                }
+                }.accessibilityElement(children: .combine)
                 ForEach(Feature.allCases, id: \.self) { feature in
                     HStack {
                         Text("\(feature.rawValue) helpers").font(.callout)
                         Spacer()
                         Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
-                    }
+                    }.accessibilityElement(children: .combine)
                 }
             }
             if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }

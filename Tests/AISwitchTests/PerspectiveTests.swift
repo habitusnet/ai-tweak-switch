@@ -46,11 +46,14 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(model.exposureChanges.map(\.label), ["Outside AI providers", "ChatGPT extension", "ChatGPT can be used in"])
         XCTAssertEqual(model.exposureChanges.map(\.kind), [.changed, .added, .added])
         XCTAssertEqual(model.exposureChanges.first?.after, "ChatGPT")
+        XCTAssertEqual(model.nextStep, .reviewChanges, "Pending changes become the next step")
         await model.observeExposure(Self.snapshot)
         XCTAssertEqual(model.exposureChanges.count, 3, "Changes stay listed until the user reviews them")
 
         model.markExposureReviewed()
         try await wait { model.exposureChanges.isEmpty }
+        XCTAssertTrue(model.reviewedThisSession)
+        XCTAssertEqual(model.nextStep, .reviewPrivacy)
         let relaunched = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
                                   automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
         // The first model still owns the writer lock; reading the saved review does not need it.

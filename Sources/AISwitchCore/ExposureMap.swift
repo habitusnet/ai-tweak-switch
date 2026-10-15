@@ -34,33 +34,60 @@ public struct ExposureState: Codable, Equatable, Sendable {
         self.blockedByProfile = blockedByProfile
     }
 
-    /// Ordered label → value pairs; the same strings drive the map and the change list.
-    public var observations: [(label: String, value: String)] {
+    /// One group of the map: its rows, the caveat that qualifies them, and where to change them.
+    public struct Section: Identifiable, Equatable, Sendable {
+        public enum ID: String, Sendable { case apple, providers, siriReach }
+        public struct Row: Equatable, Sendable {
+            public let label: String
+            public let value: String
+            /// Detail of the row above it, such as one provider's extension state.
+            public let nested: Bool
+        }
+        public let id: ID
+        public let title: String
+        public let rows: [Row]
+        public let note: String
+    }
+
+    /// Grouped observations. Labels are stable identifiers for the reviewed baseline, so renaming one
+    /// needs an entry in `ExposureBaseline.renamedLabels`.
+    public var sections: [Section] {
         func onOff(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
-        var rows: [(String, String)] = [
-            ("Apple Intelligence", onOff(appleIntelligence)),
-            ("Siri", onOff(siri)),
-            ("Blocked by a configuration profile", blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", ")),
-            ("Siri AI (Beta)", ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled)),
+        typealias Row = Section.Row
+        let apple = [
+            Row(label: "Apple Intelligence", value: onOff(appleIntelligence), nested: false),
+            Row(label: "Siri", value: onOff(siri), nested: false),
+            Row(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
+            Row(label: "Blocked by a configuration profile", value: blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", "), nested: false),
         ]
-        // The summary row is always present, so adding or removing a provider reads as one change.
-        rows.append(("Outside AI providers", providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown"))
-        if let providers {
-            for provider in providers {
-                let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed"
-                rows.append(("\(provider.name) extension", state))
-                if !provider.features.isEmpty {
-                    rows.append(("\(provider.name) can be used in", provider.features.map(ExposureReader.featureLabel).joined(separator: ", ")))
-                }
+        var outside = [Row(label: "Outside AI providers",
+                           value: providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown", nested: false)]
+        for provider in providers ?? [] {
+            let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown"
+            outside.append(Row(label: "\(provider.name) extension", value: state, nested: true))
+            if !provider.features.isEmpty {
+                outside.append(Row(label: "\(provider.name) can be used in",
+                                   value: provider.features.map(ExposureReader.featureLabel).joined(separator: ", "), nested: true))
             }
         }
-        rows.append(("Siri can act on", siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", ")))
-        if let hidden = hiddenFromSiriSuggestions {
-            rows.append(("Apps hidden from Siri suggestions", hidden.isEmpty ? "None" : hidden.sorted().joined(separator: ", ")))
-        } else {
-            rows.append(("Apps hidden from Siri suggestions", "Unknown"))
-        }
-        return rows.map { (label: $0.0, value: $0.1) }
+        let reach = [
+            Row(label: "Siri actions installed for", value: siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", "), nested: false),
+            Row(label: "Apps hidden from Siri suggestions",
+                value: hiddenFromSiriSuggestions.map { $0.isEmpty ? "None" : $0.sorted().joined(separator: ", ") } ?? "Unknown", nested: false),
+        ]
+        return [
+            Section(id: .apple, title: "Apple features", rows: apple,
+                    note: "Read from undocumented preferences. Stored preferences do not verify feature behavior or network privacy. Profile blocks come from restriction profiles; settings applied through device management may not appear."),
+            Section(id: .providers, title: "Outside AI providers", rows: outside,
+                    note: "Enabled state comes from a system metrics snapshot that can lag System Settings."),
+            Section(id: .siriReach, title: "What Siri can reach", rows: reach,
+                    note: "Installed system capabilities, not grants to individual apps. Which apps Siri learns from is not readable here; review it under Siri → App Access."),
+        ]
+    }
+
+    /// Ordered label → value pairs; the same strings drive the map and the change list.
+    public var observations: [(label: String, value: String)] {
+        sections.flatMap(\.rows).map { (label: $0.label, value: $0.value) }
     }
 }
 
@@ -243,6 +270,13 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
 
     public static func fileURL(in directory: URL) -> URL { directory.appendingPathComponent("exposure-baseline.json") }
 
+    /// Earlier labels mapped to current ones, so a relabelled row is not reported as a change.
+    public static let renamedLabels = ["Siri can act on": "Siri actions installed for"]
+
+    init(version: Int, reviewed: Date, osVersion: String, rows: [Row]) {
+        self.version = version; self.reviewed = reviewed; self.osVersion = osVersion; self.rows = rows
+    }
+
     /// nil when no baseline exists; throws when one exists but cannot be trusted, so callers never treat
     /// a corrupt file as "no changes".
     public static func load(from directory: URL) throws -> ExposureBaseline? {
@@ -251,7 +285,8 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let baseline = try decoder.decode(ExposureBaseline.self, from: Data(contentsOf: url))
         guard baseline.version == version else { throw CocoaError(.fileReadCorruptFile) }
-        return baseline
+        return ExposureBaseline(version: baseline.version, reviewed: baseline.reviewed, osVersion: baseline.osVersion,
+                                rows: baseline.rows.map { Row(label: renamedLabels[$0.label] ?? $0.label, value: $0.value) })
     }
 
     public func save(to directory: URL) throws {
