@@ -2,7 +2,7 @@
 
 A local native macOS workbench for understanding AI activity, inspecting privacy preferences, making traceable changes, and running MLX text inference. This is an **owner alpha**, not a qualified public release.
 
-Preferred public publisher: **Habitusnet**, with personal publication as a fallback. The private repository is [habitusnet/ai-tweak-switch](https://github.com/habitusnet/ai-tweak-switch); the app name remains AI Switch. This development build uses `local.groot.ai-switch`; public publisher and signing identities will be finalized before release.
+Publisher: **Habitusnet Consulting AG** (Apple team `B5A5D69S46`). The private repository is [habitusnet/ai-tweak-switch](https://github.com/habitusnet/ai-tweak-switch); the app name remains AI Switch. The bundle identifier is `ch.habitusnet.aiswitch`; builds before 0.3.1 used the development identifier `local.groot.ai-switch`.
 
 ## What works in this build
 
@@ -69,12 +69,14 @@ The smoke runner validates prepare/load/generate/reset/cancel/unload/reload usin
 
 Before updating, stop inference, review recovery entries, and quit. Keep the data directory when replacing the app. Incompatible/corrupt journals fail closed and are not overwritten. Before uninstalling, restore desired Siri preferences in History or System Settings; deleting the app does not restore preferences or remove model files. A model unloaded from the app may not disappear immediately from macOS's aggregate memory readings.
 
+Version 0.3.1 changes the bundle identifier to `ch.habitusnet.aiswitch`. On first launch it copies the warning preference, model library location, saved presets, and notification bookkeeping from `local.groot.ai-switch` without overwriting newer values; the old preferences are left in place. macOS treats the new identifier as a new app, so notification permission and Launch at Login must be granted again. Recovery history and model files are unaffected.
+
 Version 0.3.0 adds a distinct Cancelled operation outcome. Older builds may refuse history containing that outcome. Keep the newer build for recovery rather than deleting history to make a downgrade work; downgrade compatibility is not qualified.
 
 ## Public release gates
 
-The developer can sign with `SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install`. `NOTARY_PROFILE=<existing-keychain-profile> ./scripts/notarize.sh` submits and staples a signed bundle; it has not been run without release credentials. A downloaded/quarantined copy must still be tested before publication.
+Release builds are signed with `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' ./build.sh --no-install`; the hardened runtime needs no entitlements. `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` submits, staples, and assesses the signed bundle using the stored App Store Connect API key. 0.3.1 build 6 was notarized and a quarantined copy passed Gatekeeper assessment; launching a downloaded copy is still untested.
 
-Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and public signing/notarization. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
+Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and launch of a downloaded notarized copy. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
 
 See [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), and [native design system](DESIGN.md).

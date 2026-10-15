@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.."
 : "${NOTARY_PROFILE:?Set NOTARY_PROFILE to your existing notarytool Keychain profile}"
 APP="build/AI Switch.app"
 codesign --verify --strict "$APP"
-if ! codesign -dv "$APP" 2>&1 | /usr/bin/grep -q 'Authority=Developer ID Application:'; then
+# Authority lines need --verbose=2; capture first so grep -q cannot SIGPIPE codesign under pipefail.
+SIGNATURE=$(codesign -dv --verbose=2 "$APP" 2>&1)
+if ! /usr/bin/grep -q 'Authority=Developer ID Application:' <<<"$SIGNATURE"; then
   echo 'Build with SIGNING_IDENTITY set to a Developer ID Application identity first.' >&2
   exit 1
 fi

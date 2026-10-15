@@ -1,0 +1,42 @@
+@testable import AISwitch
+import AppKit
+import SwiftUI
+import XCTest
+
+@MainActor
+final class WorkspaceLayoutTests: XCTestCase {
+    /// A status message once raised the window's minimum height above the window, so the split view
+    /// overflowed: sidebar rows moved under the toolbar and the footer and message bar left the window.
+    func testStatusMessageKeepsSidebarInsideWindow() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        model.section = .localAI
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 740),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: WorkspaceView(model: model))
+        window.setContentSize(NSSize(width: 1000, height: 740))
+        window.orderFront(nil)
+        defer { window.close() }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+        settle()
+        let content = try XCTUnwrap(window.contentView)
+        let minimumHeight = content.fittingSize.height
+
+        model.message = "Requested termination of 3 helper(s); 1 skipped or failed. Helpers can restart. No memory saving is guaranteed. "
+            + String(repeating: "Additional detail that wraps across several lines. ", count: 4)
+        settle()
+
+        XCTAssertEqual(content.fittingSize.height, minimumHeight, accuracy: 1, "A message must not raise the minimum window height")
+        let sidebar = try XCTUnwrap(tables(in: content).first)
+        let firstRow = sidebar.convert(sidebar.rect(ofRow: 0), to: nil)
+        XCTAssertLessThanOrEqual(firstRow.maxY, window.contentLayoutRect.maxY + 1, "First sidebar row must stay below the toolbar")
+        XCTAssertGreaterThanOrEqual(firstRow.minY, 0)
+    }
+
+    private func tables(in view: NSView) -> [NSTableView] {
+        (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+    }
+}

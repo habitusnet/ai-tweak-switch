@@ -14,7 +14,7 @@ cp -R "$APP/Contents/Resources" "$SMOKE/Contents/Resources"
 cat > "$SMOKE/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.groot.ai-switch.smoke</string>
+<key>CFBundleIdentifier</key><string>ch.habitusnet.aiswitch.smoke</string>
 <key>CFBundleExecutable</key><string>AISwitchSmoke</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>

@@ -101,8 +101,9 @@ final class AppModel: ObservableObject {
 
     init(runtime: any InferenceRuntime = NativeRuntime(),
          journalDirectory: URL = OperationJournal.defaultDirectory,
-         defaults: UserDefaults = .standard, automaticMonitoring: Bool = true,
+         defaults: UserDefaults = .standard, legacyDefaults: UserDefaults? = nil, automaticMonitoring: Bool = true,
          captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() }) {
+        if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.captureResources = captureResources
         journal = JournalService(directory: journalDirectory)

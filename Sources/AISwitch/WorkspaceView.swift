@@ -54,7 +54,7 @@ struct WorkspaceView: View {
                     Divider()
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "info.circle").foregroundStyle(.secondary).padding(.top, 2)
-                        Text(model.message).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Text(model.message).font(.callout).textSelection(.enabled)
                         Spacer(minLength: 0)
                         Button { model.message = "" } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain).accessibilityLabel("Dismiss message")
