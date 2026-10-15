@@ -6,7 +6,9 @@ Publisher: **Habitusnet Consulting AG** (Apple team `B5A5D69S46`). The private r
 
 ## What works in this build
 
-- A five-section native window: Overview, Discover, Privacy, Local AI, and History (`⌘1`–`⌘5`), with a compact menu-bar companion.
+- Two remembered perspectives. **Standard** (default) shows Overview, Privacy, and History; **Advanced** adds Discover, Local AI, process detail, and helper reclamation. Switch from the sidebar or the View menu; `⌘1`… select the visible sections. A compact menu-bar companion follows the perspective.
+- An **exposure map** in Overview: Apple features (Apple Intelligence, Siri, Siri AI (Beta) enrollment, features blocked by a configuration profile), outside AI providers such as the ChatGPT extension, and what Siri can reach. Readings are observed from read-only, mostly undocumented sources; Unknown stays Unknown. Per-app App Access is not readable without Full Disk Access, so the map links to System Settings instead.
+- **What changed** lists differences from your last review until you choose **Mark as Reviewed**; changed rows are tagged in the map, and change notifications follow the warning preference.
 - Background AI-process sampling, memory-pressure observations, timestamps, and explicit unavailable readings.
 - Read-only Apple Intelligence opt-in inspection. Siri preference changes record the original value, check command results and readback, and expose recovery in History. Readback does not prove functional behavior.
 - Explicit SIGTERM requests for allowlisted same-user helpers after fresh PID/name/start-time/UID checks. Administrator termination is disabled pending a safe execution-time identity boundary. Helpers can restart; reclamation may interrupt work and does not guarantee a performance improvement.
@@ -59,6 +61,7 @@ The smoke runner validates prepare/load/generate/reset/cancel/unload/reload usin
 ## Data and recovery
 
 - App-owned recovery data lives in `~/Library/Application Support/AI Switch/`; the directory is user-scoped, with restrictive permissions. Journal version and user identity are checked before writes.
+- The reviewed exposure baseline (`exposure-baseline.json`) sits next to the journal. It holds observed setting values and identifiers only, never app content, and appears in the diagnostic preview. An unreadable baseline is reported and left untouched until you review again.
 - Resolved history older than 30 days is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records survive pruning and **Clear Resolved History**.
 - Recovery I/O runs on a serial actor. Durable intent must finish before a recorded mutation starts. Storage failure blocks new changes while keeping Stop, Unload, and ephemeral conversation cleanup available once active work settles.
 - Conversations stay in memory unless **Save Conversation** is explicitly used. Quitting loses unsaved conversations. No remote analytics or automatic diagnostic uploads are configured.
@@ -68,6 +71,8 @@ The smoke runner validates prepare/load/generate/reset/cancel/unload/reload usin
 - On relaunch, prior process-scoped workloads are reconciled without replay. Persistent Siri recovery intent remains available. Do not remove recovery files before resolving changes.
 
 Before updating, stop inference, review recovery entries, and quit. Keep the data directory when replacing the app. Incompatible/corrupt journals fail closed and are not overwritten. Before uninstalling, restore desired Siri preferences in History or System Settings; deleting the app does not restore preferences or remove model files. A model unloaded from the app may not disappear immediately from macOS's aggregate memory readings.
+
+Version 0.4.0 adds the perspectives, the exposure map, What changed, and an app icon. On first launch it records a baseline; nothing is listed as changed until a later reading differs. Opening the app in Standard hides Discover and Local AI; choose Advanced to see them.
 
 Version 0.3.1 changes the bundle identifier to `ch.habitusnet.aiswitch`. On first launch it copies the warning preference, model library location, saved presets, and notification bookkeeping from `local.groot.ai-switch` without overwriting newer values; the old preferences are left in place. macOS treats the new identifier as a new app, so notification permission and Launch at Login must be granted again. Recovery history and model files are unaffected.
 
@@ -79,4 +84,4 @@ Release builds are signed with `SIGNING_IDENTITY='Developer ID Application: Habi
 
 Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and launch of a downloaded notarized copy. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
 
-See [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), and [native design system](DESIGN.md).
+See [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), [exposure map brief](EXPOSURE_MAP.md), and [native design system](DESIGN.md).

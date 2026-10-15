@@ -6,13 +6,14 @@ AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelli
 
 This file and `CLAUDE.md` describe the current working-tree implementation. Check `git status` when assessing committed or reproducible behavior: documentation can describe local changes that have not yet been committed. Keep shared facts consistent between both files.
 
-- `Sources/AISwitch/`: five-section SwiftUI workspace, Settings, menu-bar companion, `@MainActor AppModel`, workload value types, notifications, and login-item integration.
-- `Sources/AISwitchCore/`: process catalog, memory probes, system preferences, permissions, recovery journal, model library, and workload assertions. `Resources/Models.json` is the pinned model catalog processed by SwiftPM.
+- `Sources/AISwitch/`: five-section SwiftUI workspace with Standard and Advanced perspectives, the exposure map and What changed, Settings, menu-bar companion, `@MainActor AppModel`, workload value types, notifications, and login-item integration.
+- `Sources/AISwitchCore/`: process catalog, memory probes, system preferences, permissions, recovery journal, model library, workload assertions, and read-only exposure readers with the reviewed baseline. `Resources/Models.json` is the pinned model catalog processed by SwiftPM.
 - `Sources/AISwitchInference/`: actor-based MLX runtime behind the injectable `InferenceRuntime` protocol; one model/session at a time.
 - `Sources/AISwitchSmoke/`: opt-in real-model lifecycle executable; does not access system preferences or the user's journal.
-- `Tests/AISwitchCoreTests/`: `CoreTests`, `SafetyTests`, and `HardeningTests`.
-- `Tests/AISwitchTests/`: `AppModelTests` and `WorkloadTests`, including injected runtime tests.
-- `build.sh`: release build, bundle resources/licenses, generated `Info.plist` version, signing, and signature verification.
+- `Tests/AISwitchCoreTests/`: `CoreTests`, `SafetyTests`, `HardeningTests`, and `ExposureMapTests`.
+- `Tests/AISwitchTests/`: `AppModelTests`, `WorkloadTests`, `PerspectiveTests`, `PreferenceMigrationTests`, and workspace suites in `WorkspaceLayoutTests.swift`, including injected runtime tests.
+- `build.sh`: release build, bundle resources/licenses and `Icon/AppIcon.icns`, generated `Info.plist` version, signing, and signature verification.
+- `Icon/`: `AppIcon.svg` source and the generated `AppIcon.icns`; regenerate with `swift scripts/make-icon.swift`.
 - `scripts/smoke.sh` and `scripts/notarize.sh`: packaged inference checks and optional release notarization.
 - `.build/` and `build/`: generated outputs; keep these out of commits.
 
@@ -44,7 +45,7 @@ Use concise, descriptive commit subjects; no stricter convention is established.
 
 ## System Integration Boundaries
 
-Keep undocumented Apple Intelligence opt-in preferences read-only and preserve `nil` as Unknown. Siri is the only writable OS preference exposed by `SystemSettings`; app preferences and login registration are separate controls.
+Keep undocumented Apple Intelligence opt-in preferences and every exposure-map source read-only, and preserve `nil` as Unknown. Profile blocks count only when a restriction key is forced to `false`. The exposure baseline is app data next to the journal, not an operation record; rename map labels through `ExposureBaseline.renamedLabels`. Siri is the only writable OS preference exposed by `SystemSettings`; app preferences and login registration are separate controls.
 
 Limit reclamation to `Catalog.reclaimable`, same-user processes, and SIGTERM after fresh PID/name/start-time/UID checks. No elevated execution path exists. `adminKillCommand` remains compiled into the core module but is called only by tests; it accepts only positive numeric PIDs and must not be treated as an authorized administrator execution path. Do not delete SIP-protected model assets or add an arbitrary shell executor. `Catalog.swift` records process names from macOS 27.0.1; recheck after OS updates.
 
@@ -52,4 +53,4 @@ Siri changes, reclamation, model downloads/loads, and generation persist operati
 
 ## Project Documents
 
-`DECISIONS.md` records accepted product decisions and supersedes conflicting planning proposals. Track implemented behavior and remaining gates in `IMPLEMENTATION_PLAN.md`. `VALIDATION.md`, `HARDENING.md`, and `POLISH.md` contain historical verification evidence; `DESIGN.md` describes the native design system. The AGENTS hash in earlier validation entries identifies the version preserved during those runs, not a permanent prohibition on updating this guidance.
+`DECISIONS.md` records accepted product decisions and supersedes conflicting planning proposals. Track implemented behavior and remaining gates in `IMPLEMENTATION_PLAN.md`. `VALIDATION.md`, `HARDENING.md`, and `POLISH.md` contain historical verification evidence; `DESIGN.md` describes the native design system; `EXPOSURE_MAP.md` is the exposure-map brief and evidence. The AGENTS hash in earlier validation entries identifies the version preserved during those runs, not a permanent prohibition on updating this guidance.
