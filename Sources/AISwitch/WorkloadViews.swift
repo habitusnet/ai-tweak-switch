@@ -12,7 +12,7 @@ struct WorkloadNextStep: View {
                 Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward")
                     .font(.headline)
                 Text("Review the current state before restoring an earlier Siri preference.")
-                Button("Review Changes") { model.section = .history }.buttonStyle(.borderedProminent)
+                Button("Review Recovery") { model.section = .history }.buttonStyle(.borderedProminent)
             case .activeWork:
                 Text("\(model.inferenceState). Closing this window keeps the app running.")
                 AdaptiveActions {

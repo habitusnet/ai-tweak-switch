@@ -50,8 +50,11 @@ struct PreferenceStatusRows: View {
     static let labels: Set<String> = ["Apple Intelligence", "Siri"]
     @ObservedObject var model: AppModel
     var compact = false
+    /// Body-sized rows for the exposure map, so they sit below its group headings.
+    var inMap = false
     /// Labels changed since the last review; tagged beside the name.
     var changed: Set<String> = []
+    private var font: Font { compact ? .callout.weight(.medium) : inMap ? .body.weight(.medium) : .title3.weight(.semibold) }
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             row("Apple Intelligence", model.snapshot?.intelligence, warning: model.warning)
@@ -61,15 +64,16 @@ struct PreferenceStatusRows: View {
     private func row(_ name: String, _ value: Bool?, warning: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: warning ? "exclamationmark.triangle.fill" : value == nil ? "questionmark.circle" : value! ? "power.circle.fill" : "power.circle")
-                .foregroundStyle(warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                .imageScale(compact ? .medium : .large)
+                // On reads at full strength; Off and Unknown stay secondary, so state does not rest on fill alone.
+                .foregroundStyle(warning ? AnyShapeStyle(.orange) : value == true ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .imageScale(compact || inMap ? .medium : .large)
                 .accessibilityHidden(true)
-            Text(name).font(compact ? .callout.weight(.medium) : .title3.weight(.semibold))
+            Text(name).font(font)
             if changed.contains(name) {
                 Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
             }
             Spacer(minLength: 12)
-            Text(model.status(value)).font(compact ? .callout.weight(.medium) : .title3.weight(.semibold))
+            Text(model.status(value)).font(font)
                 .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)

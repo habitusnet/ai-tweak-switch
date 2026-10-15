@@ -208,9 +208,9 @@ Evidence: 34 passing tests, successful local packaging/strict signature verifica
 
 0.3.2 (2026-10-15): critique-driven workspace refinement — five sections, observed-state headline, readiness-driven Local AI actions, single control owners, readable History, and message severity. 45 tests, signed build, and smoke lifecycle passed; dark-mode and native visual acceptance remain open. See VALIDATION.md.
 
-### Exposure Map — 0.4.0 build 9
+### Exposure Map — 0.4.0 build 10
 
-[EXPOSURE_MAP.md](EXPOSURE_MAP.md) sets direction. Implemented on `exposure-map`: Standard and Advanced perspectives; the exposure map of observed AI reach; What changed against a reviewed baseline with Mark as Reviewed; features blocked by a configuration profile, from documented restriction keys counted only when forced; the half-lit brain app icon; and the critique-driven polish (grouped map, Changed tags, one next step, safer labels). 60 tests, the signed build, and the smoke lifecycle passed; see VALIDATION.md. Remaining: native visual acceptance (dark mode, accent, sidebar), a re-critique of the polished Overview, and notarization when approved.
+[EXPOSURE_MAP.md](EXPOSURE_MAP.md) sets direction. Implemented on `exposure-map`: Standard and Advanced perspectives; the exposure map of observed AI reach; What changed against a reviewed baseline with Mark as Reviewed; features blocked by a configuration profile, from documented restriction keys counted only when forced; the half-lit brain app icon; and the critique-driven polish (grouped map, Changed tags, one next step, safer labels). 60 tests, the signed build, and the smoke lifecycle passed; see VALIDATION.md. A re-critique (27/40) led to build 10: grouped changes linked to Settings, one settings link, map-sized preference rows, and recovery-first prominence. Remaining: native visual acceptance (dark mode, accent, sidebar) and notarization when approved.
 
 Follow-ups from the [RemoveMacAI](https://github.com/omlahore/RemoveMacAI) comparison (read-only; neither is scheduled):
 

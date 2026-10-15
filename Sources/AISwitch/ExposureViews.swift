@@ -2,18 +2,19 @@ import AISwitchCore
 import SwiftUI
 
 /// Overview's answer to "what can AI on this Mac reach", grouped so each caveat sits beside what it
-/// qualifies and each group says where to change it.
+/// qualifies. macOS 27 has one AI settings pane, so the map has one link to it.
 struct ExposureMapView: View {
     @ObservedObject var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("What AI can reach").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                if let date = model.snapshot?.date, model.exposure != nil {
-                    Text("Observed \(date.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityLabel(observed.map { "What AI can reach, observed \($0)" } ?? "What AI can reach")
+                if let observed {
+                    Text("Observed \(observed)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                 }
+                Spacer(minLength: 12)
+                SettingsPaneLink(model: model)
             }
             if let exposure = model.exposure {
                 let changed = Set(model.exposureChanges.map(\.label))
@@ -28,19 +29,16 @@ struct ExposureMapView: View {
         .accessibilityElement(children: .contain)
     }
 
+    private var observed: String? {
+        guard model.exposure != nil, let date = model.snapshot?.date else { return nil }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
     private func group(_ section: ExposureState.Section, changed: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(section.title).font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                Button("Open Settings…") { model.openSettings() }
-                    .buttonStyle(.link)
-                    .help("Opens Apple Intelligence & Siri in System Settings.")
-                    .accessibilityLabel("Open Apple Intelligence & Siri settings for \(section.title)")
-            }
+            Text(section.title).font(.headline).accessibilityAddTraits(.isHeader)
             if section.id == .apple {
-                // The two preference states keep their larger, shared presentation.
-                PreferenceStatusRows(model: model, changed: changed)
+                PreferenceStatusRows(model: model, inMap: true, changed: changed)
             }
             ForEach(section.rows.filter { section.id != .apple || !PreferenceStatusRows.labels.contains($0.label) }, id: \.label) { row in
                 // A group's summary row repeats the group title, so it reads as "Providers" inside it.
@@ -104,15 +102,31 @@ struct WhatChangedView: View {
                 let changes = model.exposureChanges
                 if changes.isEmpty {
                     Label(status, systemImage: "checkmark.circle")
-                    Text(caption(baseline)).font(.caption).foregroundStyle(.secondary)
+                    // "Reviewed just now" already says when; the date line would repeat it.
+                    if !model.reviewedThisSession {
+                        Text(caption(baseline)).font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text(caption(baseline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(changes, id: \.label) { change in row(change) }
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(model.exposureChangeGroups, id: \.title) { group in
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(group.title).font(.headline).accessibilityAddTraits(.isHeader)
+                                ForEach(group.items, id: \.change.label) { item in
+                                    row(item.change, group: group.title).padding(.leading, item.nested ? 18 : 0)
+                                }
+                            }
+                        }
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(changes.count == 1 ? "1 change" : "\(changes.count) changes")
-                    reviewButton(prominent: true)
+                    Text("To limit what changed, use System Settings. Marking as reviewed changes no settings; it only updates what AI Switch compares with.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    AdaptiveActions {
+                        // Prominent only when reviewing is the next step, so recovery keeps the lead when both are pending.
+                        reviewButton(prominent: model.nextStep == .reviewChanges)
+                        SettingsPaneLink(model: model, asButton: true)
+                    }
                 }
             } else {
                 ProgressView("Reading your last review…").controlSize(.small)
@@ -135,7 +149,7 @@ struct WhatChangedView: View {
         return text
     }
 
-    private func row(_ change: ExposureChange) -> some View {
+    private func row(_ change: ExposureChange, group: String) -> some View {
         let symbol = switch change.kind { case .added: "plus.circle"; case .removed: "minus.circle"; case .changed: "arrow.triangle.2.circlepath" }
         let before = change.before ?? "", after = change.after ?? ""
         let detail: Text = switch change.kind {
@@ -156,7 +170,7 @@ struct WhatChangedView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(change.label): \(spoken)")
+        .accessibilityLabel("\(group), \(change.label): \(spoken)")
     }
 
     private var disabledReason: String? {
@@ -168,8 +182,20 @@ struct WhatChangedView: View {
     @ViewBuilder private func reviewButton(prominent: Bool) -> some View {
         let button = Button("Mark as Reviewed") { model.markExposureReviewed() }
             .disabled(disabledReason != nil)
-            .disabledReason(disabledReason)
-            .help("Saves what AI Switch observes now as the state later changes are compared with.")
+            // One tooltip: the reason when disabled, otherwise what the button does.
+            .help(disabledReason ?? "Saves what AI Switch observes now as the state later changes are compared with.")
+            .accessibilityHint(disabledReason ?? "")
         if prominent { button.buttonStyle(.borderedProminent) } else { button }
+    }
+}
+
+/// The one Apple Intelligence & Siri pane that exists on macOS 27; deeper panes are unverified.
+struct SettingsPaneLink: View {
+    @ObservedObject var model: AppModel
+    var asButton = false
+    var body: some View {
+        let button = Button("Open Apple Intelligence & Siri Settings…") { model.openSettings() }
+            .help("Opens Apple Intelligence & Siri in System Settings, where these features, extensions, and App Access are managed.")
+        if asButton { button } else { button.buttonStyle(.link) }
     }
 }

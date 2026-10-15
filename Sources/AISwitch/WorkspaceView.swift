@@ -192,6 +192,7 @@ struct WorkspaceView: View {
                 value(target.name, target.footprint?.megabytes ?? "Unavailable")
             }
             Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
+                .disabledReason(targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
             ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
                 Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }

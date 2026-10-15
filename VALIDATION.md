@@ -142,3 +142,15 @@ Evidence (2026-10-15, macOS 27.0.1, Xcode 27 / Swift 6.4):
 - Offscreen captures at 1060 × 1100 and 840 × 610 checked Standard with pending changes, after review, Advanced, and the menu panel in light appearance, plus one dark capture.
 
 Not established: dark appearance, accent prominence, and the sidebar list need checking in the running app (offscreen limits as in 0.3.2). That the deprecated restriction keys still take effect on macOS 27 is inferred from third-party documentation, not tested; declarative device-management settings may not be observable. The ChatGPT enabled state comes from a metrics snapshot that may lag System Settings. Per-app App Access stays unreadable without Full Disk Access. The Impeccable detector does not analyse Swift. VoiceOver speech and Full Keyboard Access traversal were not exercised. Build 9 is not notarized.
+
+### Re-critique follow-up — 0.4.0 build 10
+
+A second dual-assessment critique of the polished Overview scored 27/40 (one P1, four P2; previous run 26/40 with three P1). The owner chose all five fixes, one header settings link, and linking changes to Settings:
+
+- Changes group under their map section with provider detail nested, and VoiceOver names each change's group. A callout says limiting happens in System Settings and that marking as reviewed changes no settings; the settings button sits beside Mark as Reviewed.
+- One **Open Apple Intelligence & Siri Settings…** link in the map heading replaces the three identical group links, whose VoiceOver labels implied three panes. The observation time is spoken with the heading.
+- Apple Intelligence and Siri rows in the map use body size, so they sit below their group heading; On uses a primary symbol.
+- Mark as Reviewed is prominent only when it is the next step; the recovery next step's button reads **Review Recovery**. Mark as Reviewed has one tooltip (its disabled reason, otherwise its purpose); Review and Reclaim… now explains why it is disabled.
+
+Evidence: `swift test` passed 60 XCTest cases (33 core, 27 app), including change grouping and nesting. The Developer ID–signed 0.4.0 build 10 passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed. One confirming offscreen capture round (light; pending changes at 1060 × 1250 and 840 × 610; after review) showed each fix. The limits listed for build 9 still apply.
+

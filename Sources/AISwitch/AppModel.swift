@@ -373,6 +373,32 @@ final class AppModel: ObservableObject {
             current: exposure.observations.map { ExposureBaseline.Row(label: $0.label, value: $0.value) })
     }
 
+    struct ExposureChangeGroup: Equatable {
+        struct Item: Equatable { let change: ExposureChange; let nested: Bool }
+        let title: String
+        let items: [Item]
+    }
+
+    /// Changes grouped under the map section that shows them, with provider detail nested. Rows no
+    /// longer in the map have no current section, so they form their own group.
+    var exposureChangeGroups: [ExposureChangeGroup] {
+        let changes = exposureChanges
+        guard !changes.isEmpty else { return [] }
+        var placed = Set<String>()
+        var groups: [ExposureChangeGroup] = []
+        for section in exposure?.sections ?? [] {
+            let items = section.rows.compactMap { row -> ExposureChangeGroup.Item? in
+                guard let change = changes.first(where: { $0.label == row.label }) else { return nil }
+                placed.insert(row.label)
+                return .init(change: change, nested: row.nested)
+            }
+            if !items.isEmpty { groups.append(.init(title: section.title, items: items)) }
+        }
+        let rest = changes.filter { !placed.contains($0.label) }.map { ExposureChangeGroup.Item(change: $0, nested: false) }
+        if !rest.isEmpty { groups.append(.init(title: "No longer observed", items: rest)) }
+        return groups
+    }
+
     func observeExposure(_ snapshot: SystemSnapshot) async {
         let capture = captureExposure
         exposure = await Task.detached(priority: .utility) { capture(snapshot) }.value

@@ -47,6 +47,8 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(model.exposureChanges.map(\.kind), [.changed, .added, .added])
         XCTAssertEqual(model.exposureChanges.first?.after, "ChatGPT")
         XCTAssertEqual(model.nextStep, .reviewChanges, "Pending changes become the next step")
+        XCTAssertEqual(model.exposureChangeGroups.map(\.title), ["Outside AI providers"])
+        XCTAssertEqual(model.exposureChangeGroups.first?.items.map(\.nested), [false, true, true], "Provider detail nests under the provider")
         await model.observeExposure(Self.snapshot)
         XCTAssertEqual(model.exposureChanges.count, 3, "Changes stay listed until the user reviews them")
 
