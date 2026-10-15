@@ -38,8 +38,9 @@ public struct ExposureState: Codable, Equatable, Sendable {
             ("Siri", onOff(siri)),
             ("Siri AI (Beta)", ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled)),
         ]
+        // The summary row is always present, so adding or removing a provider reads as one change.
+        rows.append(("Outside AI providers", providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown"))
         if let providers {
-            if providers.isEmpty { rows.append(("Outside AI providers", "None")) }
             for provider in providers {
                 let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed"
                 rows.append(("\(provider.name) extension", state))
@@ -47,8 +48,6 @@ public struct ExposureState: Codable, Equatable, Sendable {
                     rows.append(("\(provider.name) can be used in", provider.features.map(ExposureReader.featureLabel).joined(separator: ", ")))
                 }
             }
-        } else {
-            rows.append(("Outside AI providers", "Unknown"))
         }
         rows.append(("Siri can act on", siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", ")))
         if let hidden = hiddenFromSiriSuggestions {

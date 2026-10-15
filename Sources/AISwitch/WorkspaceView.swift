@@ -15,12 +15,20 @@ struct WorkspaceView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(WorkspaceSection.allCases, selection: $model.section) { section in
+            List(model.visibleSections, selection: $model.section) { section in
                 Label(section.rawValue, systemImage: section.symbol).tag(section)
                     .padding(.vertical, 3)
             }
             .navigationTitle("AI Switch")
             .navigationSplitViewColumnWidth(min: 175, ideal: 195, max: 240)
+            .safeAreaInset(edge: .top) {
+                Picker("Perspective", selection: $model.perspective) {
+                    ForEach(Perspective.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .help("Standard shows what AI can reach and what changed. Advanced adds Discover, Local AI, process detail, and helper reclamation.")
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("On this Mac").font(.callout.weight(.medium))
@@ -120,7 +128,9 @@ struct WorkspaceView: View {
     }
     private var subtitle: String {
         switch model.section {
-        case .overview: return "Observed AI preferences, resource conditions, and changes that need your attention."
+        case .overview: return model.perspective == .advanced
+            ? "What AI can reach, what changed since your last review, and the resources AI uses."
+            : "What AI can reach on this Mac and what changed since your last review."
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
@@ -130,63 +140,68 @@ struct WorkspaceView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
-            block("Apple Intelligence and Siri") {
-                PreferenceStatusRows(model: model)
-                Text("Stored preferences do not verify feature behavior or network privacy.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            // Pending changes lead; otherwise the map leads and the review status follows it.
+            let pending = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil
+            if pending { WhatChangedView(model: model) }
+            ExposureMapView(model: model)
+            if !pending { WhatChangedView(model: model) }
             WorkloadNextStep(model: model)
-            block("Resource conditions") {
-                value("Memory pressure", model.snapshot?.pressure.rawValue ?? "Unknown")
-                if let snapshot = model.snapshot {
-                    Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard)). Pressure is a kernel observation; process footprints are separate measurements.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else { ProgressView("Reading system observations…").controlSize(.small) }
-                DisclosureGroup("Memory details") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
-                        value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
-                    }.padding(.top, 8)
-                }
-            }
-            block("AI activity") {
-                ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.reading(feature).summary) }
-                if model.processList.isEmpty {
-                    Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Table(model.processList) {
-                        TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
-                        TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
-                        TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
-                        TableColumn("Footprint") { Text($0.footprint?.megabytes ?? "Unavailable").monospacedDigit() }.width(min: 85, ideal: 100)
-                    }.frame(height: 230)
-                }
-                Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
+            if model.perspective == .advanced { advancedOverview }
+        }
+    }
+
+    /// Performance, process detail, reclamation, and the local workload: shown only in Advanced.
+    @ViewBuilder private var advancedOverview: some View {
+        block("Resource conditions") {
+            value("Memory pressure", model.snapshot?.pressure.rawValue ?? "Unknown")
+            if let snapshot = model.snapshot {
+                Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard)). Pressure is a kernel observation; process footprints are separate measurements.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
-                    .font(.caption).foregroundStyle(.secondary)
+            } else { ProgressView("Reading system observations…").controlSize(.small) }
+            DisclosureGroup("Memory details") {
+                VStack(alignment: .leading, spacing: 10) {
+                    value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
+                    value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
+                }.padding(.top, 8)
             }
-            block("Request helper reclamation") {
-                Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
-                let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
-                if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
-                ForEach(targets) { target in
-                    value(target.name, target.footprint?.megabytes ?? "Unavailable")
-                }
-                Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
-                ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
-                    Text("\(result.target.name): \(result.outcome.description)").font(.callout)
-                }
-                Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
-                    .font(.caption).foregroundStyle(.secondary)
+        }
+        block("AI activity") {
+            ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.reading(feature).summary) }
+            if model.processList.isEmpty {
+                Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Table(model.processList) {
+                    TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
+                    TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
+                    TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
+                    TableColumn("Footprint") { Text($0.footprint?.megabytes ?? "Unavailable").monospacedDigit() }.width(min: 85, ideal: 100)
+                }.frame(height: 230)
             }
-            block("Your local workload") {
-                value("Inference", model.inferenceState)
-                if let name = model.loadedName { value("Loaded model", name) }
-                value("Idle-sleep assertion", model.hasAwakeAssertion ? "Active until generation ends" : "Not active")
-                Button("Open Local AI") { model.section = .localAI }
+            Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        block("Request helper reclamation") {
+            Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
+            let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
+            if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
+            ForEach(targets) { target in
+                value(target.name, target.footprint?.megabytes ?? "Unavailable")
             }
+            Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
+            ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
+                Text("\(result.target.name): \(result.outcome.description)").font(.callout)
+            }
+            Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        block("Your local workload") {
+            value("Inference", model.inferenceState)
+            if let name = model.loadedName { value("Loaded model", name) }
+            value("Idle-sleep assertion", model.hasAwakeAssertion ? "Active until generation ends" : "Not active")
+            Button("Open Local AI") { model.show(.localAI) }
         }
     }
 
@@ -214,7 +229,7 @@ struct WorkspaceView: View {
                             if let url = capability.sourceURL { Link("Read source documentation", destination: url) }
                         }.font(.callout).foregroundStyle(.secondary).padding(.top, 8)
                     }
-                    Button("Open \(capability.destination)") { model.section = WorkspaceSection(rawValue: capability.destination) ?? .overview }
+                    Button("Open \(capability.destination)") { model.show(WorkspaceSection(rawValue: capability.destination) ?? .overview) }
                     Divider().padding(.top, 8)
                 }
             }
@@ -531,21 +546,31 @@ struct MenuSummary: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("AI Switch").font(.headline)
             PreferenceStatusRows(model: model, compact: true)
-            Divider()
-            HStack {
-                Text("Memory pressure").font(.callout)
-                Spacer()
-                Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
+            let changes = model.exposureChanges.count
+            if changes > 0 {
+                Button { model.section = .overview; openWorkspace() } label: {
+                    Label(changes == 1 ? "1 change since your last review" : "\(changes) changes since your last review", systemImage: "arrow.triangle.2.circlepath")
+                }.buttonStyle(.link).font(.callout)
             }
-            ForEach(Feature.allCases, id: \.self) { feature in
+            Divider()
+            if model.perspective == .advanced {
                 HStack {
-                    Text("\(feature.rawValue) helpers").font(.callout)
+                    Text("Memory pressure").font(.callout)
                     Spacer()
-                    Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(Feature.allCases, id: \.self) { feature in
+                    HStack {
+                        Text("\(feature.rawValue) helpers").font(.callout)
+                        Spacer()
+                        Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    }
                 }
             }
             if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }
-            Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
+            if model.perspective == .advanced || model.loadedName != nil || model.busy {
+                Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
+            }
             if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
             if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
                 Button("Stop Work") { model.stop() }.disabled(model.inferencePhase == .stopping)
@@ -553,7 +578,7 @@ struct MenuSummary: View {
             Button("Open AI Switch") { openWorkspace() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
             HStack {
                 Button("Privacy") { model.section = .privacy; openWorkspace() }
-                Button("Local AI") { model.section = .localAI; openWorkspace() }
+                if model.perspective == .advanced { Button("Local AI") { model.show(.localAI); openWorkspace() } }
                 Button("History") { model.section = .history; openWorkspace() }
             }.font(.callout)
             HStack {

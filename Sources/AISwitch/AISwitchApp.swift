@@ -15,8 +15,12 @@ struct AISwitchApp: App {
                 Button("Quit AI Switch") { model.requestQuit() }.keyboardShortcut("q")
             }
             CommandGroup(before: .sidebar) {
-                ForEach(Array(WorkspaceSection.allCases.enumerated()), id: \.element) { index, section in
-                    Button(section.rawValue) { model.section = section; model.openWorkspace?() }
+                Picker("Perspective", selection: $model.perspective) {
+                    ForEach(Perspective.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Divider()
+                ForEach(Array(model.visibleSections.enumerated()), id: \.element) { index, section in
+                    Button(section.rawValue) { model.show(section); model.openWorkspace?() }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                 }
                 Divider()

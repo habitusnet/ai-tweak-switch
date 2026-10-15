@@ -16,14 +16,14 @@ struct WorkloadNextStep: View {
             case .activeWork:
                 Text("\(model.inferenceState). Closing this window keeps the app running.")
                 AdaptiveActions {
-                    Button("View Active Work") { model.section = .localAI }.buttonStyle(.borderedProminent)
+                    Button("View Active Work") { model.show(.localAI) }.buttonStyle(.borderedProminent)
                     if model.inferencePhase.canStop { Button("Stop Work") { model.stop() } }
                 }
             case .continueLocal:
                 Text("\(model.loadedName ?? "A model") is loaded. Continue locally, or release its resources when you need them.")
                     .fixedSize(horizontal: false, vertical: true)
                 AdaptiveActions {
-                    Button("Continue in Local AI") { model.section = .localAI }.buttonStyle(.borderedProminent)
+                    Button("Continue in Local AI") { model.show(.localAI) }.buttonStyle(.borderedProminent)
                     Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
                 }
             case .reviewPrivacy:
@@ -33,7 +33,9 @@ struct WorkloadNextStep: View {
                 Text("Review observed preferences and choose what this app stores.")
                 AdaptiveActions {
                     Button("Review Privacy") { model.section = .privacy }.buttonStyle(.borderedProminent)
-                    Button(model.releaseReadings != nil ? "Review Release Readings" : "Prepare for Demanding Work") { model.section = .localAI }
+                    if model.perspective == .advanced || model.releaseReadings != nil {
+                        Button(model.releaseReadings != nil ? "Review Release Readings" : "Prepare for Demanding Work") { model.show(.localAI) }
+                    }
                 }
             }
         }

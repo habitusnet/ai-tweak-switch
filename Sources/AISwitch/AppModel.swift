@@ -21,6 +21,13 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// Standard serves people limiting AI exposure; Advanced adds performance, process detail, and local AI.
+enum Perspective: String, CaseIterable, Identifiable {
+    case standard = "Standard", advanced = "Advanced"
+    var id: String { rawValue }
+    var sections: [WorkspaceSection] { self == .advanced ? WorkspaceSection.allCases : [.overview, .privacy, .history] }
+}
+
 enum MessageSeverity: Equatable {
     case info, success, warning, failure
     var symbol: String {
@@ -86,6 +93,23 @@ struct ChatLine: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published var section: WorkspaceSection = .overview
+    @Published var perspective: Perspective = .standard {
+        didSet {
+            defaults.set(perspective.rawValue, forKey: "perspective")
+            if !perspective.sections.contains(section) { section = .overview }
+        }
+    }
+    var visibleSections: [WorkspaceSection] { perspective.sections }
+    @Published private(set) var exposure: ExposureState?
+    @Published private(set) var exposureBaseline: ExposureBaseline?
+    /// Set when a saved review exists but cannot be trusted; changes are not listed until the user reviews again.
+    @Published private(set) var exposureBaselineProblem: String?
+    @Published private(set) var baselineRecordedThisSession = false
+    /// Navigates to a section, switching to Advanced first when Standard hides it.
+    func show(_ destination: WorkspaceSection) {
+        if !perspective.sections.contains(destination) { perspective = .advanced }
+        section = destination
+    }
     @Published private(set) var snapshot: SystemSnapshot?
     @Published private(set) var refreshing = false
     /// Every message carries a severity; assignments without one are informational.
@@ -132,6 +156,10 @@ final class AppModel: ObservableObject {
     private let defaults: UserDefaults
     private let automaticMonitoring: Bool
     private let captureResources: @Sendable () -> ResourceObservation
+    private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
+    private let journalDirectory: URL
+    private var baselineLoaded = false
+    private var exposureNotificationPending = false
     private var modelSessionID: UUID?
     private var runtimeContextFresh = true
     private var comparisonPrompt = ""
@@ -159,12 +187,16 @@ final class AppModel: ObservableObject {
     init(runtime: any InferenceRuntime = NativeRuntime(),
          journalDirectory: URL = OperationJournal.defaultDirectory,
          defaults: UserDefaults = .standard, legacyDefaults: UserDefaults? = nil, automaticMonitoring: Bool = true,
-         captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() }) {
+         captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() },
+         captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
+             ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
-        self.captureResources = captureResources
+        self.captureResources = captureResources; self.captureExposure = captureExposure
+        self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
+        perspective = Perspective(rawValue: defaults.string(forKey: "perspective") ?? "") ?? .standard
         libraryRoot = defaults.url(forKey: "modelLibrary")
             ?? journalDirectory.appendingPathComponent("Models", isDirectory: true)
         if let data = defaults.data(forKey: "generationPresets.v1") {
@@ -324,9 +356,78 @@ final class AppModel: ObservableObject {
         refreshing = true
         Task {
             let next = await Task.detached(priority: .utility) { SystemSnapshot.capture() }.value
-            snapshot = next; refreshing = false
+            snapshot = next
+            await observeExposure(next)
+            refreshing = false
             await checkNotification()
         }
+    }
+
+    /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
+    var exposureChanges: [ExposureChange] {
+        guard let exposure, let exposureBaseline else { return [] }
+        return ExposureChange.between(baseline: exposureBaseline.rows,
+            current: exposure.observations.map { ExposureBaseline.Row(label: $0.label, value: $0.value) })
+    }
+
+    func observeExposure(_ snapshot: SystemSnapshot) async {
+        let capture = captureExposure
+        exposure = await Task.detached(priority: .utility) { capture(snapshot) }.value
+        if !baselineLoaded {
+            let directory = journalDirectory
+            let loaded = await Task.detached(priority: .utility) { Result { try ExposureBaseline.load(from: directory) } }.value
+            baselineLoaded = true
+            switch loaded {
+            case .success(let baseline?): exposureBaseline = baseline
+            case .success(nil): await recordBaseline(firstLaunch: true)
+            case .failure(let error):
+                exposureBaselineProblem = "The saved review could not be read, so changes cannot be listed. Mark as Reviewed starts a new baseline. \(error.localizedDescription)"
+            }
+        }
+        await notifyExposureChanges()
+    }
+
+    /// Saves the current observation as the reviewed baseline. Local app data, not an OS change.
+    func markExposureReviewed() {
+        Task { await recordBaseline(firstLaunch: false) }
+    }
+
+    private func recordBaseline(firstLaunch: Bool) async {
+        guard let exposure else { return }
+        guard canWrite else {
+            exposureBaselineProblem = "The review baseline could not be saved because recovery storage is not writable."
+            return
+        }
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: os, state: exposure)
+        let directory = journalDirectory
+        do {
+            try await Task.detached(priority: .utility) { try baseline.save(to: directory) }.value
+            exposureBaseline = baseline; exposureBaselineProblem = nil
+            defaults.removeObject(forKey: "notifiedExposureChanges")
+            if firstLaunch { baselineRecordedThisSession = true }
+            else { pendingSeverity = .success; message = "Marked as reviewed. Later changes are compared with what you see now." }
+        } catch {
+            exposureBaselineProblem = "The review baseline could not be saved. \(error.localizedDescription)"
+            if !firstLaunch { pendingSeverity = .failure; message = exposureBaselineProblem ?? "" }
+        }
+    }
+
+    /// One notification per distinct set of changes, only when the warning preference is on.
+    private func notifyExposureChanges() async {
+        let changes = exposureChanges
+        guard keepOff, !changes.isEmpty, !exposureNotificationPending else { return }
+        let signature = changes.map { "\($0.label)=\($0.after ?? "-")" }.joined(separator: "|")
+        guard defaults.string(forKey: "notifiedExposureChanges") != signature else { return }
+        exposureNotificationPending = true; defer { exposureNotificationPending = false }
+        await readNotificationPermission()
+        guard automaticMonitoring, notificationPermission.canDeliver, notificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = changes.count == 1 ? "1 AI change since your last review" : "\(changes.count) AI changes since your last review"
+        content.body = changes.prefix(2).map(\.label).joined(separator: ", ") + ". Open AI Switch to review."
+        do {
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "exposure-changes", content: content, trigger: nil))
+            defaults.set(signature, forKey: "notifiedExposureChanges")
+        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)" }
     }
 
     func refreshPermissions() {
@@ -763,7 +864,15 @@ final class AppModel: ObservableObject {
     }
     func previewExport() {
         Task {
-            do { exportPreview = String(decoding: try await journal.redactedExport(), as: UTF8.self) }
+            do {
+                // Operation outcomes plus the reviewed exposure baseline (setting values and identifiers only).
+                var export: [String: Any] = ["operations": try JSONSerialization.jsonObject(with: try await journal.redactedExport())]
+                if let exposureBaseline {
+                    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+                    export["exposureBaseline"] = try JSONSerialization.jsonObject(with: try encoder.encode(exposureBaseline))
+                }
+                exportPreview = String(decoding: try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
+            }
             catch { pendingSeverity = .failure; message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
         }
     }

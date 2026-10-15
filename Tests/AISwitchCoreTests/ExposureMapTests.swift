@@ -44,7 +44,7 @@ final class ExposureMapTests: XCTestCase {
         let changes = ExposureChange.between(baseline: baseline.rows, current: current)
         XCTAssertTrue(changes.contains(.init(kind: .changed, label: "Siri", before: "On", after: "Off")))
         XCTAssertTrue(changes.contains(.init(kind: .added, label: "ChatGPT extension", before: nil, after: "Enabled")))
-        XCTAssertTrue(changes.contains(.init(kind: .removed, label: "Outside AI providers", before: "None", after: nil)))
+        XCTAssertTrue(changes.contains(.init(kind: .changed, label: "Outside AI providers", before: "None", after: "ChatGPT")))
     }
 
     func testUnreadableSourcesStayUnknown() {

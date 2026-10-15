@@ -1,0 +1,120 @@
+@testable import AISwitch
+@testable import AISwitchCore
+import Foundation
+import XCTest
+
+@MainActor
+final class PerspectiveTests: XCTestCase {
+    func testStandardIsDefaultHidesAdvancedSectionsAndIsRemembered() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let model = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
+        XCTAssertEqual(model.perspective, .standard)
+        XCTAssertEqual(model.visibleSections, [.overview, .privacy, .history])
+
+        model.show(.localAI)
+        XCTAssertEqual(model.perspective, .advanced, "Navigating to a hidden section switches to Advanced")
+        XCTAssertEqual(model.section, .localAI)
+        XCTAssertEqual(model.visibleSections, WorkspaceSection.allCases)
+
+        model.perspective = .standard
+        XCTAssertEqual(model.section, .overview, "A section hidden by Standard falls back to Overview")
+        model.section = .history
+        model.perspective = .advanced
+        XCTAssertEqual(model.section, .history, "A section visible in both perspectives is kept")
+
+        let relaunched = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
+        XCTAssertEqual(relaunched.perspective, .advanced)
+    }
+
+    func testFirstObservationRecordsBaselineAndLaterChangesStayUntilReviewed() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = Locked<[ExposureState.Provider]?>([])
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                             automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
+        try await wait { model.canWrite }
+
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.baselineRecordedThisSession)
+        XCTAssertNotNil(try ExposureBaseline.load(from: directory))
+        XCTAssertEqual(model.exposureChanges, [])
+
+        provider.value = [.init(name: "ChatGPT", appBundleID: "com.openai.chat", features: ["writingTools"], enabled: true)]
+        await model.observeExposure(Self.snapshot)
+        XCTAssertEqual(model.exposureChanges.map(\.label), ["Outside AI providers", "ChatGPT extension", "ChatGPT can be used in"])
+        XCTAssertEqual(model.exposureChanges.map(\.kind), [.changed, .added, .added])
+        XCTAssertEqual(model.exposureChanges.first?.after, "ChatGPT")
+        await model.observeExposure(Self.snapshot)
+        XCTAssertEqual(model.exposureChanges.count, 3, "Changes stay listed until the user reviews them")
+
+        model.markExposureReviewed()
+        try await wait { model.exposureChanges.isEmpty }
+        let relaunched = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                  automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
+        // The first model still owns the writer lock; reading the saved review does not need it.
+        await relaunched.observeExposure(Self.snapshot)
+        XCTAssertFalse(relaunched.baselineRecordedThisSession)
+        XCTAssertEqual(relaunched.exposureChanges, [])
+    }
+
+    func testUnreadableSourceIsReportedAsUnknownChangeNotOff() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = Locked<[ExposureState.Provider]?>([])
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                             automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        provider.value = nil
+        await model.observeExposure(Self.snapshot)
+        XCTAssertEqual(model.exposureChanges, [.init(kind: .changed, label: "Outside AI providers", before: "None", after: "Unknown")])
+    }
+
+    func testCorruptBaselineIsNotTreatedAsNoChanges() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: ExposureBaseline.fileURL(in: directory))
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                             automaticMonitoring: false, captureExposure: { _ in Self.state(providers: []) })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertNotNil(model.exposureBaselineProblem)
+        XCTAssertNil(model.exposureBaseline)
+        XCTAssertEqual(try Data(contentsOf: ExposureBaseline.fileURL(in: directory)), Data("not json".utf8), "Corrupt file is not overwritten automatically")
+
+        model.markExposureReviewed()
+        try await wait { model.exposureBaseline != nil }
+        XCTAssertNil(model.exposureBaselineProblem)
+    }
+
+    private static let snapshot = SystemSnapshot(date: Date(), processes: [], siri: true, intelligence: false,
+                                                 pressure: .normal, physicalMemory: 0, appFootprint: nil)
+
+    nonisolated private static func state(providers: [ExposureState.Provider]?) -> ExposureState {
+        ExposureState(appleIntelligence: false, siri: true, siriAIBeta: "notYetQueued", siriAIAppInstalled: true,
+                      providers: providers, siriDataReach: ["Messages"], hiddenFromSiriSuggestions: [])
+    }
+
+    private func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    }
+
+    private func wait(_ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(3)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(condition(), "Async operation did not settle")
+    }
+}
+
+private final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
