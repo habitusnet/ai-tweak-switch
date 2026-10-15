@@ -8,7 +8,8 @@
  </defs>
  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
  <rect x="100" y="100" width="824" height="412" rx="185" fill="#fff" opacity=".05"/>
- <g fill="none" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+ <!-- Mirrored so the warm, active half sits on the left. -->
+ <g fill="none" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" transform="translate(1024 0) scale(-1 1)">
   <g stroke="#D9DCE6"><use href="#hemi"/><use href="#folds"/></g>
   <g transform="translate(1024 0) scale(-1 1)">
    <use href="#hemi" fill="url(#warm)" stroke="url(#warm)"/>
