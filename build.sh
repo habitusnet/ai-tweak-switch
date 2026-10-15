@@ -29,6 +29,7 @@ if [[ ! -f "$STAGED/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/
   echo "MLX Metal library missing from build products; refusing to package an incomplete inference app." >&2
   exit 1
 fi
+cp Icon/AppIcon.icns "$STAGED/Contents/Resources/AppIcon.icns"
 cat > "$STAGED/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -37,6 +38,7 @@ cat > "$STAGED/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>ch.habitusnet.aiswitch</string>
   <key>CFBundleExecutable</key><string>AISwitch</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>0.3.2</string>
   <key>CFBundleVersion</key><string>8</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
