@@ -164,6 +164,7 @@ final class AppModel: ObservableObject {
     private let automaticMonitoring: Bool
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
+    private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
     private let journalDirectory: URL
     private var baselineLoaded = false
     private var exposureNotificationPending = false
@@ -195,11 +196,12 @@ final class AppModel: ObservableObject {
          journalDirectory: URL = OperationJournal.defaultDirectory,
          defaults: UserDefaults = .standard, legacyDefaults: UserDefaults? = nil, automaticMonitoring: Bool = true,
          captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() },
+         captureSnapshot: @escaping @Sendable (Bool) -> SystemSnapshot = { SystemSnapshot.capture(systemFootprints: $0) },
          captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
              ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
-        self.captureResources = captureResources; self.captureExposure = captureExposure
+        self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
@@ -369,9 +371,9 @@ final class AppModel: ObservableObject {
     func refresh() {
         guard !refreshing else { refreshQueued = true; return }
         refreshing = true
-        let footprints = measuresHelperMemory
+        let footprints = measuresHelperMemory, capture = captureSnapshot
         Task {
-            let next = await Task.detached(priority: .utility) { SystemSnapshot.capture(systemFootprints: footprints) }.value
+            let next = await Task.detached(priority: .utility) { capture(footprints) }.value
             snapshot = next
             await observeExposure(next)
             refreshing = false
@@ -406,6 +408,10 @@ final class AppModel: ObservableObject {
     /// because showing it requests a measured sample.
     func footprint(_ process: ProcInfo) -> String {
         process.footprint?.megabytes ?? (snapshot?.systemFootprints == false ? "Measuring…" : "Unavailable")
+    }
+
+    func footprintGroupText(_ group: HelperGroup) -> String {
+        snapshot?.systemFootprints == false ? "Measuring…" : "Unavailable"
     }
 
     func readingSummary(_ feature: Feature) -> String {

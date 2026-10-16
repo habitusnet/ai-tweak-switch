@@ -160,36 +160,25 @@ struct WorkspaceView: View {
 
     /// Performance, process detail, reclamation, and the local workload: shown only in Advanced.
     @ViewBuilder private var advancedOverview: some View {
-        block("Resource conditions") {
-            value("Memory pressure", model.snapshot?.pressure.rawValue ?? "Unknown")
-            if let snapshot = model.snapshot {
-                Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard)). Pressure is a kernel observation; process footprints are separate measurements.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else { ProgressView("Reading system observations…").controlSize(.small) }
-            DisclosureGroup("Memory details") {
-                VStack(alignment: .leading, spacing: 10) {
-                    value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
-                    value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
-                }.padding(.top, 8)
-            }
-        }
-        block("AI activity") {
-            ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.readingSummary(feature)) }
-            if model.processList.isEmpty {
-                Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
-                    .foregroundStyle(.secondary)
-            } else {
+        MemoryMapView(model: model)
+        DisclosureGroup("All AI processes") {
+            VStack(alignment: .leading, spacing: 10) {
+                if model.processList.isEmpty {
+                    Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
+                        .foregroundStyle(.secondary)
+                } else {
                 Table(model.processList) {
                     TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
                     TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
                     TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
                     TableColumn("Footprint") { Text(model.footprint($0)).monospacedDigit() }.width(min: 85, ideal: 100)
                 }.frame(height: 230)
-            }
-            Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
-                .font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Darwin process APIs, host memory statistics, and top · Known process catalog · Missing readings remain unavailable")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(.top, 8)
         }
         block("Request helper reclamation") {
             Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")

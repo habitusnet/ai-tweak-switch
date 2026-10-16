@@ -131,3 +131,28 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(ExposureChange.between(baseline: loaded.rows, current: current.rows), [])
     }
 }
+
+final class MemoryCompositionTests: XCTestCase {
+    func testCopiesMergeAndUnmeasuredCopiesAreNotZero() {
+        let processes = [
+            ProcInfo(pid: 1, name: "TGOnDeviceInferenceProviderService", feature: .intelligence, footprint: 200),
+            ProcInfo(pid: 2, name: "TGOnDeviceInferenceProviderService", feature: .intelligence, footprint: 300),
+            ProcInfo(pid: 3, name: "TGOnDeviceInferenceProviderService", feature: .intelligence, footprint: nil),
+            ProcInfo(pid: 4, name: "modelmanagerd", feature: .intelligence, footprint: 400),
+            ProcInfo(pid: 5, name: "siriactionsd", feature: .siri, footprint: 50),
+        ]
+        let groups = MemoryComposition.groups(processes)
+        XCTAssertEqual(groups.map(\.name), ["TGOnDeviceInferenceProviderService", "modelmanagerd", "siriactionsd"])
+        XCTAssertEqual(groups[0].count, 3)
+        XCTAssertEqual(groups[0].bytes, 500)
+        XCTAssertEqual(groups[0].unmeasured, 1)
+        XCTAssertTrue(groups[0].reclaimable)
+        XCTAssertFalse(groups[1].reclaimable, "State-owning daemons are never reclaimable")
+    }
+
+    func testMemoryInUseIsWithinPhysicalMemory() throws {
+        let used = try XCTUnwrap(MemoryComposition.inUse())
+        XCTAssertGreaterThan(used, 0)
+        XCTAssertLessThanOrEqual(used, ProcessInfo.processInfo.physicalMemory)
+    }
+}
