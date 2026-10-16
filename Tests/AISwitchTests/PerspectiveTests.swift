@@ -77,6 +77,18 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(model.exposureChanges, [.init(kind: .changed, label: "Outside AI providers", before: "None", after: "Unknown")])
     }
 
+    func testListChangesShowOnlyWhatWasAddedOrRemoved() {
+        let features = ExposureChange(kind: .changed, label: "ChatGPT can be used in", before: "Siri, Writing Tools", after: "Siri, Shortcuts")
+        XCTAssertEqual(WhatChangedView.listDelta(features)?.added, ["Shortcuts"])
+        XCTAssertEqual(WhatChangedView.listDelta(features)?.removed, ["Writing Tools"])
+        let fromNone = ExposureChange(kind: .changed, label: "Outside AI providers", before: "None", after: "ChatGPT")
+        XCTAssertEqual(WhatChangedView.listDelta(fromNone)?.added, ["ChatGPT"])
+        XCTAssertNil(WhatChangedView.listDelta(.init(kind: .changed, label: "Outside AI providers", before: "None", after: "Unknown")),
+                     "Unknown keeps its wording rather than reading as a removal")
+        XCTAssertNil(WhatChangedView.listDelta(.init(kind: .changed, label: "ChatGPT extension", before: "Enabled", after: "Installed, not enabled")),
+                     "A single reading with a comma is not a list")
+    }
+
     func testCorruptBaselineIsNotTreatedAsNoChanges() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -112,6 +112,7 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(providers.map(\.label), ["Outside AI providers", "ChatGPT extension"])
         XCTAssertEqual(providers.map(\.nested), [false, true])
         XCTAssertEqual(providers[1].value, "Installed; enabled state Unknown")
+        XCTAssertEqual(state.sections[2].rows.first?.label, "Siri", "Siri sits with what it can reach")
         XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).map(\.label))
     }
 

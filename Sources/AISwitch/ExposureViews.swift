@@ -1,13 +1,15 @@
 import AISwitchCore
 import SwiftUI
 
-/// Overview's answer to "what can AI on this Mac reach", grouped so each caveat sits beside what it
-/// qualifies. macOS 27 has one AI settings pane, so the map has one link to it.
+/// Overview's answer to "what can AI on this Mac reach": each AI source is a node joined to what it
+/// reaches. Solid accent reach is active; dashed, dimmed reach is installed while its source reads as
+/// off or not enabled. Values are the same observed readings as the change list; nothing is inferred.
+/// macOS 27 has one AI settings pane, so the map has one link to it.
 struct ExposureMapView: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 24) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("What AI can reach").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     .accessibilityLabel(observed.map { "What AI can reach, observed \($0)" } ?? "What AI can reach")
@@ -19,8 +21,12 @@ struct ExposureMapView: View {
             }
             if let exposure = model.exposure {
                 let changed = Set(model.exposureChanges.map(\.label))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(Self.summary(exposure)).font(.title3).fixedSize(horizontal: false, vertical: true)
+                    if Self.hasDormantReach(exposure) { legend }
+                }
                 ForEach(exposure.sections) { section in
-                    group(section, changed: changed)
+                    group(section, exposure, changed: changed)
                 }
                 // A reading that changes, and its tag, fade rather than jump; opacity only, so Reduce Motion keeps it.
                 .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.25), value: changed)
@@ -37,58 +43,360 @@ struct ExposureMapView: View {
         return date.formatted(date: .omitted, time: .shortened)
     }
 
-    private func group(_ section: ExposureState.Section, changed: Set<String>) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(section.title).font(.headline).accessibilityAddTraits(.isHeader)
-            if section.id == .apple {
-                PreferenceStatusRows(model: model, inMap: true, changed: changed)
+    private var legend: some View {
+        HStack(spacing: 16) {
+            ReachChip(label: "Active", symbol: "circle.fill", tone: .active)
+            ReachChip(label: "Installed, not active", symbol: "circle.dashed", tone: .dormant)
+        }
+        .controlSize(.small)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Solid reach is active; dashed reach is installed while its source is not on or not enabled.")
+    }
+
+    @ViewBuilder
+    private func group(_ section: ExposureState.Section, _ exposure: ExposureState, changed: Set<String>) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(section.title).font(.headline).accessibilityAddTraits(.isHeader)
+                if section.id == .providers, changed.contains("Outside AI providers") { ChangedTag() }
             }
-            ForEach(section.rows.filter { section.id != .apple || !PreferenceStatusRows.labels.contains($0.label) }, id: \.label) { row in
-                // A group's summary row repeats the group title, so it reads as "Providers" inside it.
-                ExposureRow(row: row, title: row.label == section.title ? "Providers" : row.label, changed: changed.contains(row.label))
+            switch section.id {
+            case .apple: apple(exposure, changed: changed)
+            case .siriReach: siri(exposure, changed: changed)
+            case .providers: providers(exposure, changed: changed)
             }
             Text(section.note).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
     }
+
+    @ViewBuilder
+    private func apple(_ exposure: ExposureState, changed: Set<String>) -> some View {
+        let intelligence = exposure.appleIntelligence
+        ReachConnection(source: .init(name: "Apple Intelligence", symbol: "sparkles", state: Self.onOff(intelligence),
+                                      tone: model.warning ? .warning : Self.tone(intelligence), changed: changed.contains("Apple Intelligence")),
+                        reachLabel: nil, reach: [], reachChanged: false)
+        ExposureRow(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(exposure.siriAIBeta, installed: exposure.siriAIAppInstalled),
+                    changed: changed.contains("Siri AI (Beta)"))
+        let profile = "Blocked by a configuration profile"
+        if exposure.blockedByProfile.isEmpty {
+            ExposureRow(label: profile, value: "None", changed: changed.contains(profile))
+        } else {
+            // A profile is the source of a block, so it is drawn as one: joined to what it blocks.
+            ReachConnection(source: .init(name: "Configuration profile", symbol: "lock.shield", state: "Blocks these features",
+                                          tone: .blocked, changed: changed.contains(profile)),
+                            reachLabel: "Blocked", reach: exposure.blockedByProfile.map { .init(label: $0, symbol: "nosign", tone: .blocked) },
+                            reachChanged: false)
+        }
+    }
+
+    @ViewBuilder
+    private func siri(_ exposure: ExposureState, changed: Set<String>) -> some View {
+        let tone = Self.tone(exposure.siri)
+        let actions = "Siri actions installed for"
+        ReachConnection(source: .init(name: "Siri", symbol: "waveform", state: Self.onOff(exposure.siri), tone: tone, changed: changed.contains("Siri")),
+                        reachLabel: actions,
+                        reach: exposure.siriDataReach.map { .init(label: $0, symbol: Self.symbol(forReach: $0), tone: tone == .active ? .active : .dormant) },
+                        reachChanged: changed.contains(actions),
+                        empty: "No catalogued system extensions")
+        let hiddenLabel = "Apps hidden from Siri suggestions"
+        if let hidden = exposure.hiddenFromSiriSuggestions, !hidden.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(hiddenLabel).foregroundStyle(.secondary)
+                    if changed.contains(hiddenLabel) { ChangedTag() }
+                }
+                FlowLayout { ForEach(hidden.sorted(), id: \.self) { ReachChip(label: $0, symbol: "eye.slash", tone: .neutral) } }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(hiddenLabel): \(hidden.sorted().joined(separator: ", "))\(changed.contains(hiddenLabel) ? ", changed since your last review" : "")")
+        } else {
+            ExposureRow(label: hiddenLabel, value: exposure.hiddenFromSiriSuggestions == nil ? "Unknown" : "None", changed: changed.contains(hiddenLabel))
+        }
+    }
+
+    @ViewBuilder
+    private func providers(_ exposure: ExposureState, changed: Set<String>) -> some View {
+        if let providers = exposure.providers, !providers.isEmpty {
+            ForEach(providers, id: \.name) { provider in
+                let tone: ReachTone = provider.enabled == true ? .active : provider.enabled == false ? .dormant : .unknown
+                let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown"
+                ReachConnection(source: .init(name: provider.name, symbol: "bubble.left.and.bubble.right", state: state, tone: tone,
+                                              changed: changed.contains("\(provider.name) extension")),
+                                reachLabel: "\(provider.name) can be used in",
+                                reach: provider.features.map {
+                                    let label = ExposureReader.featureLabel($0)
+                                    return .init(label: label, symbol: Self.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant)
+                                },
+                                reachChanged: changed.contains("\(provider.name) can be used in"),
+                                empty: "No features listed")
+            }
+        } else {
+            ExposureRow(label: "Installed providers", value: exposure.providers == nil ? "Unknown" : "None",
+                        changed: changed.contains("Outside AI providers"))
+        }
+    }
+
+    // MARK: Reading the observations
+
+    static func onOff(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
+    static func tone(_ value: Bool?) -> ReachTone { value.map { $0 ? .active : .dormant } ?? .unknown }
+
+    static func hasDormantReach(_ exposure: ExposureState) -> Bool {
+        (exposure.siri != true && !exposure.siriDataReach.isEmpty)
+            || (exposure.providers ?? []).contains { $0.enabled != true && !$0.features.isEmpty }
+    }
+
+    /// One plain sentence per source, built only from the readings shown below it.
+    static func summary(_ exposure: ExposureState) -> String {
+        var parts: [String] = []
+        switch exposure.appleIntelligence {
+        case true?: parts.append("Apple Intelligence is on.")
+        case false?: parts.append("Apple Intelligence is off.")
+        case nil: parts.append("Apple Intelligence reads as Unknown.")
+        }
+        let areas = exposure.siriDataReach.count
+        switch exposure.siri {
+        case true?: parts.append(areas == 0 ? "Siri is on." : "Siri is on, with actions for \(areas) \(areas == 1 ? "area" : "areas").")
+        case false?: parts.append("Siri is off.")
+        case nil: parts.append("Siri reads as Unknown.")
+        }
+        switch exposure.providers {
+        case nil: parts.append("Outside providers are Unknown.")
+        case let list? where list.isEmpty: parts.append("No outside AI provider is installed.")
+        case let list?:
+            for provider in list {
+                let count = provider.features.count
+                switch provider.enabled {
+                case true?: parts.append("\(provider.name) is enabled for \(count) \(count == 1 ? "feature" : "features").")
+                case false?: parts.append("\(provider.name) is installed but not enabled.")
+                case nil: parts.append("\(provider.name) is installed; whether it is enabled is Unknown.")
+                }
+            }
+        }
+        return parts.joined(separator: " ")
+    }
+
+    static func symbol(forReach label: String) -> String {
+        switch label {
+        case "Messages": "message"
+        case "Phone": "phone"
+        case "Photos": "photo.on.rectangle"
+        case "Notifications": "bell.badge"
+        case "Notebook": "book.closed"
+        case "Video": "play.rectangle"
+        case "Location": "location"
+        case "Media playback": "playpause"
+        default: "app"
+        }
+    }
+
+    static func symbol(forFeature feature: String) -> String {
+        switch feature {
+        case "writingTools": "pencil.line"
+        case "imagePlayground": "paintpalette"
+        case "visualIntelligence": "eye"
+        case "systemAssistant": "waveform"
+        case "shortcuts": "square.stack.3d.up"
+        default: "sparkles"
+        }
+    }
 }
 
-/// One observed reading. Long values sit under their label so they stay next to what they describe.
+/// How a node or reach item is drawn. Words carry the state; tone only reinforces it.
+enum ReachTone: Equatable {
+    case active, dormant, unknown, warning, blocked, neutral
+
+    var color: Color {
+        switch self {
+        case .active: .accentColor
+        case .warning: .orange
+        default: .secondary
+        }
+    }
+    var dashed: Bool { self == .dormant || self == .unknown }
+}
+
+/// An AI source joined to what it reaches.
+private struct ReachConnection: View {
+    struct Source {
+        let name: String
+        let symbol: String
+        let state: String
+        let tone: ReachTone
+        let changed: Bool
+    }
+    let source: Source
+    let reachLabel: String?
+    let reach: [ReachChip]
+    let reachChanged: Bool
+    var empty: String? = nil
+
+    private static let node: CGFloat = 34
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            sourceNode.frame(width: 200, alignment: .leading)
+            if reachLabel != nil {
+                connector.padding(.top, Self.node / 2 - 1).padding(.trailing, 10)
+                VStack(alignment: .leading, spacing: 6) {
+                    if reach.isEmpty, let empty {
+                        Text(empty).foregroundStyle(.secondary)
+                    } else {
+                        FlowLayout { ForEach(reach, id: \.label) { $0 } }
+                    }
+                    if reachChanged { ChangedTag() }
+                }
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var sourceNode: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                Circle().fill(source.tone == .active || source.tone == .warning ? source.tone.color.opacity(0.16) : .clear)
+                Circle().strokeBorder(source.tone.color.opacity(source.tone == .active ? 0 : 0.6),
+                                      style: StrokeStyle(lineWidth: 1.2, dash: source.tone.dashed ? [3, 3] : []))
+                Image(systemName: source.tone == .warning ? "exclamationmark.triangle.fill" : source.symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(source.tone.color)
+            }
+            .frame(width: Self.node, height: Self.node)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(source.name).font(.body.weight(.semibold))
+                    if source.changed { ChangedTag() }
+                }
+                Text(source.state).font(.callout)
+                    .foregroundStyle(source.tone == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The line from a source to its reach: solid when the reach is active, dashed when it is not.
+    private var connector: some View {
+        let active = source.tone == .active
+        return HStack(spacing: -2) {
+            Path { path in path.move(to: CGPoint(x: 0, y: 1)); path.addLine(to: CGPoint(x: 26, y: 1)) }
+                .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6),
+                        style: StrokeStyle(lineWidth: 1.5, dash: active ? [] : [3, 3]))
+                .frame(width: 26, height: 2)
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                .foregroundStyle(active ? Color.accentColor : Color.secondary.opacity(0.6))
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var spoken: String {
+        var text = "\(source.name): \(source.state)\(source.changed ? ", changed since your last review" : "")"
+        if let reachLabel {
+            text += ". \(reachLabel): " + (reach.isEmpty ? (empty ?? "none") : reach.map(\.label).joined(separator: ", "))
+            if !reach.isEmpty, source.tone != .active, source.tone != .blocked { text += ", not active" }
+            if reachChanged { text += ", changed since your last review" }
+        }
+        return text
+    }
+}
+
+/// One place an AI source reaches.
+struct ReachChip: View {
+    let label: String
+    let symbol: String
+    let tone: ReachTone
+    @Environment(\.controlSize) private var controlSize
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).imageScale(.small)
+            Text(label).strikethrough(tone == .blocked, color: .secondary)
+        }
+        .font(controlSize == .small ? .caption : .callout)
+        .foregroundStyle(tone == .active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+        .padding(.horizontal, controlSize == .small ? 8 : 10)
+        .padding(.vertical, controlSize == .small ? 3 : 5)
+        .background(Capsule().fill(tone == .active ? Color.accentColor.opacity(0.12) : .clear))
+        .overlay(Capsule().strokeBorder(tone == .active ? .clear : Color.secondary.opacity(0.45),
+                                        style: StrokeStyle(lineWidth: 1, dash: tone.dashed ? [3, 2.5] : [])))
+        .fixedSize()
+    }
+}
+
+private struct ChangedTag: View {
+    var body: some View {
+        Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            .transition(.opacity)
+    }
+}
+
+/// One observed reading that has no reach to draw. Long values sit under their label.
 private struct ExposureRow: View {
-    let row: ExposureState.Section.Row
-    let title: String
+    let label: String
+    let value: String
     let changed: Bool
-    private var stacked: Bool { row.value.count > 28 }
+    private var stacked: Bool { value.count > 28 }
 
     var body: some View {
         Group {
             if stacked {
                 VStack(alignment: .leading, spacing: 3) {
-                    label
-                    Text(row.value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    title
+                    Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 20) {
-                    label
+                    title
                     Spacer(minLength: 12)
-                    Text(row.value).multilineTextAlignment(.trailing).monospacedDigit().textSelection(.enabled)
+                    Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
                 }
             }
         }
-        .padding(.leading, row.nested ? 18 : 0)
+        .padding(.leading, 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.label): observed \(row.value)\(changed ? ", changed since your last review" : "")")
+        .accessibilityLabel("\(label): observed \(value)\(changed ? ", changed since your last review" : "")")
     }
 
-    private var label: some View {
+    private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if changed {
-                Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
-                    .transition(.opacity)
-            }
+            Text(label).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if changed { ChangedTag() }
         }
+    }
+}
+
+/// Lays chips left to right, wrapping to new lines.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = arrange(width: proposal.width ?? .infinity, subviews)
+        let width = frames.map(\.maxX).max() ?? 0
+        return CGSize(width: proposal.width.map { min($0, width) } ?? width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (frame, subview) in zip(arrange(width: bounds.width, subviews), subviews) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .init(frame.size))
+        }
+    }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing; line = max(line, size.height)
+        }
+        return frames
     }
 }
 
@@ -182,15 +490,48 @@ struct WhatChangedView: View {
         case .removed: "no longer observed, was \(before)"
         case .changed: "changed from \(before) to \(after)"
         }
+        let delta = Self.listDelta(change)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(change.label).fontWeight(.medium)
-                detail.foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let delta {
+                    // A list change shows only what it added or removed, in the map's own chips.
+                    FlowLayout(spacing: 6) {
+                        ForEach(delta.added, id: \.self) { ReachChip(label: $0, symbol: "plus", tone: .active) }
+                        ForEach(delta.removed, id: \.self) { ReachChip(label: $0, symbol: "minus", tone: .blocked) }
+                    }
+                } else {
+                    detail.foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(group), \(change.label): \(spoken)")
+        .accessibilityLabel("\(group), \(change.label): " + (delta.map { delta in
+            [delta.added.isEmpty ? nil : "added " + delta.added.joined(separator: ", "),
+             delta.removed.isEmpty ? nil : "removed " + delta.removed.joined(separator: ", ")].compactMap { $0 }.joined(separator: "; ")
+        } ?? spoken))
+    }
+
+    /// Labels whose values are comma-separated lists; other values (such as "Installed, not enabled")
+    /// contain commas but are one reading.
+    static func isList(_ label: String) -> Bool {
+        label.hasSuffix(" can be used in") || ["Siri actions installed for", "Blocked by a configuration profile",
+                                                "Apps hidden from Siri suggestions", "Outside AI providers"].contains(label)
+    }
+
+    /// Items a list change added and removed. Unknown on either side keeps the plain wording, so
+    /// an unreadable source is never shown as everything being removed.
+    static func listDelta(_ change: ExposureChange) -> (added: [String], removed: [String])? {
+        guard isList(change.label), change.before != "Unknown", change.after != "Unknown" else { return nil }
+        let empty: Set<String> = ["None", "No catalogued system extensions", ""]
+        func items(_ value: String?) -> [String] {
+            guard let value, !empty.contains(value) else { return [] }
+            return value.components(separatedBy: ", ")
+        }
+        let before = items(change.before), after = items(change.after)
+        let delta = (added: after.filter { !before.contains($0) }, removed: before.filter { !after.contains($0) })
+        return delta.added.isEmpty && delta.removed.isEmpty ? nil : delta
     }
 
     private var disabledReason: String? {

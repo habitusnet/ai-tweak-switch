@@ -56,7 +56,6 @@ public struct ExposureState: Codable, Equatable, Sendable {
         typealias Row = Section.Row
         let apple = [
             Row(label: "Apple Intelligence", value: onOff(appleIntelligence), nested: false),
-            Row(label: "Siri", value: onOff(siri), nested: false),
             Row(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
             Row(label: "Blocked by a configuration profile", value: blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", "), nested: false),
         ]
@@ -71,6 +70,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
             }
         }
         let reach = [
+            Row(label: "Siri", value: onOff(siri), nested: false),
             Row(label: "Siri actions installed for", value: siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", "), nested: false),
             Row(label: "Apps hidden from Siri suggestions",
                 value: hiddenFromSiriSuggestions.map { $0.isEmpty ? "None" : $0.sorted().joined(separator: ", ") } ?? "Unknown", nested: false),
