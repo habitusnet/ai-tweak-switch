@@ -35,12 +35,27 @@ struct AISwitchApp: App {
                 .onAppear { delegate.model = model; model.refreshPermissions() }
         }
         MenuBarExtra {
-            MenuSummary(model: model).onAppear { delegate.model = model }
+            MenuSummary(model: model)
+                .background(WindowReader { model.attachMenuWindow($0) })
+                .onAppear { delegate.model = model }
         } label: {
             Image(systemName: model.warning ? "exclamationmark.triangle.fill" : "brain")
                 .accessibilityLabel(model.warning ? "AI Switch: warning" : "AI Switch")
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Reports the window hosting a SwiftUI view.
+private struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow?) -> Void
+    func makeNSView(context: Context) -> NSView { ReportingView(found: found) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+    private final class ReportingView: NSView {
+        let found: (NSWindow?) -> Void
+        init(found: @escaping (NSWindow?) -> Void) { self.found = found; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); found(window) }
     }
 }
 

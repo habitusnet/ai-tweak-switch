@@ -156,3 +156,16 @@ Evidence: `swift test` passed 60 XCTest cases (33 core, 27 app), including chang
 
 Notarization (2026-10-15): build 10 was submitted with `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` (submission `eab65563-41c9-41e2-bbba-a3ca0e08d69e`, **Accepted**); the ticket is stapled and validated, and `spctl` reports `accepted, source=Notarized Developer ID`. A copy with a quarantine attribute was also accepted by Gatekeeper assessment. Launching a copy actually downloaded through a browser remains untested.
 
+### Reading cost and review continuity — after build 10 (unreleased)
+
+Measured on the owner's Mac (macOS 27, 2026-10-16) with temporary timing tests, now removed: a snapshot took about 450 ms, almost all of it one `top -l 1` sample for six helpers owned by `_modelmanagerd`, which refuse `proc_pid_rusage` (0.44 s of CPU per sample, mostly system time). Enumerating 716 PIDs with `rusage` took about 4 ms, the exposure capture under 1 ms warm, and the change diff about 9 µs. The installed build 10 ran `top` every 5 seconds with its window closed (10 runs in 25 s), because the hidden-window check counted the menu bar item's window, and a SwiftUI placeholder window AppKit reports as visible, as on screen.
+
+Changes: system-owned helpers are measured with `top` only while Advanced is on screen, the only place their memory appears. Until a measured sample arrives, those values read "Measuring…" instead of "Unavailable". The on-screen check uses window occlusion (normal windows and the menu panel's window), and a change in occlusion brings stale readings up to date. Hidden readings keep the 30-second cadence for warnings and notifications. Overview keeps What changed in place for the rest of a visit after Mark as Reviewed. The map's Changed tags and changing values fade, the change list settles with a short animation (none under Reduce Motion), and the checkmark acknowledges a review once.
+
+Evidence: a snapshot without helper sampling took about 4.7 ms (with sampling, 450–490 ms). `swift test` passed 60 XCTest cases. Packaged local builds were counted by polling for `top`:
+- 0 runs in Standard with the window open or closed.
+- 0 runs in Advanced with the window closed.
+- 0 runs in Advanced with the screen locked.
+
+Not established: the screen was locked during the later runs, so the final build's open-window and menu-panel paths were not exercised. That includes sampling in Advanced while shown, stopping when the panel closes, the "Measuring…" interval, and the motion and acknowledgement.
+

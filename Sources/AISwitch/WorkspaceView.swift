@@ -11,6 +11,8 @@ struct WorkspaceView: View {
     @State private var siriTarget: Bool?
     @State private var showDelete = false
     @State private var showClearHistory = false
+    /// What changed keeps its place for the rest of a visit once it led, so reviewing does not move it away.
+    @State private var changesLead = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -142,12 +144,17 @@ struct WorkspaceView: View {
         VStack(alignment: .leading, spacing: 28) {
             // Pending changes lead; otherwise the map leads and the review status follows it.
             let pending = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil
-            if pending { WhatChangedView(model: model) }
+            let lead = pending || changesLead
+            if lead { WhatChangedView(model: model) }
             ExposureMapView(model: model)
-            if !pending { WhatChangedView(model: model) }
+            if !lead { WhatChangedView(model: model) }
             // While changes are pending, What changed owns the next step.
             if model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
             if model.perspective == .advanced { advancedOverview }
+        }
+        .onAppear { changesLead = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil }
+        .onChange(of: model.exposureChanges.isEmpty && model.exposureBaselineProblem == nil) { _, settled in
+            if !settled { changesLead = true }
         }
     }
 
@@ -167,7 +174,7 @@ struct WorkspaceView: View {
             }
         }
         block("AI activity") {
-            ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.reading(feature).summary) }
+            ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.readingSummary(feature)) }
             if model.processList.isEmpty {
                 Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
                     .foregroundStyle(.secondary)
@@ -176,7 +183,7 @@ struct WorkspaceView: View {
                     TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
                     TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
                     TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
-                    TableColumn("Footprint") { Text($0.footprint?.megabytes ?? "Unavailable").monospacedDigit() }.width(min: 85, ideal: 100)
+                    TableColumn("Footprint") { Text(model.footprint($0)).monospacedDigit() }.width(min: 85, ideal: 100)
                 }.frame(height: 230)
             }
             Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
@@ -189,7 +196,7 @@ struct WorkspaceView: View {
             let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
             if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
             ForEach(targets) { target in
-                value(target.name, target.footprint?.megabytes ?? "Unavailable")
+                value(target.name, model.footprint(target))
             }
             Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
                 .disabledReason(targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
@@ -565,7 +572,7 @@ struct MenuSummary: View {
                     HStack {
                         Text("\(feature.rawValue) helpers").font(.callout)
                         Spacer()
-                        Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                        Text(model.readingSummary(feature)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
                     }.accessibilityElement(children: .combine)
                 }
             }

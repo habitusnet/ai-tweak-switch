@@ -5,6 +5,7 @@ import SwiftUI
 /// qualifies. macOS 27 has one AI settings pane, so the map has one link to it.
 struct ExposureMapView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -21,6 +22,8 @@ struct ExposureMapView: View {
                 ForEach(exposure.sections) { section in
                     group(section, changed: changed)
                 }
+                // A reading that changes, and its tag, fade rather than jump; opacity only, so Reduce Motion keeps it.
+                .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.25), value: changed)
             } else {
                 ProgressView("Reading observed AI settings…").controlSize(.small)
             }
@@ -83,6 +86,7 @@ private struct ExposureRow: View {
             Text(title).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if changed {
                 Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+                    .transition(.opacity)
             }
         }
     }
@@ -91,6 +95,8 @@ private struct ExposureRow: View {
 /// Differences from the last reviewed observation; they stay listed until Mark as Reviewed.
 struct WhatChangedView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var acknowledged = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("What changed").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -101,7 +107,18 @@ struct WhatChangedView: View {
             } else if let baseline = model.exposureBaseline {
                 let changes = model.exposureChanges
                 if changes.isEmpty {
-                    Label(status, systemImage: "checkmark.circle")
+                    Label {
+                        Text(status)
+                    } icon: {
+                        // One acknowledgement when a review settles the list, not on later visits.
+                        Image(systemName: "checkmark.circle").symbolEffect(.bounce, options: .nonRepeating, value: acknowledged)
+                    }
+                    .transition(.opacity)
+                    .onAppear {
+                        guard !reduceMotion, model.reviewedThisSession,
+                              let reviewed = model.exposureBaseline?.reviewed, Date().timeIntervalSince(reviewed) < 2 else { return }
+                        acknowledged += 1
+                    }
                     // "Reviewed just now" already says when; the date line would repeat it.
                     if !model.reviewedThisSession {
                         Text(caption(baseline)).font(.caption).foregroundStyle(.secondary)
@@ -114,6 +131,7 @@ struct WhatChangedView: View {
                                 Text(group.title).font(.headline).accessibilityAddTraits(.isHeader)
                                 ForEach(group.items, id: \.change.label) { item in
                                     row(item.change, group: group.title).padding(.leading, item.nested ? 18 : 0)
+                                        .transition(.opacity)
                                 }
                             }
                         }
@@ -133,6 +151,8 @@ struct WhatChangedView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The list grows and settles in place; Reduce Motion swaps it without movement.
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.exposureChanges)
         .accessibilityElement(children: .contain)
     }
 

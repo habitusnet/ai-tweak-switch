@@ -97,6 +97,7 @@ final class AppModel: ObservableObject {
         didSet {
             defaults.set(perspective.rawValue, forKey: "perspective")
             if !perspective.sections.contains(section) { section = .overview }
+            refreshIfNeeded()
         }
     }
     var visibleSections: [WorkspaceSection] { perspective.sections }
@@ -113,6 +114,11 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var snapshot: SystemSnapshot?
     @Published private(set) var refreshing = false
+    private var refreshQueued = false
+    /// The menu panel's window. SwiftUI keeps MenuBarExtra content alive between openings, so its
+    /// appearance callbacks do not report closing; the window's own visibility does.
+    private weak var menuWindow: NSWindow?
+    private var occlusionObserver: NSObjectProtocol?
     /// Every message carries a severity; assignments without one are informational.
     @Published var message = "" {
         didSet {
@@ -228,11 +234,17 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                let visible = NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized }
-                if visible || Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= 30 { self.refresh() }
+                // 5 s while a window or the menu shows readings, otherwise 30 s for warnings and notifications.
+                let interval: TimeInterval = self.onScreen ? 5 : 30
+                if Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= interval - 1 { self.refresh() }
                 if Date().timeIntervalSince(self.lastPermissionCheck) >= 30 { self.refreshPermissions() }
                 self.maintainHistory()
             }
+        }
+        // A window or the menu panel coming on screen gets current readings without waiting for a tick.
+        occlusionObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                                                   object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshIfNeeded() }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                             object: nil, queue: .main) { [weak self] _ in
@@ -355,15 +367,50 @@ final class AppModel: ObservableObject {
     func status(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
 
     func refresh() {
-        guard !refreshing else { return }
+        guard !refreshing else { refreshQueued = true; return }
         refreshing = true
+        let footprints = measuresHelperMemory
         Task {
-            let next = await Task.detached(priority: .utility) { SystemSnapshot.capture() }.value
+            let next = await Task.detached(priority: .utility) { SystemSnapshot.capture(systemFootprints: footprints) }.value
             snapshot = next
             await observeExposure(next)
             refreshing = false
             await checkNotification()
+            if refreshQueued { refreshQueued = false; refreshIfNeeded() }
         }
+    }
+
+    /// Occlusion, not isVisible: AppKit reports the menu bar item's window and SwiftUI's placeholder
+    /// window as visible while nothing is shown. Occlusion also covers minimized and covered windows.
+    private var onScreen: Bool {
+        (NSApp?.windows ?? []).contains { $0.occlusionState.contains(.visible) && ($0.level == .normal || $0 === menuWindow) }
+    }
+
+    /// Helper memory is shown only in Advanced, so only then is top(1) sampled.
+    private var measuresHelperMemory: Bool { perspective == .advanced && onScreen }
+
+    /// Brings readings up to date when they become visible, without waiting for the next tick.
+    private func refreshIfNeeded() {
+        guard automaticMonitoring else { return }
+        let stale = Date().timeIntervalSince(snapshot?.date ?? .distantPast) >= 4
+        if stale || (measuresHelperMemory && snapshot?.systemFootprints == false) { refresh() }
+    }
+
+    func attachMenuWindow(_ window: NSWindow?) {
+        guard let window else { return }
+        menuWindow = window
+        refreshIfNeeded()
+    }
+
+    /// Memory text for one process. Samples taken while helper memory was not shown read "Measuring…"
+    /// because showing it requests a measured sample.
+    func footprint(_ process: ProcInfo) -> String {
+        process.footprint?.megabytes ?? (snapshot?.systemFootprints == false ? "Measuring…" : "Unavailable")
+    }
+
+    func readingSummary(_ feature: Feature) -> String {
+        let value = reading(feature)
+        return snapshot?.systemFootprints == false && value.unavailable > 0 ? "Measuring…" : value.summary
     }
 
     /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
