@@ -89,6 +89,13 @@ final class PerspectiveTests: XCTestCase {
                      "A single reading with a comma is not a list")
     }
 
+    func testWarningIsInTheStateTextNotOnlyTheSymbol() {
+        let state = Self.state(providers: [])
+        XCTAssertEqual(ReachSource.appleIntelligence(state, warning: true).state, "Off · warning active")
+        XCTAssertEqual(ReachSource.appleIntelligence(state, warning: false).state, "Off")
+        XCTAssertEqual(ExposureMapView.state(nil, warning: false), "Unknown", "Unknown is never coerced to Off")
+    }
+
     func testCorruptBaselineIsNotTreatedAsNoChanges() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

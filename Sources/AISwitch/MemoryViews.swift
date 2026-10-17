@@ -231,10 +231,13 @@ private struct MacMemoryBars: View {
             for (index, group) in groups.enumerated() where group.bytes > 0 {
                 let w = width * CGFloat(group.bytes) / max(aiBytes, 1)
                 let rect = CGRect(x: x, y: y, width: w, height: bottom)
-                context.fill(Path(rect), with: .color(group.feature.tint.opacity(index % 2 == 0 ? 0.85 : 0.6)))
+                // Teal alternates shades under dark labels; indigo stays opaque under white labels (both ≥ 5:1 measured).
+                let opacity = group.feature == .intelligence ? (index % 2 == 0 ? 1 : 0.75) : 1
+                context.fill(Path(rect), with: .color(group.feature.tint.opacity(opacity)))
                 if x > 0 { context.fill(Path(CGRect(x: x, y: y, width: 1, height: bottom)), with: .color(.white.opacity(0.7))) }
                 // Name a segment when its name fits inside it.
-                let name = context.resolve(Text(group.count > 1 ? "\(group.name) ×\(group.count)" : group.name).font(.caption2.weight(.medium)).foregroundStyle(.white))
+                let name = context.resolve(Text(group.count > 1 ? "\(group.name) ×\(group.count)" : group.name).font(.caption2.weight(.medium))
+                    .foregroundStyle(group.feature == .intelligence ? Color.black.opacity(0.85) : .white))
                 if name.measure(in: CGSize(width: .infinity, height: bottom)).width + 12 < w {
                     context.draw(name, at: CGPoint(x: x + 6, y: y + bottom / 2), anchor: .leading)
                 }

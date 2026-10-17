@@ -125,6 +125,8 @@ struct ExposureMapView: View {
     // MARK: Reading the observations
 
     static func onOff(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
+    /// The warning is part of the state text, so it is read and spoken, not carried by the symbol alone.
+    static func state(_ value: Bool?, warning: Bool) -> String { onOff(value) + (warning ? " · warning active" : "") }
     static func tone(_ value: Bool?) -> ReachTone { value.map { $0 ? .active : .dormant } ?? .unknown }
 
     static func hasDormantReach(_ exposure: ExposureState) -> Bool {
@@ -213,7 +215,7 @@ struct ReachSource: Identifiable {
     var id: String { name }
 
     static func appleIntelligence(_ exposure: ExposureState, warning: Bool) -> ReachSource {
-        .init(name: "Apple Intelligence", symbol: "sparkles", state: ExposureMapView.onOff(exposure.appleIntelligence),
+        .init(name: "Apple Intelligence", symbol: "sparkles", state: ExposureMapView.state(exposure.appleIntelligence, warning: warning),
               tone: warning ? .warning : ExposureMapView.tone(exposure.appleIntelligence), reachLabel: nil, reach: [])
     }
 
@@ -221,7 +223,8 @@ struct ReachSource: Identifiable {
         let tone = ExposureMapView.tone(exposure.siri)
         return .init(name: "Siri", symbol: "waveform", state: ExposureMapView.onOff(exposure.siri), tone: tone,
                      reachLabel: "Siri actions installed for",
-                     reach: exposure.siriDataReach.map { .init(label: $0, symbol: ExposureMapView.symbol(forReach: $0), tone: tone == .active ? .active : .dormant) })
+                     reach: exposure.siriDataReach.map { .init(label: $0, symbol: ExposureMapView.symbol(forReach: $0), tone: tone == .active ? .active : .dormant,
+                                                               detail: "A Siri action extension for \($0) is installed. Installed does not mean Siri has used it.") })
     }
 
     static func providers(_ exposure: ExposureState) -> [ReachSource] {
@@ -230,7 +233,8 @@ struct ReachSource: Identifiable {
             return .init(name: provider.name, symbol: "bubble.left.and.bubble.right",
                          state: provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown",
                          tone: tone, reachLabel: "\(provider.name) can be used in",
-                         reach: provider.features.map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant) })
+                         reach: provider.features.map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant,
+                                                              detail: "\(provider.name) lists \(ExposureReader.featureLabel($0)) as a feature it can be used in.") })
         }
     }
 
@@ -339,28 +343,36 @@ struct ReachChip: View {
     let label: String
     let symbol: String
     let tone: ReachTone
+    /// What the chip stands for, shown on hover so the chip answers a pointer rather than looking inert.
+    var detail: String? = nil
     @Environment(\.controlSize) private var controlSize
 
     var body: some View {
         HStack(spacing: 5) {
+            // Accent marks active reach on the icon and fill; the text stays primary for contrast.
             Image(systemName: symbol).imageScale(.small)
+                .foregroundStyle(tone == .active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             Text(label).strikethrough(tone == .blocked, color: .secondary)
+                .foregroundStyle(tone == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
         }
         .font(controlSize == .small ? .caption : .callout)
-        .foregroundStyle(tone == .active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
         .padding(.horizontal, controlSize == .small ? 8 : 10)
         .padding(.vertical, controlSize == .small ? 3 : 5)
         .background(Capsule().fill(tone == .active ? Color.accentColor.opacity(0.12) : .clear))
         .overlay(Capsule().strokeBorder(tone == .active ? .clear : Color.secondary.opacity(0.45),
                                         style: StrokeStyle(lineWidth: 1, dash: tone.dashed ? [3, 2.5] : [])))
         .fixedSize()
+        .help(detail ?? "")
     }
 }
 
 private struct ChangedTag: View {
     var body: some View {
-        Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
-            .transition(.opacity)
+        HStack(spacing: 4) {
+            Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+            Text("Changed").font(.caption.weight(.semibold))
+        }
+        .transition(.opacity)
     }
 }
 
@@ -592,7 +604,23 @@ struct SettingsPaneLink: View {
 /// The menu panel's compact map row: a source, its state, and a strip of what it reaches.
 struct MiniReachRow: View {
     let source: ReachSource
-    private let shown = 7
+
+    private func strip(_ shown: Int) -> some View {
+        let active = source.tone == .active
+        return HStack(spacing: 5) {
+            Path { path in path.move(to: CGPoint(x: 0, y: 1)); path.addLine(to: CGPoint(x: 10, y: 1)) }
+                .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: active ? [] : [2, 2]))
+                .frame(width: 10, height: 2)
+            ForEach(source.reach.prefix(shown), id: \.label) { chip in
+                Image(systemName: chip.symbol).font(.system(size: 10))
+                    .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.7)))
+            }
+            if source.reach.count > shown {
+                Text(shown == 0 ? "\(source.reach.count)" : "+\(source.reach.count - shown)").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize()
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -605,24 +633,17 @@ struct MiniReachRow: View {
             }
             .frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 0) {
-                Text(source.name).font(.callout.weight(.medium)).lineLimit(1)
+                Text(source.name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.tail)
                 Text(source.state).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .layoutPriority(1)
             Spacer(minLength: 6)
             if !source.reach.isEmpty {
-                let active = source.tone == .active
-                HStack(spacing: 5) {
-                    Path { path in path.move(to: CGPoint(x: 0, y: 1)); path.addLine(to: CGPoint(x: 10, y: 1)) }
-                        .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: active ? [] : [2, 2]))
-                        .frame(width: 10, height: 2)
-                    ForEach(source.reach.prefix(shown), id: \.label) { chip in
-                        Image(systemName: chip.symbol).font(.system(size: 10))
-                            .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.7)))
-                    }
-                    if source.reach.count > shown {
-                        Text("+\(source.reach.count - shown)").font(.caption2).foregroundStyle(.secondary)
-                    }
+                // A long name keeps its room; the strip shows fewer icons and counts the rest.
+                ViewThatFits(in: .horizontal) {
+                    strip(7)
+                    strip(4)
+                    strip(0)
                 }
             }
         }

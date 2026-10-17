@@ -86,7 +86,7 @@ struct WorkspaceView: View {
         .frame(minWidth: 840, minHeight: 610)
         .onAppear {
             let open = openWindow
-            model.openWorkspace = { open(id: "workspace"); NSApp.activate(ignoringOtherApps: true) }
+            model.openWorkspace = { open(id: "workspace"); NSApp.activate() }
         }
         .confirmationDialog("Request helper termination?", isPresented: $showReclaim, titleVisibility: .visible) {
             Button("Request Termination", role: .destructive) { model.reclaim() }
@@ -629,11 +629,11 @@ struct MenuSummary: View {
         }.padding(18).frame(width: 350)
         .onAppear {
             let open = openWindow
-            model.openWorkspace = { open(id: "workspace"); NSApp.activate(ignoringOtherApps: true) }
+            model.openWorkspace = { open(id: "workspace"); NSApp.activate() }
         }
     }
     private func openWorkspace() {
         openWindow(id: "workspace")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 }
