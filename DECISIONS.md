@@ -18,6 +18,8 @@ Use a detailed SwiftUI window with Overview, Discover, Privacy, Local AI, and Hi
 
 Amended by the owner on 2026-10-15, after a scored design critique (25/40): the Tuning section is removed because its only unique content was helper reclamation, while its workload plan and generation settings duplicated Local AI. The workload plan becomes Local AI's preparation state, generation settings and the keep-awake option have one owner in Local AI, and helper reclamation sits under Overview's AI activity. Temporary optimization remains a product area; it regains its own section when a second temporary-change recipe exists. Overview and the menu bar lead with the observed Apple Intelligence and Siri preference states.
 
+Amended by the owner on 2026-10-15 (see `EXPOSURE_MAP.md`): the workspace offers **Standard** (default: Overview, Privacy, History) and **Advanced** (adds Discover, Local AI, process detail, and helper reclamation) perspectives, remembered and switchable from the sidebar and View menu. Overview leads with an exposure map of observed AI features, betas, outside providers, and Siri data reach, and lists **what changed** since the user last chose Mark as Reviewed. AI Switch stores a local baseline of these observed values (settings and identifiers only, no app content) next to the recovery journal. Per-app App Access is shown and deep-linked only. An Advanced opt-in may request Full Disk Access at the point of need after a dedicated spike identifies its store.
+
 ## Initial Capability Catalog
 
 - System memory pressure and catalogued AI process activity.

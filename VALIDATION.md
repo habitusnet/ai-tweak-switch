@@ -122,3 +122,69 @@ On 2026-10-15 a dual-assessment Impeccable critique of `WorkspaceView.swift` sco
 Evidence: `swift test` passed **45 XCTest cases** (22 core, 23 app), including new tests for section destinations, the next-step choice, model display names, History grouping and review rules, and message severity; the window layout regression test still passes. The Developer ID–signed 0.3.2 build 8 passed strict deep verification, and the offline smoke lifecycle passed. Offscreen captures at 1060 × 740 and 840 × 610 in light appearance confirmed every section, the menu panel, Settings, the failure message bar, and History grouping on a copy of the owner's journal.
 
 Not established: offscreen capture renders window content in dark appearance on a white background and shows prominent buttons without accent in an inactive window, so dark mode and accent prominence need checking in the running app. The sidebar does not render in offscreen captures. macOS 14 has no app-level Dynamic Type to exercise. The Impeccable detector does not analyse Swift. VoiceOver speech, Full Keyboard Access traversal, and the packaged menu-bar panel were not exercised. Build 8 is not notarized.
+
+## Exposure Map and Perspectives — 0.4.0 build 9
+
+Brief: [EXPOSURE_MAP.md](EXPOSURE_MAP.md); decisions amended 2026-10-15. Implemented on `exposure-map` (PR #4):
+
+- **Perspectives:** Standard (default: Overview, Privacy, History) and Advanced (all five sections, plus resource conditions, AI activity, reclamation, and the local workload in Overview), remembered under the `perspective` default and switchable from the sidebar and View menu. The menu bar follows the perspective.
+- **Exposure map:** read-only readers for the Apple Intelligence opt-in, Siri, Siri AI (Beta) waitlist status (feature `ai.enhanced-siri`; account fields are not read out), outside providers from `com.apple.generativepartnerservicesettings`, installed Siri App Intents extensions, apps hidden from Siri suggestions, and twelve documented `com.apple.applicationaccess` restriction keys counted only when forced to `false`. Rows are grouped with per-group caveats and links to the one Apple Intelligence & Siri pane that exists on macOS 27.0.1.
+- **What changed:** a reviewed baseline next to the journal; first launch records one; changes stay until Mark as Reviewed; rows first or last seen as "None" are not changes; relabelled rows are mapped in saved baselines; an unreadable baseline is reported and not overwritten. Notifications follow the warning preference, once per set of changes. The diagnostic preview includes the baseline.
+- **Polish:** a dual-assessment critique of `ExposureViews.swift` scored 26/40 (three P1, two P2). The owner chose all five fixes and approved the safer labels "Siri actions installed for" and "Installed; enabled state Unknown". One inspection round followed the fixes and one confirming round checked the two issues it found.
+- **App icon:** a half-lit brain drawn from scratch to match the menu bar's `brain` symbol, warm half on the left (`Icon/AppIcon.svg`, generated `Icon/AppIcon.icns`).
+
+Evidence (2026-10-15, macOS 27.0.1, Xcode 27 / Swift 6.4):
+
+- `swift test` passed **60 XCTest cases** (33 core, 27 app), including the reader layer, profile restriction counting, grouping, baseline save/load/rename/corruption, change rules, perspective navigation and persistence, the review lifecycle, and the review-changes next step.
+- The Developer ID–signed 0.4.0 build 9 passed strict deep verification (Habitusnet Consulting AG, `B5A5D69S46`, hardened runtime); its Info.plist reports 0.4.0 (9) with `CFBundleIconFile` `AppIcon`, and the bundled icon matches `Icon/AppIcon.icns`.
+- The offline smoke lifecycle passed: prepare / validate / load / generate / clear / cancel / unload / reload with SmolLM2-135M.
+- Live reads on the owner's Mac: Siri On; Siri AI (Beta) "Available, not joined"; ChatGPT extension installed, not enabled, with five features; eight Siri system action extensions; no apps hidden from suggestions; no restriction key forced. Apple Intelligence read On in the app captures.
+- Offscreen captures at 1060 × 1100 and 840 × 610 checked Standard with pending changes, after review, Advanced, and the menu panel in light appearance, plus one dark capture.
+
+Not established: dark appearance, accent prominence, and the sidebar list need checking in the running app (offscreen limits as in 0.3.2). That the deprecated restriction keys still take effect on macOS 27 is inferred from third-party documentation, not tested; declarative device-management settings may not be observable. The ChatGPT enabled state comes from a metrics snapshot that may lag System Settings. Per-app App Access stays unreadable without Full Disk Access. The Impeccable detector does not analyse Swift. VoiceOver speech and Full Keyboard Access traversal were not exercised. Build 9 is not notarized.
+
+### Re-critique follow-up — 0.4.0 build 10
+
+A second dual-assessment critique of the polished Overview scored 27/40 (one P1, four P2; previous run 26/40 with three P1). The owner chose all five fixes, one header settings link, and linking changes to Settings:
+
+- Changes group under their map section with provider detail nested, and VoiceOver names each change's group. A callout says limiting happens in System Settings and that marking as reviewed changes no settings; the settings button sits beside Mark as Reviewed.
+- One **Open Apple Intelligence & Siri Settings…** link in the map heading replaces the three identical group links, whose VoiceOver labels implied three panes. The observation time is spoken with the heading.
+- Apple Intelligence and Siri rows in the map use body size, so they sit below their group heading; On uses a primary symbol.
+- Mark as Reviewed is prominent only when it is the next step; the recovery next step's button reads **Review Recovery**. Mark as Reviewed has one tooltip (its disabled reason, otherwise its purpose); Review and Reclaim… now explains why it is disabled.
+
+Evidence: `swift test` passed 60 XCTest cases (33 core, 27 app), including change grouping and nesting. The Developer ID–signed 0.4.0 build 10 passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed. One confirming offscreen capture round (light; pending changes at 1060 × 1250 and 840 × 610; after review) showed each fix. The limits listed for build 9 still apply, except notarization.
+
+Notarization (2026-10-15): build 10 was submitted with `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` (submission `eab65563-41c9-41e2-bbba-a3ca0e08d69e`, **Accepted**); the ticket is stapled and validated, and `spctl` reports `accepted, source=Notarized Developer ID`. A copy with a quarantine attribute was also accepted by Gatekeeper assessment. Launching a copy actually downloaded through a browser remains untested.
+
+### Reading cost and review continuity — after build 10 (unreleased)
+
+Measured on the owner's Mac (macOS 27, 2026-10-16) with temporary timing tests, now removed: a snapshot took about 450 ms, almost all of it one `top -l 1` sample for six helpers owned by `_modelmanagerd`, which refuse `proc_pid_rusage` (0.44 s of CPU per sample, mostly system time). Enumerating 716 PIDs with `rusage` took about 4 ms, the exposure capture under 1 ms warm, and the change diff about 9 µs. The installed build 10 ran `top` every 5 seconds with its window closed (10 runs in 25 s), because the hidden-window check counted the menu bar item's window, and a SwiftUI placeholder window AppKit reports as visible, as on screen.
+
+Changes: system-owned helpers are measured with `top` only while Advanced is on screen, the only place their memory appears. Until a measured sample arrives, those values read "Measuring…" instead of "Unavailable". The on-screen check uses window occlusion (normal windows and the menu panel's window), and a change in occlusion brings stale readings up to date. Hidden readings keep the 30-second cadence for warnings and notifications. Overview keeps What changed in place for the rest of a visit after Mark as Reviewed. The map's Changed tags and changing values fade, the change list settles with a short animation (none under Reduce Motion), and the checkmark acknowledges a review once.
+
+Evidence: a snapshot without helper sampling took about 4.7 ms (with sampling, 450–490 ms). `swift test` passed 60 XCTest cases. Packaged local builds were counted by polling for `top`:
+- 0 runs in Standard with the window open or closed.
+- 0 runs in Advanced with the window closed.
+- 0 runs in Advanced with the screen locked.
+
+Not established: the screen was locked during the later runs, so the final build's open-window and menu-panel paths were not exercised. That includes sampling in Advanced while shown, stopping when the panel closes, the "Measuring…" interval, and the motion and acknowledgement.
+
+Follow-up (2026-10-17, from the design audit): while Advanced is on screen, readings now refresh every 15 s instead of 5 s, so `top` runs at most once per 15 s. Computed from the 0.44 s per sample above, that is about 3% of one core rather than about 9%; the new cadence has not been measured on a packaged build. Standard keeps 5 s; the menu panel follows the perspective, because it shows helper memory in Advanced.
+
+Dark appearance (2026-10-17): the exposure map, memory map, and menu summary were rendered with live readings in an on-screen borderless window forced to Dark Aqua (temporary test harness, now removed) and captured with `screencapture -l`. Segment labels stay readable on both teal shades, dashed inactive chips and full-secondary inactive menu symbols are legible, and the pressure orange holds. VoiceOver has still not been exercised on screen.
+
+### 0.4.0 build 11
+
+Build 11 carries the reading-cost changes, the reach and memory maps, relations in the menu, Privacy, and History, and both design-audit rounds above. Evidence (2026-10-17, macOS 27, Xcode 27 / Swift 6.4): `swift test` passed 65 XCTest cases (30 core, 35 app). The Developer ID–signed build (team B5A5D69S46) passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed (prepare / validate / load / generate / clear / cancel / unload / reload, SmolLM2-135M, 454 tokens/s).
+
+Packaged sampling check (2026-10-17, unlocked screen, build 11 launched from `build/` in Advanced): distinct `top` children of the app were counted by polling every 0.1 s.
+- Overview window open: 2 runs in 30 s, 15 s apart.
+- Window closed: 0 runs in 35 s.
+- Menu panel open (opened with a real pointer click; an Accessibility press on the status item does not open it): 2 runs in 32 s, 15 s apart, with the panel's measured memory bar visible.
+- Panel closed again: 0 runs in 35 s.
+
+Standard was not re-measured for build 11; its sampling path is unchanged since the 0 runs recorded above. Build 11 is installed in `~/Applications`.
+
+Notarization (2026-10-17): build 11 was submitted with `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` (submission `2bd6bff9-7900-4c36-a69b-3f8726cbf617`, **Accepted**); the ticket is stapled and validated, and `spctl` reports `accepted, source=Notarized Developer ID`. The stapled bundle replaced the installed copy in `~/Applications`, which also validates and is accepted. A copy with a quarantine attribute was also accepted by Gatekeeper assessment.
+
+Not established: VoiceOver speech and Full Keyboard Access traversal; launching a copy actually downloaded through a browser.

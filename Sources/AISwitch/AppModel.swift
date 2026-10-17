@@ -21,6 +21,13 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// Standard serves people limiting AI exposure; Advanced adds performance, process detail, and local AI.
+enum Perspective: String, CaseIterable, Identifiable {
+    case standard = "Standard", advanced = "Advanced"
+    var id: String { rawValue }
+    var sections: [WorkspaceSection] { self == .advanced ? WorkspaceSection.allCases : [.overview, .privacy, .history] }
+}
+
 enum MessageSeverity: Equatable {
     case info, success, warning, failure
     var symbol: String {
@@ -33,7 +40,7 @@ enum MessageSeverity: Equatable {
     }
 }
 
-enum NextStep: Equatable { case reviewRecovery, activeWork, continueLocal, reviewPrivacy }
+enum NextStep: Equatable { case reviewRecovery, activeWork, reviewChanges, continueLocal, reviewPrivacy }
 
 /// History rows: single records, or a run of consecutive resolved local generations shown together.
 enum HistoryEntry: Identifiable {
@@ -86,8 +93,32 @@ struct ChatLine: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published var section: WorkspaceSection = .overview
+    @Published var perspective: Perspective = .standard {
+        didSet {
+            defaults.set(perspective.rawValue, forKey: "perspective")
+            if !perspective.sections.contains(section) { section = .overview }
+            refreshIfNeeded()
+        }
+    }
+    var visibleSections: [WorkspaceSection] { perspective.sections }
+    @Published private(set) var exposure: ExposureState?
+    @Published private(set) var exposureBaseline: ExposureBaseline?
+    /// Set when a saved review exists but cannot be trusted; changes are not listed until the user reviews again.
+    @Published private(set) var exposureBaselineProblem: String?
+    @Published private(set) var baselineRecordedThisSession = false
+    @Published private(set) var reviewedThisSession = false
+    /// Navigates to a section, switching to Advanced first when Standard hides it.
+    func show(_ destination: WorkspaceSection) {
+        if !perspective.sections.contains(destination) { perspective = .advanced }
+        section = destination
+    }
     @Published private(set) var snapshot: SystemSnapshot?
     @Published private(set) var refreshing = false
+    private var refreshQueued = false
+    /// The menu panel's window. SwiftUI keeps MenuBarExtra content alive between openings, so its
+    /// appearance callbacks do not report closing; the window's own visibility does.
+    private weak var menuWindow: NSWindow?
+    private var occlusionObserver: NSObjectProtocol?
     /// Every message carries a severity; assignments without one are informational.
     @Published var message = "" {
         didSet {
@@ -132,6 +163,11 @@ final class AppModel: ObservableObject {
     private let defaults: UserDefaults
     private let automaticMonitoring: Bool
     private let captureResources: @Sendable () -> ResourceObservation
+    private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
+    private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
+    private let journalDirectory: URL
+    private var baselineLoaded = false
+    private var exposureNotificationPending = false
     private var modelSessionID: UUID?
     private var runtimeContextFresh = true
     private var comparisonPrompt = ""
@@ -159,12 +195,17 @@ final class AppModel: ObservableObject {
     init(runtime: any InferenceRuntime = NativeRuntime(),
          journalDirectory: URL = OperationJournal.defaultDirectory,
          defaults: UserDefaults = .standard, legacyDefaults: UserDefaults? = nil, automaticMonitoring: Bool = true,
-         captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() }) {
+         captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() },
+         captureSnapshot: @escaping @Sendable (Bool) -> SystemSnapshot = { SystemSnapshot.capture(systemFootprints: $0) },
+         captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
+             ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
-        self.captureResources = captureResources
+        self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
+        self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
+        perspective = Perspective(rawValue: defaults.string(forKey: "perspective") ?? "") ?? .standard
         libraryRoot = defaults.url(forKey: "modelLibrary")
             ?? journalDirectory.appendingPathComponent("Models", isDirectory: true)
         if let data = defaults.data(forKey: "generationPresets.v1") {
@@ -195,11 +236,18 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                let visible = NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized }
-                if visible || Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= 30 { self.refresh() }
+                // 5 s while a window or the menu shows readings, 15 s while helper memory is shown (each top(1)
+                // sample costs about 0.45 s of CPU), otherwise 30 s for warnings and notifications.
+                let interval: TimeInterval = !self.onScreen ? 30 : self.measuresHelperMemory ? 15 : 5
+                if Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= interval - 1 { self.refresh() }
                 if Date().timeIntervalSince(self.lastPermissionCheck) >= 30 { self.refreshPermissions() }
                 self.maintainHistory()
             }
+        }
+        // A window or the menu panel coming on screen gets current readings without waiting for a tick.
+        occlusionObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                                                   object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshIfNeeded() }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                             object: nil, queue: .main) { [weak self] _ in
@@ -252,6 +300,8 @@ final class AppModel: ObservableObject {
     var nextStep: NextStep {
         if !recoveryRecords.isEmpty { return .reviewRecovery }
         if inferencePhase.isWorking { return .activeWork }
+        // What changed owns this step's action, so Overview shows no competing next step.
+        if !exposureChanges.isEmpty || exposureBaselineProblem != nil { return .reviewChanges }
         if loadedName != nil { return .continueLocal }
         return .reviewPrivacy
     }
@@ -320,13 +370,150 @@ final class AppModel: ObservableObject {
     func status(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
 
     func refresh() {
-        guard !refreshing else { return }
+        guard !refreshing else { refreshQueued = true; return }
         refreshing = true
+        let footprints = measuresHelperMemory, capture = captureSnapshot
         Task {
-            let next = await Task.detached(priority: .utility) { SystemSnapshot.capture() }.value
-            snapshot = next; refreshing = false
+            let next = await Task.detached(priority: .utility) { capture(footprints) }.value
+            snapshot = next
+            await observeExposure(next)
+            refreshing = false
             await checkNotification()
+            if refreshQueued { refreshQueued = false; refreshIfNeeded() }
         }
+    }
+
+    /// Occlusion, not isVisible: AppKit reports the menu bar item's window and SwiftUI's placeholder
+    /// window as visible while nothing is shown. Occlusion also covers minimized and covered windows.
+    private var onScreen: Bool {
+        (NSApp?.windows ?? []).contains { $0.occlusionState.contains(.visible) && ($0.level == .normal || $0 === menuWindow) }
+    }
+
+    /// Helper memory is shown only in Advanced, so only then is top(1) sampled.
+    private var measuresHelperMemory: Bool { perspective == .advanced && onScreen }
+
+    /// Brings readings up to date when they become visible, without waiting for the next tick.
+    private func refreshIfNeeded() {
+        guard automaticMonitoring else { return }
+        let stale = Date().timeIntervalSince(snapshot?.date ?? .distantPast) >= 4
+        if stale || (measuresHelperMemory && snapshot?.systemFootprints == false) { refresh() }
+    }
+
+    func attachMenuWindow(_ window: NSWindow?) {
+        guard let window else { return }
+        menuWindow = window
+        refreshIfNeeded()
+    }
+
+    /// Memory text for one process. Samples taken while helper memory was not shown read "Measuring…"
+    /// because showing it requests a measured sample.
+    func footprint(_ process: ProcInfo) -> String {
+        process.footprint?.megabytes ?? (snapshot?.systemFootprints == false ? "Measuring…" : "Unavailable")
+    }
+
+    func footprintGroupText(_ group: HelperGroup) -> String {
+        snapshot?.systemFootprints == false ? "Measuring…" : "Unavailable"
+    }
+
+    func readingSummary(_ feature: Feature) -> String {
+        let value = reading(feature)
+        return snapshot?.systemFootprints == false && value.unavailable > 0 ? "Measuring…" : value.summary
+    }
+
+    /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
+    var exposureChanges: [ExposureChange] {
+        guard let exposure, let exposureBaseline else { return [] }
+        return ExposureChange.between(baseline: exposureBaseline.rows,
+            current: exposure.observations.map { ExposureBaseline.Row(label: $0.label, value: $0.value) })
+    }
+
+    struct ExposureChangeGroup: Equatable {
+        struct Item: Equatable { let change: ExposureChange; let nested: Bool }
+        let title: String
+        let items: [Item]
+    }
+
+    /// Changes grouped under the map section that shows them, with provider detail nested. Rows no
+    /// longer in the map have no current section, so they form their own group.
+    var exposureChangeGroups: [ExposureChangeGroup] {
+        let changes = exposureChanges
+        guard !changes.isEmpty else { return [] }
+        var placed = Set<String>()
+        var groups: [ExposureChangeGroup] = []
+        for section in exposure?.sections ?? [] {
+            let items = section.rows.compactMap { row -> ExposureChangeGroup.Item? in
+                guard let change = changes.first(where: { $0.label == row.label }) else { return nil }
+                placed.insert(row.label)
+                return .init(change: change, nested: row.nested)
+            }
+            if !items.isEmpty { groups.append(.init(title: section.title, items: items)) }
+        }
+        let rest = changes.filter { !placed.contains($0.label) }.map { ExposureChangeGroup.Item(change: $0, nested: false) }
+        if !rest.isEmpty { groups.append(.init(title: "No longer observed", items: rest)) }
+        return groups
+    }
+
+    func observeExposure(_ snapshot: SystemSnapshot) async {
+        let capture = captureExposure
+        exposure = await Task.detached(priority: .utility) { capture(snapshot) }.value
+        if !baselineLoaded {
+            let directory = journalDirectory
+            let loaded = await Task.detached(priority: .utility) { Result { try ExposureBaseline.load(from: directory) } }.value
+            baselineLoaded = true
+            switch loaded {
+            case .success(let baseline?): exposureBaseline = baseline
+            case .success(nil): await recordBaseline(firstLaunch: true)
+            case .failure(let error):
+                exposureBaselineProblem = "The saved review could not be read, so changes cannot be listed. Mark as Reviewed starts a new baseline. \(error.localizedDescription)"
+            }
+        }
+        await notifyExposureChanges()
+    }
+
+    /// Saves the current observation as the reviewed baseline. Local app data, not an OS change.
+    func markExposureReviewed() {
+        Task { await recordBaseline(firstLaunch: false) }
+    }
+
+    private func recordBaseline(firstLaunch: Bool) async {
+        guard let exposure else { return }
+        guard canWrite else {
+            exposureBaselineProblem = "The review baseline could not be saved because recovery storage is not writable."
+            return
+        }
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: os, state: exposure)
+        let directory = journalDirectory
+        do {
+            try await Task.detached(priority: .utility) { try baseline.save(to: directory) }.value
+            exposureBaseline = baseline; exposureBaselineProblem = nil
+            defaults.removeObject(forKey: "notifiedExposureChanges")
+            if firstLaunch { baselineRecordedThisSession = true }
+            else {
+                reviewedThisSession = true
+                pendingSeverity = .success; message = "Marked as reviewed. Later changes are compared with what you see now."
+            }
+        } catch {
+            exposureBaselineProblem = "The review baseline could not be saved. \(error.localizedDescription)"
+            if !firstLaunch { pendingSeverity = .failure; message = exposureBaselineProblem ?? "" }
+        }
+    }
+
+    /// One notification per distinct set of changes, only when the warning preference is on.
+    private func notifyExposureChanges() async {
+        let changes = exposureChanges
+        guard keepOff, !changes.isEmpty, !exposureNotificationPending else { return }
+        let signature = changes.map { "\($0.label)=\($0.after ?? "-")" }.joined(separator: "|")
+        guard defaults.string(forKey: "notifiedExposureChanges") != signature else { return }
+        exposureNotificationPending = true; defer { exposureNotificationPending = false }
+        await readNotificationPermission()
+        guard automaticMonitoring, notificationPermission.canDeliver, notificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = changes.count == 1 ? "1 AI change since your last review" : "\(changes.count) AI changes since your last review"
+        content.body = changes.prefix(2).map(\.label).joined(separator: ", ") + ". Open AI Switch to review."
+        do {
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "exposure-changes", content: content, trigger: nil))
+            defaults.set(signature, forKey: "notifiedExposureChanges")
+        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)" }
     }
 
     func refreshPermissions() {
@@ -763,7 +950,15 @@ final class AppModel: ObservableObject {
     }
     func previewExport() {
         Task {
-            do { exportPreview = String(decoding: try await journal.redactedExport(), as: UTF8.self) }
+            do {
+                // Operation outcomes plus the reviewed exposure baseline (setting values and identifiers only).
+                var export: [String: Any] = ["operations": try JSONSerialization.jsonObject(with: try await journal.redactedExport())]
+                if let exposureBaseline {
+                    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+                    export["exposureBaseline"] = try JSONSerialization.jsonObject(with: try encoder.encode(exposureBaseline))
+                }
+                exportPreview = String(decoding: try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
+            }
             catch { pendingSeverity = .failure; message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
         }
     }

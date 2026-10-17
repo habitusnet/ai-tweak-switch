@@ -5,6 +5,8 @@ spacing:
   workspace: "28px"
   section: "28px"
   block: "12px"
+  row: "10px"
+  map-group: "22px"
   status: "14px"
   menu: "18px"
 rounded:
@@ -36,7 +38,7 @@ This document records the implementation in `Sources/AISwitch/WorkspaceView.swif
 
 **Key Characteristics:**
 - Native system appearance and controls.
-- Five-section sidebar with a readable, scrolling detail area.
+- Standard and Advanced perspectives over a five-section sidebar with a readable, scrolling detail area.
 - Compact menu companion with status and quick access.
 - Plain evidence, explicit outcomes, and reachable recovery.
 - Deeper detail disclosed when needed.
@@ -82,7 +84,7 @@ Use the default macOS system font through SwiftUI semantic roles. No custom fami
 
 ## Layout
 
-The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Local AI, and History; `⌘1`–`⌘5` select them from the View menu. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
+The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Local AI, and History. The remembered perspective decides which appear: Standard shows Overview, Privacy, and History; Advanced shows all five. `⌘1` onward select the visible sections from the View menu; navigating to a hidden section switches to Advanced. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
 
 The detail area scrolls vertically, aligns content to the leading edge, and caps its content frame at 920 points before outer padding. Use the frontmatter's workspace padding and section rhythm; shared blocks use its inner spacing. The heading separates its title and subtitle by 8 points. Label/value rows align on the first text baseline, keep at least 12 points between columns, and place values at the trailing edge.
 
@@ -110,7 +112,7 @@ Use standard labeled macOS buttons, with `.borderedProminent` for the primary ne
 
 ### Navigation
 
-The sidebar is a native selectable `List` of text-and-SF-Symbol `Label` rows. The section title and subtitle orient the detail area. The sidebar footer shows macOS context and explicitly identifies a read-only instance. Menu destinations open the same workspace and select the relevant section.
+A segmented **Standard | Advanced** picker sits in the sidebar's top safe-area inset and is mirrored in the View menu. The sidebar is a native selectable `List` of text-and-SF-Symbol `Label` rows. The section title and subtitle orient the detail area. The sidebar footer shows macOS context and explicitly identifies a read-only instance. Menu destinations open the same workspace and select the relevant section.
 
 ### Inputs and Fields
 
@@ -122,15 +124,36 @@ The shared block is a leading-aligned vertical stack with a semibold block title
 
 `EvidenceValue` owns reading rows in the workspace and Settings: leading secondary label, trailing selectable value, baseline alignment, and a native text accessibility representation containing both label and value. Static text can be coalesced, so meaningful names must stay in that representation. History titles wrap while their short operation-state labels keep intrinsic width. Discovery and History titles are semantic headings. The prompt has a visible label matching its accessibility name; Clear Conversation names its scope explicitly.
 
+### Exposure Map and What Changed
+
+Overview's map, "What AI can reach", draws each AI source joined to what it reaches, so a reading shows its impact instead of sitting in a list. Its heading carries the observation time (spoken as part of the heading) and one trailing link-style **Open Apple Intelligence & Siri Settings…**, because macOS 27 has a single AI settings pane. A `.title3` summary sentence follows, built only from the readings below it (for example "Apple Intelligence is on. Siri is on, with actions for 8 areas. ChatGPT is installed but not enabled."), with a small legend when any reach is inactive.
+
+Three groups follow: Apple features, Outside AI providers, and What Siri can reach. Each has a `.headline` title and its caption caveat below it. A **source node** is a 34-point circle with an SF Symbol (Apple Intelligence `sparkles`, Siri `waveform`, a provider `bubble.left.and.bubble.right`, a configuration profile `lock.shield`), the source's name in semibold, and its state below; the state text carries the warning too ("On · warning active"), so it never rests on the symbol alone. On fills the circle with a light accent tint, the keep-off warning uses orange and a warning symbol, and Off or Unknown use a dashed secondary outline. A **connector** (a short line and chevron) joins the node to **reach chips**: capsules with a symbol and a name (Messages, Photos, Writing Tools…) that wrap across lines. Reach from an active source is solid: an accent symbol and primary text on a light accent fill. Each chip's tooltip says what the reach means (an installed Siri action extension, or a feature a provider lists) and that it does not prove use. The row's VoiceOver label speaks that caveat once (Siri: "Installed does not mean Siri has used it.") rather than per chip. Reach from a source that is off or not enabled is dashed and secondary: installed, not active. Profile-blocked features are struck-through chips with `nosign`. Readings with nothing to draw (Siri AI (Beta), profile blocks when there are none, hidden apps when there are none) are label/value rows aligned under the node's text. Words always state the state, and the tone only reinforces it. A "Changed" tag, an accent dot beside a semibold primary caption, marks a node or chip set that differs from the last review.
+
+When changes are pending, What changed leads Overview and owns the next step: the comparison context comes first, then the changes grouped under their map section titles with provider detail nested, each as a label with a secondary detail ("New: …", "No longer observed (was …)", or before and after joined by an `arrow.right` symbol). A list change (features, Siri actions, providers, profile blocks, hidden apps) shows only its delta, as reach chips: `plus` chips for what was added and struck `minus` chips for what was removed. Unknown on either side keeps the plain wording. A callout line says that limiting happens in System Settings and that marking as reviewed changes no settings. **Mark as Reviewed** follows, prominent only when reviewing is the next step (a pending recovery keeps the lead), with the settings button beside it. Otherwise the map leads and What changed follows with "No changes since your last review", "Baseline recorded", or "Reviewed just now" (without the repeated date). Accessibility labels read "changed from Off to On", count the changes, name each change's group, and add "changed since your last review" to tagged rows.
+
+Once What changed has led during a visit to Overview, it keeps its place until the user leaves, so Mark as Reviewed does not move the confirmation below the map. Motion here is state feedback only. The map's Changed tags and changing values fade over 0.25 s (0.15 s with Reduce Motion, opacity only). The change list grows and settles with a 0.3 s smooth animation and switches instantly under Reduce Motion. The checkmark bounces once when a review has just settled the list, and never on later visits or under Reduce Motion.
+
+### Memory Map (Advanced Overview)
+
+Advanced Overview shows memory as relationships rather than lone numbers. A `.title3` sentence leads with the AI helpers' share: how many there are, their combined footprint, and its percentage of this Mac's memory and of the memory in use. A bar labelled "This Mac · <physical memory>" splits memory into Apple Intelligence helpers (teal), Siri helpers (indigo), AI Switch (grey), other apps and macOS (light secondary), and memory not in use (dashed outline). A soft teal wedge widens the AI slice into a full-width bar labelled "AI helpers, enlarged", made of one segment per helper; segments wide enough carry the helper's name (dark text on teal, white on indigo, each at least 5:1; neighbouring teal segments alternate full and 75% opacity), and copies of one helper are merged with a ×N count. A legend with matching dots and values follows. Below it are insight lines, each with a secondary SF Symbol: the largest helper (`chart.bar`), helpers running as several copies (`square.stack.3d.up`), memory held by reclaimable helpers with the restart caveat (`power`), unmeasured helpers (`questionmark.circle`), and the pressure reading in plain words (a `gauge.with.dots.needle` symbol, orange when elevated or critical). "By helper" lists the six largest with their feature symbol, name and count, a "Reclaimable" mark where eligible, a proportional bar, and the size; **Show All** reveals the rest. The full process table sits under the "All AI processes" disclosure. Values are formatted with the system memory byte style. Every value is a sampled footprint: insight wording states what was measured, never a saving or a cause.
+
+### Relations Across Surfaces
+
+The map's source-and-reach vocabulary is shared through `ReachSource`, so every surface draws a source the same way.
+- **Menu panel:** one `MiniReachRow` per source. Each row has a 24-point node, the name and state, a short solid or dashed connector, and up to seven reach symbols, falling back to four and then to a count with its unit ("5 features", "8 areas") when the name needs room; inactive symbols use full secondary, never a fainter tint, (`ViewThatFits`; long names truncate), with +N for the rest and the full list in the tooltip and VoiceOver label. In Advanced, a thin memory bar shows this Mac's memory with the AI helpers' share and the pressure.
+- **Privacy:** the Apple Intelligence block joins its node to the features Apple's device-management documentation lists under Apple Intelligence, with a caption saying their behavior is not verified. The Siri block joins Siri to its installed action areas. AI Switch data is a list of flows: the item, an arrow, then where it goes and for how long (memory only, a file you choose, this Mac for 30 days, Hugging Face on request, previewed exports, analytics not collected).
+- **History:** History is a timeline. A 28-point marker with a symbol per kind of change (Siri `waveform`, reclamation `power`, download `arrow.down.circle`, load `cpu`, generation `text.bubble`) sits on a rail joining the entries; it turns orange when recovery is pending and red on failure. Siri changes show their original and requested states as chips joined by an arrow.
+
 ### Recovery and Feedback
 
-Overview's next step names a pending recovery first. History lists records awaiting recovery under "Needs your review", then recent records; consecutive resolved local generations collapse into one disclosure row. Recovery and failed states carry an SF Symbol beside their text; library folder names display as catalog model names. Messages carry a severity: information (`info.circle`) and success (`checkmark.circle`) use a secondary symbol, warnings `exclamationmark.triangle` in `.orange`, failures `xmark.octagon` in `.red`; text stays primary and the words state the outcome. Each message is selectable and has an explicitly labeled dismiss control (Esc). Unknown, Unavailable, no matching processes, read-only, failure, conflict, and non-restorable outcomes need distinct wording. An empty process sample must not imply that an OS feature is disabled.
+Overview's next step names a pending recovery first, then active work, then pending exposure changes (owned by What changed). History lists records awaiting recovery under "Needs your review", then recent records; consecutive resolved local generations collapse into one disclosure row. Recovery and failed states carry an SF Symbol beside their text; library folder names display as catalog model names. Messages carry a severity: information (`info.circle`) and success (`checkmark.circle`) use a secondary symbol, warnings `exclamationmark.triangle` in `.orange`, failures `xmark.octagon` in `.red`; text stays primary and the words state the outcome. Each message is selectable and has an explicitly labeled dismiss control (Esc). Unknown, Unavailable, no matching processes, read-only, failure, conflict, and non-restorable outcomes need distinct wording. An empty process sample must not imply that an OS feature is disabled.
 
 Recovery-storage failure has a persistent notice independent of dismissible messages. Block new recorded work while retaining app-owned resource cleanup after active work settles. Requested preferences and observed OS permission states use separate labels and recovery guidance. Failed or cancelled generation preparation preserves the draft and conversation. Transcript/history stacks are lazy; streaming updates are buffered for 50 ms and flushed before final status.
 
 ### Keyboard and Accessibility
 
-Retain native keyboard access and focus treatment for navigation, controls, sheets, and dialogs. The View menu selects sections with Command-1 to Command-5, refreshes readings with Command-R, and stops work with Command-period. Generate uses Command-Return; Esc dismisses the status message; Quit uses Command-Q and routes through the explicit quit workflow. Disabled controls explain their reason as a tooltip and VoiceOver hint. The refresh action has a text label and help description; the icon-only message close action has `Dismiss message` as its accessibility label. State combines words and, where useful, SF Symbols rather than relying on hue.
+Retain native keyboard access and focus treatment for navigation, controls, sheets, and dialogs. The View menu chooses the perspective and selects the visible sections with Command-1 onward, refreshes readings with Command-R, and stops work with Command-period. Generate uses Command-Return; Esc dismisses the status message; Quit uses Command-Q and routes through the explicit quit workflow. Disabled controls explain their reason as a tooltip and VoiceOver hint. The refresh action has a text label and help description; the icon-only message close action has `Dismiss message` as its accessibility label. State combines words and, where useful, SF Symbols rather than relying on hue.
 
 Expose workspace and block titles with native heading traits and preserve child accessibility elements. Significant messages request a coalesced native announcement; streamed tokens are not announced individually. Format binary memory values as locale-aware MiB. These semantics are implemented; live AX heading checks do not certify VoiceOver speech or full traversal.
 

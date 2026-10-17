@@ -13,14 +13,20 @@ public struct SystemSnapshot: Sendable {
     public let pressure: MemoryPressure
     public let physicalMemory: UInt64
     public let appFootprint: UInt64?
+    /// False when system-owned helpers were deliberately not measured; their footprints are then
+    /// unmeasured rather than unavailable.
+    public var systemFootprints = true
+    /// Memory in use across the Mac (see `MemoryComposition.inUse`); nil when unreadable.
+    public var memoryInUse: UInt64? = nil
 
-    public static func capture() -> SystemSnapshot {
+    public static func capture(systemFootprints: Bool = true) -> SystemSnapshot {
         let pressure = MemoryPressure.read()
-        return SystemSnapshot(date: Date(), processes: ProcessProbe.snapshot(),
+        return SystemSnapshot(date: Date(), processes: ProcessProbe.snapshot(systemFootprints: systemFootprints),
                               siri: SystemSettings.siriEnabled(),
                               intelligence: SystemSettings.intelligenceOptedIn(SystemSettings.optInValues()),
                               pressure: pressure, physicalMemory: ProcessInfo.processInfo.physicalMemory,
-                              appFootprint: ProcessProbe.footprint(getpid()))
+                              appFootprint: ProcessProbe.footprint(getpid()), systemFootprints: systemFootprints,
+                              memoryInUse: MemoryComposition.inUse())
     }
 }
 

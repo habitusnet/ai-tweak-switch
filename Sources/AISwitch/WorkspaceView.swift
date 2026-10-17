@@ -11,16 +11,26 @@ struct WorkspaceView: View {
     @State private var siriTarget: Bool?
     @State private var showDelete = false
     @State private var showClearHistory = false
+    /// What changed keeps its place for the rest of a visit once it led, so reviewing does not move it away.
+    @State private var changesLead = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
-            List(WorkspaceSection.allCases, selection: $model.section) { section in
+            List(model.visibleSections, selection: $model.section) { section in
                 Label(section.rawValue, systemImage: section.symbol).tag(section)
                     .padding(.vertical, 3)
             }
             .navigationTitle("AI Switch")
             .navigationSplitViewColumnWidth(min: 175, ideal: 195, max: 240)
+            .safeAreaInset(edge: .top) {
+                Picker("Perspective", selection: $model.perspective) {
+                    ForEach(Perspective.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .help("Standard shows what AI can reach and what changed. Advanced adds Discover, Local AI, process detail, and helper reclamation.")
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("On this Mac").font(.callout.weight(.medium))
@@ -76,7 +86,7 @@ struct WorkspaceView: View {
         .frame(minWidth: 840, minHeight: 610)
         .onAppear {
             let open = openWindow
-            model.openWorkspace = { open(id: "workspace"); NSApp.activate(ignoringOtherApps: true) }
+            model.openWorkspace = { open(id: "workspace"); NSApp.activate() }
         }
         .confirmationDialog("Request helper termination?", isPresented: $showReclaim, titleVisibility: .visible) {
             Button("Request Termination", role: .destructive) { model.reclaim() }
@@ -120,7 +130,9 @@ struct WorkspaceView: View {
     }
     private var subtitle: String {
         switch model.section {
-        case .overview: return "Observed AI preferences, resource conditions, and changes that need your attention."
+        case .overview: return model.perspective == .advanced
+            ? "What AI can reach, what changed since your last review, and the resources AI uses."
+            : "What AI can reach on this Mac and what changed since your last review."
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
@@ -130,63 +142,64 @@ struct WorkspaceView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
-            block("Apple Intelligence and Siri") {
-                PreferenceStatusRows(model: model)
-                Text("Stored preferences do not verify feature behavior or network privacy.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            WorkloadNextStep(model: model)
-            block("Resource conditions") {
-                value("Memory pressure", model.snapshot?.pressure.rawValue ?? "Unknown")
-                if let snapshot = model.snapshot {
-                    Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard)). Pressure is a kernel observation; process footprints are separate measurements.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else { ProgressView("Reading system observations…").controlSize(.small) }
-                DisclosureGroup("Memory details") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        value("Physical memory", model.snapshot?.physicalMemory.megabytes ?? "Unknown")
-                        value("AI Switch footprint", model.snapshot?.appFootprint?.megabytes ?? "Unavailable")
-                    }.padding(.top, 8)
-                }
-            }
-            block("AI activity") {
-                ForEach(Feature.allCases, id: \.self) { feature in value("\(feature.rawValue) helpers", model.reading(feature).summary) }
+            // Pending changes lead; otherwise the map leads and the review status follows it.
+            let pending = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil
+            let lead = pending || changesLead
+            if lead { WhatChangedView(model: model) }
+            ExposureMapView(model: model)
+            if !lead { WhatChangedView(model: model) }
+            // While changes are pending, What changed owns the next step.
+            if model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
+            if model.perspective == .advanced { advancedOverview }
+        }
+        .onAppear { changesLead = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil }
+        .onChange(of: model.exposureChanges.isEmpty && model.exposureBaselineProblem == nil) { _, settled in
+            if !settled { changesLead = true }
+        }
+    }
+
+    /// Performance, process detail, reclamation, and the local workload: shown only in Advanced.
+    @ViewBuilder private var advancedOverview: some View {
+        MemoryMapView(model: model)
+        DisclosureGroup("All AI processes") {
+            VStack(alignment: .leading, spacing: 10) {
                 if model.processList.isEmpty {
                     Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Table(model.processList) {
-                        TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
-                        TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
-                        TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
-                        TableColumn("Footprint") { Text($0.footprint?.megabytes ?? "Unavailable").monospacedDigit() }.width(min: 85, ideal: 100)
-                    }.frame(height: 230)
+                Table(model.processList) {
+                    TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
+                    TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
+                    TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
+                    TableColumn("Footprint") { Text(model.footprint($0)).monospacedDigit() }.width(min: 85, ideal: 100)
+                }.frame(height: 230)
                 }
                 Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Darwin process APIs and top · Known process catalog · Missing readings remain unavailable")
+                Text("Darwin process APIs, host memory statistics, and top · Known process catalog · Missing readings remain unavailable")
                     .font(.caption).foregroundStyle(.secondary)
+            }.padding(.top, 8)
+        }
+        block("Request helper reclamation") {
+            Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
+            let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
+            if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
+            ForEach(targets) { target in
+                value(target.name, model.footprint(target))
             }
-            block("Request helper reclamation") {
-                Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
-                let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
-                if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
-                ForEach(targets) { target in
-                    value(target.name, target.footprint?.megabytes ?? "Unavailable")
-                }
-                Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
-                ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
-                    Text("\(result.target.name): \(result.outcome.description)").font(.callout)
-                }
-                Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
+                .disabledReason(targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
+            ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
+                Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }
-            block("Your local workload") {
-                value("Inference", model.inferenceState)
-                if let name = model.loadedName { value("Loaded model", name) }
-                value("Idle-sleep assertion", model.hasAwakeAssertion ? "Active until generation ends" : "Not active")
-                Button("Open Local AI") { model.section = .localAI }
-            }
+            Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        block("Your local workload") {
+            value("Inference", model.inferenceState)
+            if let name = model.loadedName { value("Loaded model", name) }
+            value("Idle-sleep assertion", model.hasAwakeAssertion ? "Active until generation ends" : "Not active")
+            Button("Open Local AI") { model.show(.localAI) }
         }
     }
 
@@ -214,7 +227,7 @@ struct WorkspaceView: View {
                             if let url = capability.sourceURL { Link("Read source documentation", destination: url) }
                         }.font(.callout).foregroundStyle(.secondary).padding(.top, 8)
                     }
-                    Button("Open \(capability.destination)") { model.section = WorkspaceSection(rawValue: capability.destination) ?? .overview }
+                    Button("Open \(capability.destination)") { model.show(WorkspaceSection(rawValue: capability.destination) ?? .overview) }
                     Divider().padding(.top, 8)
                 }
             }
@@ -224,7 +237,9 @@ struct WorkspaceView: View {
     private var privacy: some View {
         VStack(alignment: .leading, spacing: 28) {
             block("Apple Intelligence") {
-                value("Observed opt-in preference", model.status(model.snapshot?.intelligence))
+                ReachConnection(IntelligenceFeatures.source(model.snapshot?.intelligence, warning: model.warning))
+                Text("Features Apple's device-management documentation lists under Apple Intelligence. Their behavior on this Mac is not verified here.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Read-only interpretation of undocumented preference keys. This does not verify feature behavior, network traffic, or where requests are processed.")
                     .font(.callout).foregroundStyle(.secondary)
                 AdaptiveActions {
@@ -236,7 +251,11 @@ struct WorkspaceView: View {
                 SettingsLink { Text("Change in Settings…") }
             }
             block("Siri") {
-                value("Observed preference", model.status(model.snapshot?.siri))
+                if let exposure = model.exposure {
+                    ReachConnection(.siri(exposure), empty: "No catalogued system extensions")
+                } else {
+                    value("Observed preference", model.status(model.snapshot?.siri))
+                }
                 Text("Experimental preference control with recorded original and verified readback. Uses your user account and restarts Siri.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Set Siri Preference \(model.snapshot?.siri == true ? "Off" : "On")…") {
@@ -254,14 +273,21 @@ struct WorkspaceView: View {
                 Button("Open Privacy & Security…") { model.openSettings(privacy: true) }
             }
             block("AI Switch data") {
-                value("Conversations", "In memory until cleared or the app quits")
-                value("Saving a conversation", "Only through Save Conversation")
-                value("Ordinary operation history", "30 days; checked hourly and on launch")
-                Text("Cleanup runs while the app is running and recovery storage is writable. Unresolved recovery records are retained.")
-                    .font(.caption).foregroundStyle(.secondary)
-                value("Analytics", "No remote analytics or automatic diagnostic upload")
-                Text("Model downloads contact Hugging Face and its file hosts only when requested. Local inference uses prepared files. Diagnostic exports are redacted and previewed. Model files remain until you explicitly remove app-managed downloads.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text("What AI Switch keeps, and where it goes.").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    DataFlowRow(symbol: "text.bubble", item: "Conversations", destinationSymbol: "memorychip", destination: "Memory only",
+                                detail: "Until cleared or the app quits. Local inference uses prepared model files.")
+                    DataFlowRow(symbol: "square.and.arrow.down", item: "Saved conversations", destinationSymbol: "doc", destination: "A file you choose",
+                                detail: "Only through Save Conversation.")
+                    DataFlowRow(symbol: "clock.arrow.circlepath", item: "Operation history", destinationSymbol: "internaldrive", destination: "This Mac, 30 days",
+                                detail: "Checked hourly and on launch while recovery storage is writable. Unresolved recovery records are retained.")
+                    DataFlowRow(symbol: "arrow.down.circle", item: "Model downloads", destinationSymbol: "network", destination: "Hugging Face and its file hosts",
+                                detail: "Contacted only when you request a model. Files remain until you remove app-managed downloads.")
+                    DataFlowRow(symbol: "doc.text.magnifyingglass", item: "Diagnostic export", destinationSymbol: "eye", destination: "Previewed, then saved by you",
+                                detail: "Redacted; no automatic upload.")
+                    DataFlowRow(symbol: "chart.bar.xaxis", item: "Analytics", destinationSymbol: "icloud.slash", destination: "Not collected",
+                                detail: "No remote analytics or automatic diagnostic upload.")
+                }
             }
         }
     }
@@ -428,13 +454,13 @@ struct WorkspaceView: View {
             }
             if !attention.isEmpty {
                 Text("Needs your review").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(attention) { record in historyRow(record) }
                 }
             }
             if !recent.isEmpty {
                 if !attention.isEmpty { Text("Recent").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader) }
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(recent) { entry in
                         switch entry {
                         case .record(let record): historyRow(record)
@@ -450,6 +476,13 @@ struct WorkspaceView: View {
     }
 
     private func historyRow(_ record: OperationRecord) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            TimelineMarker(capability: record.capability, state: record.state)
+            historyContent(record)
+        }
+    }
+
+    private func historyContent(_ record: OperationRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(ModelDescriptor.readableTitle(record.title)).font(.headline)
@@ -459,20 +492,37 @@ struct WorkspaceView: View {
                 stateLabel(record.state)
             }
             Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
+            if record.capability == "siri.preference" {
+                // The change itself: original state to requested state.
+                HStack(spacing: 8) {
+                    StateChip(value: record.original)
+                    Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    StateChip(value: record.intended)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Original \(model.status(record.original)), requested \(model.status(record.intended))")
+            }
             Text(ModelDescriptor.readableTitle(record.detail)).font(.callout).textSelection(.enabled)
             if record.capability == "siri.preference", record.state.needsRecovery {
-                Text("Original: \(model.status(record.original)) · Requested: \(model.status(record.intended))").font(.callout)
                 AdaptiveActions {
                     Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
                     Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
                     Button("Open Settings…") { model.openSettings() }
                 }.disabled(!model.canAct)
             }
-            Divider().padding(.top, 8)
-        }.accessibilityElement(children: .contain)
+        }
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .contain)
     }
 
     private func generationGroup(_ records: [OperationRecord]) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            TimelineMarker(capability: "mlx.generation", state: nil)
+            generationContent(records)
+        }
+    }
+
+    private func generationContent(_ records: [OperationRecord]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 14) {
@@ -496,8 +546,8 @@ struct WorkspaceView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Divider().padding(.top, 8)
         }
+        .padding(.bottom, 14)
     }
 
     @ViewBuilder private func stateLabel(_ state: OperationRecord.State) -> some View {
@@ -529,23 +579,38 @@ struct MenuSummary: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("AI Switch").font(.headline)
-            PreferenceStatusRows(model: model, compact: true)
-            Divider()
-            HStack {
-                Text("Memory pressure").font(.callout)
+            HStack(alignment: .firstTextBaseline) {
+                Text("AI Switch").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
+                if let date = model.snapshot?.date, model.exposure != nil {
+                    Text("Observed \(date.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                }
             }
-            ForEach(Feature.allCases, id: \.self) { feature in
-                HStack {
-                    Text("\(feature.rawValue) helpers").font(.callout)
-                    Spacer()
-                    Text(model.reading(feature).summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            if let exposure = model.exposure {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(ReachSource.all(exposure, warning: model.warning)) { MiniReachRow(source: $0) }
+                }
+            } else {
+                ProgressView("Reading observed AI settings…").controlSize(.small)
+            }
+            let changes = model.exposureChanges.count
+            if changes > 0 {
+                Button { model.section = .overview; openWorkspace() } label: {
+                    Label(changes == 1 ? "1 change since your last review" : "\(changes) changes since your last review", systemImage: "arrow.triangle.2.circlepath")
+                }.buttonStyle(.link).font(.callout)
+            }
+            Divider()
+            if model.perspective == .advanced {
+                if let snapshot = model.snapshot, snapshot.systemFootprints {
+                    MiniMemoryBar(snapshot: snapshot)
+                } else {
+                    Text("Measuring helper memory…").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }
-            Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
+            if model.perspective == .advanced || model.loadedName != nil || model.busy {
+                Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
+            }
             if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
             if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
                 Button("Stop Work") { model.stop() }.disabled(model.inferencePhase == .stopping)
@@ -553,7 +618,7 @@ struct MenuSummary: View {
             Button("Open AI Switch") { openWorkspace() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
             HStack {
                 Button("Privacy") { model.section = .privacy; openWorkspace() }
-                Button("Local AI") { model.section = .localAI; openWorkspace() }
+                if model.perspective == .advanced { Button("Local AI") { model.show(.localAI); openWorkspace() } }
                 Button("History") { model.section = .history; openWorkspace() }
             }.font(.callout)
             HStack {
@@ -564,11 +629,11 @@ struct MenuSummary: View {
         }.padding(18).frame(width: 350)
         .onAppear {
             let open = openWindow
-            model.openWorkspace = { open(id: "workspace"); NSApp.activate(ignoringOtherApps: true) }
+            model.openWorkspace = { open(id: "workspace"); NSApp.activate() }
         }
     }
     private func openWorkspace() {
         openWindow(id: "workspace")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 }
