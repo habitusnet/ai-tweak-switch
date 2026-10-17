@@ -177,4 +177,12 @@ Dark appearance (2026-10-17): the exposure map, memory map, and menu summary wer
 
 Build 11 carries the reading-cost changes, the reach and memory maps, relations in the menu, Privacy, and History, and both design-audit rounds above. Evidence (2026-10-17, macOS 27, Xcode 27 / Swift 6.4): `swift test` passed 65 XCTest cases (30 core, 35 app). The Developer ID–signed build (team B5A5D69S46) passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed (prepare / validate / load / generate / clear / cancel / unload / reload, SmolLM2-135M, 454 tokens/s).
 
-Not established: notarization; the open-window and menu-panel sampling paths in the packaged app, including the 15-second cadence; VoiceOver speech and Full Keyboard Access traversal; launching a browser-downloaded copy.
+Packaged sampling check (2026-10-17, unlocked screen, build 11 launched from `build/` in Advanced): distinct `top` children of the app were counted by polling every 0.1 s.
+- Overview window open: 2 runs in 30 s, 15 s apart.
+- Window closed: 0 runs in 35 s.
+- Menu panel open (opened with a real pointer click; an Accessibility press on the status item does not open it): 2 runs in 32 s, 15 s apart, with the panel's measured memory bar visible.
+- Panel closed again: 0 runs in 35 s.
+
+Standard was not re-measured for build 11; its sampling path is unchanged since the 0 runs recorded above. Build 11 is installed in `~/Applications`.
+
+Not established: notarization; VoiceOver speech and Full Keyboard Access traversal; launching a browser-downloaded copy.
