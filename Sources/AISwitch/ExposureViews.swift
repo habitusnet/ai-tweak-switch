@@ -73,10 +73,7 @@ struct ExposureMapView: View {
 
     @ViewBuilder
     private func apple(_ exposure: ExposureState, changed: Set<String>) -> some View {
-        let intelligence = exposure.appleIntelligence
-        ReachConnection(source: .init(name: "Apple Intelligence", symbol: "sparkles", state: Self.onOff(intelligence),
-                                      tone: model.warning ? .warning : Self.tone(intelligence), changed: changed.contains("Apple Intelligence")),
-                        reachLabel: nil, reach: [], reachChanged: false)
+        ReachConnection(.appleIntelligence(exposure, warning: model.warning), changed: changed.contains("Apple Intelligence"))
         ExposureRow(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(exposure.siriAIBeta, installed: exposure.siriAIAppInstalled),
                     changed: changed.contains("Siri AI (Beta)"))
         let profile = "Blocked by a configuration profile"
@@ -93,12 +90,7 @@ struct ExposureMapView: View {
 
     @ViewBuilder
     private func siri(_ exposure: ExposureState, changed: Set<String>) -> some View {
-        let tone = Self.tone(exposure.siri)
-        let actions = "Siri actions installed for"
-        ReachConnection(source: .init(name: "Siri", symbol: "waveform", state: Self.onOff(exposure.siri), tone: tone, changed: changed.contains("Siri")),
-                        reachLabel: actions,
-                        reach: exposure.siriDataReach.map { .init(label: $0, symbol: Self.symbol(forReach: $0), tone: tone == .active ? .active : .dormant) },
-                        reachChanged: changed.contains(actions),
+        ReachConnection(.siri(exposure), changed: changed.contains("Siri"), reachChanged: changed.contains("Siri actions installed for"),
                         empty: "No catalogued system extensions")
         let hiddenLabel = "Apps hidden from Siri suggestions"
         if let hidden = exposure.hiddenFromSiriSuggestions, !hidden.isEmpty {
@@ -118,19 +110,11 @@ struct ExposureMapView: View {
 
     @ViewBuilder
     private func providers(_ exposure: ExposureState, changed: Set<String>) -> some View {
-        if let providers = exposure.providers, !providers.isEmpty {
-            ForEach(providers, id: \.name) { provider in
-                let tone: ReachTone = provider.enabled == true ? .active : provider.enabled == false ? .dormant : .unknown
-                let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown"
-                ReachConnection(source: .init(name: provider.name, symbol: "bubble.left.and.bubble.right", state: state, tone: tone,
-                                              changed: changed.contains("\(provider.name) extension")),
-                                reachLabel: "\(provider.name) can be used in",
-                                reach: provider.features.map {
-                                    let label = ExposureReader.featureLabel($0)
-                                    return .init(label: label, symbol: Self.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant)
-                                },
-                                reachChanged: changed.contains("\(provider.name) can be used in"),
-                                empty: "No features listed")
+        let sources = ReachSource.providers(exposure)
+        if !sources.isEmpty {
+            ForEach(sources) { source in
+                ReachConnection(source, changed: changed.contains("\(source.name) extension"),
+                                reachChanged: changed.contains("\(source.name) can be used in"), empty: "No features listed")
             }
         } else {
             ExposureRow(label: "Installed providers", value: exposure.providers == nil ? "Unknown" : "None",
@@ -218,8 +202,52 @@ enum ReachTone: Equatable {
     var dashed: Bool { self == .dormant || self == .unknown }
 }
 
+/// One AI source and what it reaches, built once so the map, the menu, and Privacy read alike.
+struct ReachSource: Identifiable {
+    let name: String
+    let symbol: String
+    let state: String
+    let tone: ReachTone
+    let reachLabel: String?
+    let reach: [ReachChip]
+    var id: String { name }
+
+    static func appleIntelligence(_ exposure: ExposureState, warning: Bool) -> ReachSource {
+        .init(name: "Apple Intelligence", symbol: "sparkles", state: ExposureMapView.onOff(exposure.appleIntelligence),
+              tone: warning ? .warning : ExposureMapView.tone(exposure.appleIntelligence), reachLabel: nil, reach: [])
+    }
+
+    static func siri(_ exposure: ExposureState) -> ReachSource {
+        let tone = ExposureMapView.tone(exposure.siri)
+        return .init(name: "Siri", symbol: "waveform", state: ExposureMapView.onOff(exposure.siri), tone: tone,
+                     reachLabel: "Siri actions installed for",
+                     reach: exposure.siriDataReach.map { .init(label: $0, symbol: ExposureMapView.symbol(forReach: $0), tone: tone == .active ? .active : .dormant) })
+    }
+
+    static func providers(_ exposure: ExposureState) -> [ReachSource] {
+        (exposure.providers ?? []).map { provider in
+            let tone: ReachTone = provider.enabled == true ? .active : provider.enabled == false ? .dormant : .unknown
+            return .init(name: provider.name, symbol: "bubble.left.and.bubble.right",
+                         state: provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown",
+                         tone: tone, reachLabel: "\(provider.name) can be used in",
+                         reach: provider.features.map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant) })
+        }
+    }
+
+    static func all(_ exposure: ExposureState, warning: Bool) -> [ReachSource] {
+        [appleIntelligence(exposure, warning: warning), siri(exposure)] + providers(exposure)
+    }
+}
+
+extension ReachConnection {
+    init(_ source: ReachSource, changed: Bool = false, reachChanged: Bool = false, empty: String? = nil) {
+        self.init(source: .init(name: source.name, symbol: source.symbol, state: source.state, tone: source.tone, changed: changed),
+                  reachLabel: source.reachLabel, reach: source.reach, reachChanged: reachChanged, empty: empty)
+    }
+}
+
 /// An AI source joined to what it reaches.
-private struct ReachConnection: View {
+struct ReachConnection: View {
     struct Source {
         let name: String
         let symbol: String
@@ -558,5 +586,48 @@ struct SettingsPaneLink: View {
         let button = Button("Open Apple Intelligence & Siri Settings…") { model.openSettings() }
             .help("Opens Apple Intelligence & Siri in System Settings, where these features, extensions, and App Access are managed.")
         if asButton { button } else { button.buttonStyle(.link) }
+    }
+}
+
+/// The menu panel's compact map row: a source, its state, and a strip of what it reaches.
+struct MiniReachRow: View {
+    let source: ReachSource
+    private let shown = 7
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle().fill(source.tone == .active || source.tone == .warning ? source.tone.color.opacity(0.16) : .clear)
+                Circle().strokeBorder(source.tone.color.opacity(source.tone == .active ? 0 : 0.6),
+                                      style: StrokeStyle(lineWidth: 1, dash: source.tone.dashed ? [2.5, 2.5] : []))
+                Image(systemName: source.tone == .warning ? "exclamationmark.triangle.fill" : source.symbol)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(source.tone.color)
+            }
+            .frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(source.name).font(.callout.weight(.medium)).lineLimit(1)
+                Text(source.state).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 6)
+            if !source.reach.isEmpty {
+                let active = source.tone == .active
+                HStack(spacing: 5) {
+                    Path { path in path.move(to: CGPoint(x: 0, y: 1)); path.addLine(to: CGPoint(x: 10, y: 1)) }
+                        .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: active ? [] : [2, 2]))
+                        .frame(width: 10, height: 2)
+                    ForEach(source.reach.prefix(shown), id: \.label) { chip in
+                        Image(systemName: chip.symbol).font(.system(size: 10))
+                            .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.7)))
+                    }
+                    if source.reach.count > shown {
+                        Text("+\(source.reach.count - shown)").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(source.name): \(source.state)" + (source.reach.isEmpty ? "" : ". \(source.reachLabel ?? "Reaches"): \(source.reach.map(\.label).joined(separator: ", "))\(source.tone == .active ? "" : ", not active")"))
+        .help(source.reach.isEmpty ? "" : "\(source.reachLabel ?? ""): \(source.reach.map(\.label).joined(separator: ", "))")
     }
 }

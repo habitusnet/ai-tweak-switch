@@ -237,7 +237,9 @@ struct WorkspaceView: View {
     private var privacy: some View {
         VStack(alignment: .leading, spacing: 28) {
             block("Apple Intelligence") {
-                value("Observed opt-in preference", model.status(model.snapshot?.intelligence))
+                ReachConnection(IntelligenceFeatures.source(model.snapshot?.intelligence, warning: model.warning))
+                Text("Features Apple's device-management documentation lists under Apple Intelligence. Their behavior on this Mac is not verified here.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Read-only interpretation of undocumented preference keys. This does not verify feature behavior, network traffic, or where requests are processed.")
                     .font(.callout).foregroundStyle(.secondary)
                 AdaptiveActions {
@@ -249,7 +251,11 @@ struct WorkspaceView: View {
                 SettingsLink { Text("Change in Settings…") }
             }
             block("Siri") {
-                value("Observed preference", model.status(model.snapshot?.siri))
+                if let exposure = model.exposure {
+                    ReachConnection(.siri(exposure), empty: "No catalogued system extensions")
+                } else {
+                    value("Observed preference", model.status(model.snapshot?.siri))
+                }
                 Text("Experimental preference control with recorded original and verified readback. Uses your user account and restarts Siri.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Set Siri Preference \(model.snapshot?.siri == true ? "Off" : "On")…") {
@@ -267,14 +273,21 @@ struct WorkspaceView: View {
                 Button("Open Privacy & Security…") { model.openSettings(privacy: true) }
             }
             block("AI Switch data") {
-                value("Conversations", "In memory until cleared or the app quits")
-                value("Saving a conversation", "Only through Save Conversation")
-                value("Ordinary operation history", "30 days; checked hourly and on launch")
-                Text("Cleanup runs while the app is running and recovery storage is writable. Unresolved recovery records are retained.")
-                    .font(.caption).foregroundStyle(.secondary)
-                value("Analytics", "No remote analytics or automatic diagnostic upload")
-                Text("Model downloads contact Hugging Face and its file hosts only when requested. Local inference uses prepared files. Diagnostic exports are redacted and previewed. Model files remain until you explicitly remove app-managed downloads.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text("What AI Switch keeps, and where it goes.").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    DataFlowRow(symbol: "text.bubble", item: "Conversations", destinationSymbol: "memorychip", destination: "Memory only",
+                                detail: "Until cleared or the app quits. Local inference uses prepared model files.")
+                    DataFlowRow(symbol: "square.and.arrow.down", item: "Saved conversations", destinationSymbol: "doc", destination: "A file you choose",
+                                detail: "Only through Save Conversation.")
+                    DataFlowRow(symbol: "clock.arrow.circlepath", item: "Operation history", destinationSymbol: "internaldrive", destination: "This Mac, 30 days",
+                                detail: "Checked hourly and on launch while recovery storage is writable. Unresolved recovery records are retained.")
+                    DataFlowRow(symbol: "arrow.down.circle", item: "Model downloads", destinationSymbol: "network", destination: "Hugging Face and its file hosts",
+                                detail: "Contacted only when you request a model. Files remain until you remove app-managed downloads.")
+                    DataFlowRow(symbol: "doc.text.magnifyingglass", item: "Diagnostic export", destinationSymbol: "eye", destination: "Previewed, then saved by you",
+                                detail: "Redacted; no automatic upload.")
+                    DataFlowRow(symbol: "chart.bar.xaxis", item: "Analytics", destinationSymbol: "icloud.slash", destination: "Not collected",
+                                detail: "No remote analytics or automatic diagnostic upload.")
+                }
             }
         }
     }
@@ -441,13 +454,13 @@ struct WorkspaceView: View {
             }
             if !attention.isEmpty {
                 Text("Needs your review").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(attention) { record in historyRow(record) }
                 }
             }
             if !recent.isEmpty {
                 if !attention.isEmpty { Text("Recent").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader) }
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(recent) { entry in
                         switch entry {
                         case .record(let record): historyRow(record)
@@ -463,6 +476,13 @@ struct WorkspaceView: View {
     }
 
     private func historyRow(_ record: OperationRecord) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            TimelineMarker(capability: record.capability, state: record.state)
+            historyContent(record)
+        }
+    }
+
+    private func historyContent(_ record: OperationRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(ModelDescriptor.readableTitle(record.title)).font(.headline)
@@ -472,20 +492,37 @@ struct WorkspaceView: View {
                 stateLabel(record.state)
             }
             Text(record.created.formatted()).font(.caption).foregroundStyle(.secondary)
+            if record.capability == "siri.preference" {
+                // The change itself: original state to requested state.
+                HStack(spacing: 8) {
+                    StateChip(value: record.original)
+                    Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    StateChip(value: record.intended)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Original \(model.status(record.original)), requested \(model.status(record.intended))")
+            }
             Text(ModelDescriptor.readableTitle(record.detail)).font(.callout).textSelection(.enabled)
             if record.capability == "siri.preference", record.state.needsRecovery {
-                Text("Original: \(model.status(record.original)) · Requested: \(model.status(record.intended))").font(.callout)
                 AdaptiveActions {
                     Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
                     Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
                     Button("Open Settings…") { model.openSettings() }
                 }.disabled(!model.canAct)
             }
-            Divider().padding(.top, 8)
-        }.accessibilityElement(children: .contain)
+        }
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .contain)
     }
 
     private func generationGroup(_ records: [OperationRecord]) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            TimelineMarker(capability: "mlx.generation", state: nil)
+            generationContent(records)
+        }
+    }
+
+    private func generationContent(_ records: [OperationRecord]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 14) {
@@ -509,8 +546,8 @@ struct WorkspaceView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Divider().padding(.top, 8)
         }
+        .padding(.bottom, 14)
     }
 
     @ViewBuilder private func stateLabel(_ state: OperationRecord.State) -> some View {
@@ -542,8 +579,20 @@ struct MenuSummary: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("AI Switch").font(.headline)
-            PreferenceStatusRows(model: model, compact: true)
+            HStack(alignment: .firstTextBaseline) {
+                Text("AI Switch").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let date = model.snapshot?.date, model.exposure != nil {
+                    Text("Observed \(date.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let exposure = model.exposure {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(ReachSource.all(exposure, warning: model.warning)) { MiniReachRow(source: $0) }
+                }
+            } else {
+                ProgressView("Reading observed AI settings…").controlSize(.small)
+            }
             let changes = model.exposureChanges.count
             if changes > 0 {
                 Button { model.section = .overview; openWorkspace() } label: {
@@ -552,17 +601,10 @@ struct MenuSummary: View {
             }
             Divider()
             if model.perspective == .advanced {
-                HStack {
-                    Text("Memory pressure").font(.callout)
-                    Spacer()
-                    Text(model.snapshot?.pressure.rawValue ?? "Unknown").font(.callout).foregroundStyle(.secondary)
-                }.accessibilityElement(children: .combine)
-                ForEach(Feature.allCases, id: \.self) { feature in
-                    HStack {
-                        Text("\(feature.rawValue) helpers").font(.callout)
-                        Spacer()
-                        Text(model.readingSummary(feature)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
-                    }.accessibilityElement(children: .combine)
+                if let snapshot = model.snapshot, snapshot.systemFootprints {
+                    MiniMemoryBar(snapshot: snapshot)
+                } else {
+                    Text("Measuring helper memory…").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }

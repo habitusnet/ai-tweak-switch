@@ -44,39 +44,6 @@ struct SplitActions<Leading: View, Trailing: View>: View {
     }
 }
 
-/// Observed preference states lead Overview and the menu bar. Unknown stays Unknown.
-struct PreferenceStatusRows: View {
-    @ObservedObject var model: AppModel
-    var compact = false
-    /// Labels changed since the last review; tagged beside the name.
-    var changed: Set<String> = []
-    private var font: Font { compact ? .callout.weight(.medium) : .title3.weight(.semibold) }
-    var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
-            row("Apple Intelligence", model.snapshot?.intelligence, warning: model.warning)
-            row("Siri", model.snapshot?.siri, warning: false)
-        }
-    }
-    private func row(_ name: String, _ value: Bool?, warning: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: warning ? "exclamationmark.triangle.fill" : value == nil ? "questionmark.circle" : value! ? "power.circle.fill" : "power.circle")
-                // On reads at full strength; Off and Unknown stay secondary, so state does not rest on fill alone.
-                .foregroundStyle(warning ? AnyShapeStyle(.orange) : value == true ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .imageScale(compact ? .medium : .large)
-                .accessibilityHidden(true)
-            Text(name).font(font)
-            if changed.contains(name) {
-                Text("Changed").font(.caption.weight(.semibold)).foregroundStyle(.tint)
-            }
-            Spacer(minLength: 12)
-            Text(model.status(value)).font(font)
-                .monospacedDigit()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name): observed \(model.status(value))\(warning ? ", warning active" : "")\(changed.contains(name) ? ", changed since your last review" : "")")
-    }
-}
-
 extension View {
     /// Explains why a control is unavailable, as a tooltip and a VoiceOver hint. Pass nil when it is available.
     @ViewBuilder func disabledReason(_ reason: String?) -> some View {

@@ -246,3 +246,36 @@ private struct MacMemoryBars: View {
         .accessibilityLabel("Memory bar: AI helpers are \(memoryText(UInt64(aiBytes))) of this Mac's \(memoryText(snapshot.physicalMemory)); the lower bar splits that into helpers, listed below.")
     }
 }
+
+/// The menu panel's memory line: this Mac's memory with the AI helpers' share, and the pressure.
+struct MiniMemoryBar: View {
+    let snapshot: SystemSnapshot
+
+    var body: some View {
+        let groups = MemoryComposition.groups(snapshot.processes)
+        let parts = MemoryMapView.parts(snapshot, groups: groups)
+        let ai = groups.map(\.bytes).reduce(0, +)
+        let total = CGFloat(max(snapshot.physicalMemory, 1))
+        VStack(alignment: .leading, spacing: 5) {
+            Canvas { context, size in
+                var x: CGFloat = 0
+                context.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(.secondary.opacity(0.08)))
+                for part in parts where part.bytes > 0 && !part.outlined {
+                    let w = max(part.label.hasSuffix("helpers") ? 2 : 0, size.width * CGFloat(part.bytes) / total)
+                    context.fill(Path(CGRect(x: x, y: 0, width: min(w, size.width - x), height: size.height)), with: .color(part.color))
+                    x += w
+                }
+            }
+            .frame(height: 6)
+            HStack(spacing: 6) {
+                Text("AI helpers \(memoryText(ai)) of \(memoryText(snapshot.physicalMemory))").monospacedDigit()
+                Spacer(minLength: 6)
+                Label(snapshot.pressure.rawValue, systemImage: MemoryMapView.gauge(snapshot.pressure))
+                    .foregroundStyle(snapshot.pressure == .warning || snapshot.pressure == .critical ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Memory: AI helpers hold \(memoryText(ai)) of this Mac's \(memoryText(snapshot.physicalMemory)). Memory pressure \(snapshot.pressure.rawValue).")
+    }
+}
