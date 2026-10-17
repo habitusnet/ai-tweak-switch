@@ -236,8 +236,9 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                // 5 s while a window or the menu shows readings, otherwise 30 s for warnings and notifications.
-                let interval: TimeInterval = self.onScreen ? 5 : 30
+                // 5 s while a window or the menu shows readings, 15 s while helper memory is shown (each top(1)
+                // sample costs about 0.45 s of CPU), otherwise 30 s for warnings and notifications.
+                let interval: TimeInterval = !self.onScreen ? 30 : self.measuresHelperMemory ? 15 : 5
                 if Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= interval - 1 { self.refresh() }
                 if Date().timeIntervalSince(self.lastPermissionCheck) >= 30 { self.refreshPermissions() }
                 self.maintainHistory()

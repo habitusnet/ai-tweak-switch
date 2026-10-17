@@ -169,3 +169,7 @@ Evidence: a snapshot without helper sampling took about 4.7 ms (with sampling, 4
 
 Not established: the screen was locked during the later runs, so the final build's open-window and menu-panel paths were not exercised. That includes sampling in Advanced while shown, stopping when the panel closes, the "Measuring…" interval, and the motion and acknowledgement.
 
+Follow-up (2026-10-17, from the design audit): while Advanced is on screen, readings now refresh every 15 s instead of 5 s, so `top` runs at most once per 15 s. Computed from the 0.44 s per sample above, that is about 3% of one core rather than about 9%; the new cadence has not been measured on a packaged build. Standard keeps 5 s; the menu panel follows the perspective, because it shows helper memory in Advanced.
+
+Dark appearance (2026-10-17): the exposure map, memory map, and menu summary were rendered with live readings in an on-screen borderless window forced to Dark Aqua (temporary test harness, now removed) and captured with `screencapture -l`. Segment labels stay readable on both teal shades, dashed inactive chips and full-secondary inactive menu symbols are legible, and the pressure orange holds. VoiceOver has still not been exercised on screen.
+

@@ -96,6 +96,16 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(ExposureMapView.state(nil, warning: false), "Unknown", "Unknown is never coerced to Off")
     }
 
+    func testReachCaveatIsSpokenAndCountsCarryAUnit() {
+        let siri = ReachSource.siri(Self.state(providers: []))
+        XCTAssertTrue(ReachConnection(siri).spoken.hasSuffix("Installed does not mean Siri has used it."),
+                      "The caveat the chips show on hover reaches VoiceOver")
+        XCTAssertEqual(siri.reachCount(1), "1 area")
+        let provider = ReachSource.providers(Self.state(providers: [.init(name: "P", appBundleID: nil, features: [], enabled: true)]))[0]
+        XCTAssertNil(provider.reachNote)
+        XCTAssertEqual(provider.reachCount(5), "5 features")
+    }
+
     func testCorruptBaselineIsNotTreatedAsNoChanges() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

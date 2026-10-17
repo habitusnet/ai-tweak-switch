@@ -212,7 +212,13 @@ struct ReachSource: Identifiable {
     let tone: ReachTone
     let reachLabel: String?
     let reach: [ReachChip]
+    /// The caveat the chips' tooltips carry, spoken once for the whole row.
+    var reachNote: String? = nil
+    /// What one reach chip counts as, for places that show a count instead of the chips.
+    var reachUnit: (one: String, many: String) = ("feature", "features")
     var id: String { name }
+
+    func reachCount(_ count: Int) -> String { "\(count) \(count == 1 ? reachUnit.one : reachUnit.many)" }
 
     static func appleIntelligence(_ exposure: ExposureState, warning: Bool) -> ReachSource {
         .init(name: "Apple Intelligence", symbol: "sparkles", state: ExposureMapView.state(exposure.appleIntelligence, warning: warning),
@@ -224,7 +230,8 @@ struct ReachSource: Identifiable {
         return .init(name: "Siri", symbol: "waveform", state: ExposureMapView.onOff(exposure.siri), tone: tone,
                      reachLabel: "Siri actions installed for",
                      reach: exposure.siriDataReach.map { .init(label: $0, symbol: ExposureMapView.symbol(forReach: $0), tone: tone == .active ? .active : .dormant,
-                                                               detail: "A Siri action extension for \($0) is installed. Installed does not mean Siri has used it.") })
+                                                               detail: "A Siri action extension for \($0) is installed. Installed does not mean Siri has used it.") },
+                     reachNote: "Installed does not mean Siri has used it.", reachUnit: ("area", "areas"))
     }
 
     static func providers(_ exposure: ExposureState) -> [ReachSource] {
@@ -246,7 +253,7 @@ struct ReachSource: Identifiable {
 extension ReachConnection {
     init(_ source: ReachSource, changed: Bool = false, reachChanged: Bool = false, empty: String? = nil) {
         self.init(source: .init(name: source.name, symbol: source.symbol, state: source.state, tone: source.tone, changed: changed),
-                  reachLabel: source.reachLabel, reach: source.reach, reachChanged: reachChanged, empty: empty)
+                  reachLabel: source.reachLabel, reach: source.reach, reachChanged: reachChanged, empty: empty, reachNote: source.reachNote)
     }
 }
 
@@ -264,6 +271,7 @@ struct ReachConnection: View {
     let reach: [ReachChip]
     let reachChanged: Bool
     var empty: String? = nil
+    var reachNote: String? = nil
 
     private static let node: CGFloat = 34
 
@@ -327,12 +335,13 @@ struct ReachConnection: View {
         .accessibilityHidden(true)
     }
 
-    private var spoken: String {
+    var spoken: String {
         var text = "\(source.name): \(source.state)\(source.changed ? ", changed since your last review" : "")"
         if let reachLabel {
             text += ". \(reachLabel): " + (reach.isEmpty ? (empty ?? "none") : reach.map(\.label).joined(separator: ", "))
             if !reach.isEmpty, source.tone != .active, source.tone != .blocked { text += ", not active" }
             if reachChanged { text += ", changed since your last review" }
+            if !reach.isEmpty, let reachNote { text += ". \(reachNote)" }
         }
         return text
     }
@@ -613,10 +622,10 @@ struct MiniReachRow: View {
                 .frame(width: 10, height: 2)
             ForEach(source.reach.prefix(shown), id: \.label) { chip in
                 Image(systemName: chip.symbol).font(.system(size: 10))
-                    .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.7)))
+                    .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             }
             if source.reach.count > shown {
-                Text(shown == 0 ? "\(source.reach.count)" : "+\(source.reach.count - shown)").font(.caption2).foregroundStyle(.secondary)
+                Text(shown == 0 ? source.reachCount(source.reach.count) : "+\(source.reach.count - shown)").font(.caption2).foregroundStyle(.secondary)
             }
         }
         .fixedSize()
@@ -648,7 +657,7 @@ struct MiniReachRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(source.name): \(source.state)" + (source.reach.isEmpty ? "" : ". \(source.reachLabel ?? "Reaches"): \(source.reach.map(\.label).joined(separator: ", "))\(source.tone == .active ? "" : ", not active")"))
+        .accessibilityLabel("\(source.name): \(source.state)" + (source.reach.isEmpty ? "" : ". \(source.reachLabel ?? "Reaches"): \(source.reach.map(\.label).joined(separator: ", "))\(source.tone == .active ? "" : ", not active")" + (source.reachNote.map { ". \($0)" } ?? "")))
         .help(source.reach.isEmpty ? "" : "\(source.reachLabel ?? ""): \(source.reach.map(\.label).joined(separator: ", "))")
     }
 }
