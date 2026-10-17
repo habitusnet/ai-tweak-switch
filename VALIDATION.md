@@ -173,3 +173,8 @@ Follow-up (2026-10-17, from the design audit): while Advanced is on screen, read
 
 Dark appearance (2026-10-17): the exposure map, memory map, and menu summary were rendered with live readings in an on-screen borderless window forced to Dark Aqua (temporary test harness, now removed) and captured with `screencapture -l`. Segment labels stay readable on both teal shades, dashed inactive chips and full-secondary inactive menu symbols are legible, and the pressure orange holds. VoiceOver has still not been exercised on screen.
 
+### 0.4.0 build 11
+
+Build 11 carries the reading-cost changes, the reach and memory maps, relations in the menu, Privacy, and History, and both design-audit rounds above. Evidence (2026-10-17, macOS 27, Xcode 27 / Swift 6.4): `swift test` passed 65 XCTest cases (30 core, 35 app). The Developer ID–signed build (team B5A5D69S46) passed strict deep verification with the hardened runtime, and the offline smoke lifecycle passed (prepare / validate / load / generate / clear / cancel / unload / reload, SmolLM2-135M, 454 tokens/s).
+
+Not established: notarization; the open-window and menu-panel sampling paths in the packaged app, including the 15-second cadence; VoiceOver speech and Full Keyboard Access traversal; launching a browser-downloaded copy.
