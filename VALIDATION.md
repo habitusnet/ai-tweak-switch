@@ -185,4 +185,6 @@ Packaged sampling check (2026-10-17, unlocked screen, build 11 launched from `bu
 
 Standard was not re-measured for build 11; its sampling path is unchanged since the 0 runs recorded above. Build 11 is installed in `~/Applications`.
 
-Not established: notarization; VoiceOver speech and Full Keyboard Access traversal; launching a browser-downloaded copy.
+Notarization (2026-10-17): build 11 was submitted with `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` (submission `2bd6bff9-7900-4c36-a69b-3f8726cbf617`, **Accepted**); the ticket is stapled and validated, and `spctl` reports `accepted, source=Notarized Developer ID`. The stapled bundle replaced the installed copy in `~/Applications`, which also validates and is accepted. A copy with a quarantine attribute was also accepted by Gatekeeper assessment.
+
+Not established: VoiceOver speech and Full Keyboard Access traversal; launching a copy actually downloaded through a browser.
