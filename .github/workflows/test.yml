@@ -27,13 +27,14 @@ jobs:
             || { echo "::error::Swift 6.3 or newer is required"; exit 1; }
       - name: Metal toolchain
         # MLX compiles Metal shaders during swift test; Xcode ships the compiler as a separate component.
-        # A plain download registers asynchronously and was not usable in the next command, so export and import it.
+        # The download installs the component, but macOS mounts it asynchronously; metal was still missing 40 ms later.
         run: |
           if ! xcrun metal --version >/dev/null 2>&1; then
-            xcodebuild -downloadComponent MetalToolchain -exportPath "$RUNNER_TEMP/metal"
-            xcodebuild -importComponent MetalToolchain -importPath "$(ls -d "$RUNNER_TEMP"/metal/* | head -1)"
+            xcodebuild -downloadComponent MetalToolchain
+            for _ in $(seq 1 45); do xcrun metal --version >/dev/null 2>&1 && break; sleep 2; done
           fi
           xcodebuild -showComponent MetalToolchain
+          mount | grep -i metal || true
           xcrun metal --version
       - name: Resolve
         run: swift package resolve
