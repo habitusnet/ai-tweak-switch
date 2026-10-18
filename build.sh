@@ -4,8 +4,14 @@
 # Optional Developer ID signing: SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install
 set -euo pipefail
 cd "$(dirname "$0")"
+usage() { echo "Usage: ./build.sh [--no-install]
+  Builds, packages, signs, and verifies build/AI Switch.app, then installs it to ~/Applications.
+  --no-install  stop after build/AI Switch.app; the installed app is left untouched.
+  Set SIGNING_IDENTITY='Developer ID Application: …' for a release signature (ad-hoc by default)."; }
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then usage; exit 0; fi
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--no-install" ) ]]; then
-  echo "Usage: ./build.sh [--no-install]" >&2
+  echo "Unknown option: $*" >&2
+  usage >&2
   exit 2
 fi
 if ! xcrun metal --version >/dev/null 2>&1; then

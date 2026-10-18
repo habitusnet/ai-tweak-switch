@@ -54,7 +54,10 @@ Opt-in real-model checks use a separate test library under `.build/smoke-models`
 ./scripts/smoke.sh --download             # approximately 148 MB
 ./scripts/smoke.sh --quality --download   # approximately 880 MB
 ./scripts/smoke.sh                       # repeat with prepared files, offline
+./scripts/smoke.sh --help                # options
 ```
+
+Without prepared files, the offline run stops and names the `--download` command to run first.
 
 The smoke runner validates prepare/load/generate/reset/cancel/unload/reload using the release app's resource bundles. Downloads are pinned to immutable revisions; artifact SHA-256 or Git blob hashes are checked. Integrity is not publisher trust.
 
@@ -72,7 +75,7 @@ The smoke runner validates prepare/load/generate/reset/cancel/unload/reload usin
 
 Before updating, stop inference, review recovery entries, and quit. Keep the data directory when replacing the app. Incompatible/corrupt journals fail closed and are not overwritten. Before uninstalling, restore desired Siri preferences in History or System Settings; deleting the app does not restore preferences or remove model files. A model unloaded from the app may not disappear immediately from macOS's aggregate memory readings.
 
-Version 0.4.0 adds the perspectives, the exposure map, What changed, and an app icon. On first launch it records a baseline; nothing is listed as changed until a later reading differs. Opening the app in Standard hides Discover and Local AI; choose Advanced to see them.
+Version 0.4.0 adds the perspectives, the exposure map, What changed, and an app icon. On first launch it records a baseline; nothing is listed as changed until a later reading differs. Opening the app in Standard hides Discover and Local AI; choose Advanced to see them. Build 11 draws the map as connections from each AI source to what it reaches, shows Advanced memory as a memory map (the AI helpers' share of this Mac and the helpers that make it up), carries the same symbols into the menu panel, Privacy, and a History timeline, and measures system-owned helpers only while Advanced shows them, every 15 seconds.
 
 Version 0.3.1 changes the bundle identifier to `ch.habitusnet.aiswitch`. On first launch it copies the warning preference, model library location, saved presets, and notification bookkeeping from `local.groot.ai-switch` without overwriting newer values; the old preferences are left in place. macOS treats the new identifier as a new app, so notification permission and Launch at Login must be granted again. Recovery history and model files are unaffected.
 
@@ -80,8 +83,8 @@ Version 0.3.0 adds a distinct Cancelled operation outcome. Older builds may refu
 
 ## Public release gates
 
-Release builds are signed with `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' ./build.sh --no-install`; the hardened runtime needs no entitlements. `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` submits, staples, and assesses the signed bundle using the stored App Store Connect API key. 0.3.1 build 6 was notarized and a quarantined copy passed Gatekeeper assessment; launching a downloaded copy is still untested.
+Release builds are signed with `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' ./build.sh --no-install`; the hardened runtime needs no entitlements. `NOTARY_PROFILE=habitusnet-notary ./scripts/notarize.sh` submits, staples, and assesses the signed bundle using the stored App Store Connect API key. The latest notarized build is 0.4.0 build 11 (2026-10-17); its stapled bundle and a quarantined copy passed Gatekeeper assessment. Launching a copy actually downloaded through a browser is still untested.
 
 Remaining qualification includes older-OS/hardware coverage, contextual permission denial/revocation, failure injection around real mutations, accessibility and extended lifecycle checks, numerical overhead/cancellation budgets, and launch of a downloaded notarized copy. No protected Apple model assets are deleted. Additional OS controls require their own evidence and recovery semantics.
 
-See [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), [exposure map brief](EXPOSURE_MAP.md), and [native design system](DESIGN.md).
+See the [changelog](CHANGELOG.md), [accepted decisions](DECISIONS.md), [requirements](PRD.md), [implementation evidence](IMPLEMENTATION_PLAN.md), [validation results](VALIDATION.md), [workload journey](WORKLOAD_JOURNEY.md), [UI hardening results](HARDENING.md), [native polish results](POLISH.md), [interaction brief](SHAPE.md), [exposure map brief](EXPOSURE_MAP.md), and [native design system](DESIGN.md).

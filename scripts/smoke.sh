@@ -3,6 +3,16 @@
 # Explicit --download can fetch ~148 MB (small) or ~880 MB (--quality).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+usage() { echo 'Usage: ./scripts/smoke.sh [--quality] [--download]
+  --download  fetch the pinned model first (~148 MB; ~880 MB with --quality)
+  --quality   check the larger Qwen2.5 model instead of SmolLM2'; }
+for arg in "$@"; do
+  case "$arg" in
+    --quality|--download) ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $arg" >&2; usage >&2; exit 2 ;;
+  esac
+done
 APP="build/AI Switch.app"
 SMOKE="build/AI Switch Smoke.app"
 [[ -d "$APP/Contents/Resources" ]] || { echo 'Run ./build.sh --no-install first.' >&2; exit 1; }
