@@ -25,6 +25,11 @@ jobs:
           # Package.swift declares swift-tools-version 6.3.
           swift --version 2>&1 | grep -Eq 'Swift version (6\.([3-9]|[1-9][0-9])|[7-9])' \
             || { echo "::error::Swift 6.3 or newer is required"; exit 1; }
+      - name: Metal toolchain
+        # MLX compiles Metal shaders during swift test; Xcode ships the compiler as a separate component.
+        run: |
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
       - name: Resolve
         run: swift package resolve
       - name: Test
