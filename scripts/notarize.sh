@@ -2,8 +2,18 @@
 # Requires a Developer ID signed bundle and an existing notarytool Keychain profile.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${NOTARY_PROFILE:?Set NOTARY_PROFILE to your existing notarytool Keychain profile}"
+usage() { echo "Usage: NOTARY_PROFILE=<keychain profile> ./scripts/notarize.sh
+  Submits build/AI Switch.app to Apple's notary service, waits, staples the ticket, and assesses it.
+  Build it first with SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install.
+  Create the profile once with: xcrun notarytool store-credentials <profile>"; }
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then usage; exit 0; fi
+if [[ $# -gt 0 ]]; then echo "Unknown option: $*" >&2; usage >&2; exit 2; fi
+if [[ -z "${NOTARY_PROFILE:-}" ]]; then echo "NOTARY_PROFILE is not set." >&2; usage >&2; exit 1; fi
 APP="build/AI Switch.app"
+if [[ ! -d "$APP" ]]; then
+  echo "No $APP to notarize. Build it first with SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install" >&2
+  exit 1
+fi
 codesign --verify --strict "$APP"
 # Authority lines need --verbose=2; capture first so grep -q cannot SIGPIPE codesign under pipefail.
 SIGNATURE=$(codesign -dv --verbose=2 "$APP" 2>&1)

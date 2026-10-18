@@ -1,0 +1,32 @@
+name: Test
+
+# Pull requests and manual runs only: macOS runner minutes are billed at a multiple of Linux minutes.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  swift-test:
+    # Xcode 27 image on Apple silicon (generally available 2026-10-15).
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          swift --version
+          # Package.swift declares swift-tools-version 6.3.
+          swift --version 2>&1 | grep -Eq 'Swift version (6\.([3-9]|[1-9][0-9])|[7-9])' \
+            || { echo "::error::Swift 6.3 or newer is required"; exit 1; }
+      - name: Resolve
+        run: swift package resolve
+      - name: Test
+        # CoreTests.testSnapshotSeesLiveCataloguedProcesses may skip on a runner without the catalogued helpers.
+        run: swift test

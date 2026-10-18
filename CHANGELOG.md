@@ -1,0 +1,48 @@
+# Changelog
+
+User-facing changes by version. Evidence for each build is in [VALIDATION.md](VALIDATION.md); accepted product decisions are in [DECISIONS.md](DECISIONS.md).
+
+## Unreleased
+
+- `./scripts/smoke.sh`, `./build.sh`, and `./scripts/notarize.sh` answer `-h`/`--help` and reject unknown options. Before, `smoke.sh --help` started a full model run.
+- An offline smoke run without prepared models names the `--download` command to run first instead of crashing.
+- GitHub Actions runs `swift test` for pull requests on the `xcode-27` runner image.
+
+## 0.4.0 build 11 — 2026-10-17 (notarized)
+
+- The exposure map draws each AI source connected to what it reaches: solid for active reach, dashed for installed but inactive. The Apple Intelligence state reads "On · warning active" when the keep-off warning applies.
+- Advanced Overview shows memory as a memory map: the AI helpers' share of this Mac, zoomed into the helpers that make it up, with merged copies and plain-language insights. The full process table moves under "All AI processes".
+- The menu panel, Privacy, and History use the same symbols and connections; History is a timeline.
+- System-owned helpers are measured (with `top`, about 0.45 s of CPU per sample) only while Advanced shows their memory, every 15 seconds; Standard and hidden windows never sample them.
+- What changed stays in place after Mark as Reviewed for the rest of the visit.
+
+## 0.4.0 builds 9–10 — 2026-10-15 (build 10 notarized)
+
+- **Standard / Advanced perspectives.** Standard (default) shows Overview, Privacy, and History; Advanced adds Discover, Local AI, process detail, and helper reclamation.
+- **What AI can reach:** a read-only exposure map of Apple Intelligence, Siri, Siri AI (Beta) enrollment, outside AI providers, Siri's installed reach, apps hidden from Siri suggestions, and features blocked by a configuration profile. Unknown stays Unknown.
+- **What changed** compares readings with your last review until **Mark as Reviewed**.
+- App icon.
+
+Upgrading: the first launch records a baseline (`exposure-baseline.json`, next to the recovery journal); nothing is listed as changed until a later reading differs. Opening in Standard hides Discover and Local AI; choose Advanced to see them.
+
+## 0.3.2 build 8 — 2026-10-15
+
+- Workspace reorganised into five sections with an observed-state headline, readiness-driven Local AI actions, readable History, and message severity.
+
+## 0.3.1 builds 6–7 — 2026-10-15 (build 6 notarized)
+
+- Published as Habitusnet Consulting AG with the bundle identifier `ch.habitusnet.aiswitch`; Developer ID signing with the hardened runtime and no entitlements.
+- Build 7 fixes the sidebar shifting under the window controls when a message appeared.
+
+Upgrading: the first launch copies the warning preference, model library location, saved presets, and notification bookkeeping from `local.groot.ai-switch` without overwriting newer values. macOS treats the new identifier as a new app, so grant notification permission and Launch at Login again. Recovery history and model files are unaffected.
+
+## 0.3.0 — 2026-10-14
+
+- Owner alpha: durable recovery journal for Siri changes, helper reclamation, and model work; native workspace; Swift-native MLX text inference with download or import, validation, streaming, Stop, unload, and measured runs; the Prepare for Demanding Work journey with presets and qualified comparisons.
+- Adds a distinct Cancelled operation outcome.
+
+Upgrading: older builds may refuse history containing Cancelled. Keep the newer build for recovery rather than deleting history to make a downgrade work.
+
+## Before 0.3.0
+
+The original menu-bar utility (2026-10-13) and the 0.2.x hardening and polish passes; see [HARDENING.md](HARDENING.md) and [POLISH.md](POLISH.md).

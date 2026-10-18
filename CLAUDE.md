@@ -18,7 +18,7 @@ Requires Swift 6.3+ with Swift 5 language mode and the Metal toolchain (`xcodebu
 - `./scripts/smoke.sh [--quality] [--download]` — opt-in real-model lifecycle check (prepare/load/generate/clear/cancel/unload/reload) using the `AISwitchSmoke` executable and models under `.build/smoke-models`. Needs `./build.sh --no-install` first. `--download` fetches ~148 MB (~880 MB with `--quality`).
 - `SIGNING_IDENTITY=… ./build.sh --no-install` and `NOTARY_PROFILE=… ./scripts/notarize.sh` — Developer ID signing / notarization (release gates only).
 
-No linter, formatter, or CI is configured. `CoreTests.testSnapshotSeesLiveCataloguedProcesses` probes live processes and may skip.
+No linter or formatter is configured. `.github/workflows/test.yml` runs `swift test` on pull requests (and manually) on GitHub's `xcode-27` runner; it does not package, sign, or run the model smoke check. Record user-facing changes in `CHANGELOG.md`. `CoreTests.testSnapshotSeesLiveCataloguedProcesses` probes live processes and may skip.
 
 ## Architecture
 
