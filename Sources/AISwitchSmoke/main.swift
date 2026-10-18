@@ -8,10 +8,11 @@ struct Smoke {
     static func main() async throws {
         guard CommandLine.arguments.contains("--run"), let index = CommandLine.arguments.firstIndex(of: "--library"),
               CommandLine.arguments.count > index + 1 else {
-            print("Usage: AISwitchSmoke --run --library <test-folder> [--quality] [--download]")
-            return
+            FileHandle.standardError.write(Data("Usage: AISwitchSmoke --run --library <test-folder> [--quality] [--download]\n".utf8))
+            exit(1)
         }
-        let library = ModelLibrary(root: URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true))
+        let root = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
+        let library = ModelLibrary(root: root)
         guard let model = CommandLine.arguments.contains("--quality") ? ModelDescriptor.catalog.last : ModelDescriptor.catalog.first else {
             throw ControlError.message("Model catalog is missing from the bundle.")
         }
@@ -20,7 +21,19 @@ struct Smoke {
             folder = try await library.download(model) { fraction, file in
                 print("\(Int(fraction * 100))% \(file)")
             }
-        } else { folder = library.directory(for: model) }
+        } else {
+            folder = library.directory(for: model)
+            // A missing folder is the first-run case: say what to run instead of failing on a file check.
+            guard FileManager.default.fileExists(atPath: folder.path) else {
+                let quality = CommandLine.arguments.contains("--quality")
+                FileHandle.standardError.write(Data("""
+                    No prepared \(model.id) in \(root.path).
+                    Run ./scripts/smoke.sh \(quality ? "--quality " : "")--download (\(quality ? "~880 MB" : "~148 MB")) once, then repeat offline without --download.
+
+                    """.utf8))
+                exit(1)
+            }
+        }
         for artifact in model.files { try ModelValidation.verify(folder.appendingPathComponent(artifact.name), artifact: artifact) }
         let runtime = NativeRuntime()
         try await runtime.load(directory: folder)
