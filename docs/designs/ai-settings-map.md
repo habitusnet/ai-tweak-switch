@@ -232,3 +232,426 @@ Overview keeps one screen. It adds a one-line summary, such as "9 settings: 4 On
 
 ## Reviewer Concerns
 The spec review ran 3 rounds (scores 6, 7, 7). Round 3 found five issues, all fixed above: reader-ID-based suppression, v1/v2 baseline loading, typed Unknown, one global `verifiedVersions` set, and the model-count row. A reviewer has not re-checked these fixes. The eng review should confirm them.
+
+## Eng review (2026-10-19)
+
+Target: `docs/designs/ai-settings-map.md` (this file), reviewed by /plan-eng-review on branch `ai-settings-map-plan`.
+
+### Scope record
+- Feature answers: none proposed. The scope was set by the CEO review, decisions D1–D9, 1A–11A and OV1–OV7 above.
+- Structure: A, Smaller arrangement (eng D1, 2026-10-19).
+- Accepted scope:
+  - New types are `AppDataFile` (build 12) and `ConfirmedSettings` (build 13).
+  - The build number comes from `SystemSettings.osBuild()` in Settings.swift.
+  - Model folders are read by `ExposureReader.modelAssets(root:)` in ExposureMap.swift.
+  - All features and contracts stay as written above.
+- Pending remedies: none.
+- Scope Challenge result: scope accepted as-is.
+
+### Premise table
+| Premise | Claim | Receipt | Verdict |
+|---|---|---|---|
+| Change alerts exist | One notification per distinct change set, gated on `keepOff` | AppModel.swift:502-504 | verified |
+| Baseline rejects other versions | `guard baseline.version == version else { throw … }` | ExposureMap.swift:287 | verified |
+| No build number today | `osVersion()` returns major.minor.patch | Settings.swift:44-47 | verified |
+| Build readable | `sysctl kern.osversion` → `26A434` | live probe 2026-10-19 | verified |
+| Added rows suppressed only for "None" | `row.value == "None" ? nil : .added` | ExposureMap.swift:240-243 | verified |
+| Readers drop malformed data | `compactMap { $0 as? String }` | ExposureMap.swift:122 | verified |
+| 6 of 28 asset folders unreadable | EPERM on FM_/IF_ folders | live `du`, 2026-10-18 | verified |
+| Profile metadata root-only | Store denied; `profiles list` user-only | live probe, 2026-10-18 | verified |
+| Unknown pane ID still "opens" | `NSWorkspace.open` returns true | none (not probed, to avoid opening Settings on the owner's screen) | unverified (harmless under decision 2A) |
+| Readable asset size | 8.9 GB in 9,876 files | live `du`/`find`, 2026-10-19 | verified |
+
+unverified=1
+
+### Reality rows
+REALITY: premise-table pass 10 premises, 1 unverified (pane-ID behaviour, harmless under 2A) AppModel.swift:935
+REALITY: already-done pass no commits on origin/main since 2026-10-18 touch the named files ExposureMap.swift:1
+REALITY: surface-check pass `sysctl kern.osversion` probed live; `totalFileAllocatedSizeKey` is a Foundation URLResourceKey Settings.swift:44
+REALITY: binding-decisions pass plan decisions D1–D9, 1A–11A, OV1–OV7 listed inline; no conflicting default reintroduced docs/designs/ai-settings-map.md:1
+REALITY: numbers pass 28/6 folders and 9,876 files [measured: `find /System/Library/AssetsV2/com_apple_MobileAsset_UAF_* -type f`]; 8.9 GB readable [measured: `du -sk /System/Library/AssetsV2/com_apple_MobileAsset_UAF_*`]; walk time 0.22 s [measured: `/usr/bin/time -p du -sk /System/Library/AssetsV2/com_apple_MobileAsset_UAF_*`]; "about a dozen settings" [estimated, replaced by the coverage table] docs/designs/ai-settings-map.md:42
+REALITY: deferred-asks pass no linked issue IMPLEMENTATION_PLAN.md:217
+REALITY: pr-count pass no ship-policy.json, so the default is one PR per build; two builds means two PRs, each with its own notarize round (~0.5 day) docs/designs/ai-settings-map.md:1
+
+## Decision ledger
+
+### R1: DMG packaging path for the release gate
+Finding: 1, P2, confidence 9/10, docs/designs/ai-settings-map.md (Release gates: "Signed, notarized DMG"), reviewer: eng Section 1.
+Plan baseline: The release gates list a signed, notarized DMG. No packaging step is named.
+Runtime evidence: `grep -rn 'hdiutil\|\.dmg' build.sh scripts/` returns nothing. Today `build.sh` produces `build/AI Switch.app` and `scripts/notarize.sh` notarizes the app (static read, 2026-10-19).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R1 DMG path | none | `scripts/make-dmg.sh`: `hdiutil create` from the stapled app, sign the DMG with `SIGNING_IDENTITY`, notarize and staple the DMG with `NOTARY_PROFILE`, `-h/--help`, refuse if the app isn't stapled | Drop the DMG gate; ship the stapled app in a zip (`ditto -c -k --keepParent`) |
+Question D2:
+D2 — How should the preview be packaged for download? <gstack-qid:plan-eng-review-dmg-path>
+Project/branch/task: ai-settings-map-plan; release gates in docs/designs/ai-settings-map.md.
+ELI10: The plan's release checklist says "signed, notarized DMG", but nothing in the repo makes a DMG. build.sh builds the app and notarize.sh notarizes it, and that's where it stops. Someone has to write that step, or the gate changes to a zip, which macOS handles the same way for a single app.
+Stakes if we pick wrong: the release gate can't be met on release day, or users get a zip when you wanted the drag-to-Applications DMG.
+Recommendation: A because a DMG is what Mac users expect for a public download, and the script follows the existing build.sh and notarize.sh pattern (boring by default).
+Completeness: A=9/10, B=7/10
+Pros / cons:
+A) Add make-dmg.sh (recommended)
+  ✅ Users get the familiar drag-to-Applications disk image with its own stapled ticket
+  ✅ Reuses SIGNING_IDENTITY and NOTARY_PROFILE, so there are no new secrets or setup steps
+  ❌ One more script and one more notarization round per release, about 5 minutes of waiting
+B) Zip instead of DMG
+  ✅ One command (ditto), with no second notarization because the app inside is already stapled
+  ❌ Less familiar for non-technical users; they have to move the app to Applications themselves
+Net: familiar install experience vs. one less script and notarization round.
+Header: Packaging
+Options:
+A) Add make-dmg.sh (recommended)
+New scripts/make-dmg.sh: hdiutil create from the stapled app, sign and notarize the DMG, -h/--help, refuses an unstapled app; README and CLAUDE.md commands updated. Effort human ~2 h / CC ~10 min. Risk low. ✅ Familiar drag-to-Applications install. ✅ No new secrets. ❌ One more notarization wait per release.
+B) Zip instead of DMG
+Change the release gate to a ditto zip of the stapled app. Effort human ~15 min / CC ~2 min. Risk low. ✅ Nothing new to maintain. ✅ No second notarization. ❌ Less familiar install for non-technical users.
+
+State: approved
+Actual answer: A) Add make-dmg.sh (recommended), eng D2, 2026-10-19
+Accepted scope: New `scripts/make-dmg.sh` that runs `hdiutil create` from the stapled app, signs the DMG with `SIGNING_IDENTITY`, notarizes and staples it with `NOTARY_PROFILE`, supports `-h/--help`, and refuses an unstapled app. The README and CLAUDE.md commands are updated to match. It belongs to the release gates, after build 13.
+History: none
+
+### R2: One source of truth for reader IDs
+Finding: 2, P2, confidence 7/10, ExposureMap.swift:274 (`renamedLabels = ["Siri can act on": "Siri actions installed for"]`, string-keyed today), reviewer: eng Section 2.
+Plan baseline: Reader IDs are used in four places: rows, the v2 baseline reader set, the OV1 v1 label→ID table, and confirmed-settings keys. Their form is unspecified.
+Runtime evidence: Labels are free strings today. A misspelled ID in one place would silently break suppression or orphan a confirmed answer (static read).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R2 ID form | unspecified | `enum ExposureReaderID: String, Codable, CaseIterable` in ExposureMap.swift, used by all four places, with a test that each v1 label maps to a case | plain `String` constants |
+Question D3:
+D3 — Should reader IDs be one enum or loose strings? <gstack-qid:plan-eng-review-reader-id-enum>
+Project/branch/task: ai-settings-map-plan; ExposureMap.swift readers and baseline.
+ELI10: Build 12 tags every map row with a reader ID. The same ID string then appears in four places: on the row, in the saved baseline, in the table that translates old v1 labels, and as the key for confirmed answers. If one place spells it differently, nothing crashes: a new row just stops being hidden, or a confirmed answer quietly disappears. An enum makes the compiler catch the mismatch.
+Stakes if we pick wrong: a one-letter typo produces a false "added" alert or loses someone's confirmed answer, with no error anywhere.
+Recommendation: A because the compiler catches what tests might miss, at almost no cost (explicit over clever).
+Completeness: A=9/10, B=6/10
+Pros / cons:
+A) One enum (recommended)
+  ✅ The compiler rejects a misspelled ID in any of the four places that use it
+  ✅ CaseIterable lets one test check that every v1 label maps to a real reader
+  ❌ An unknown ID in a saved file needs a decode fallback, which is a few lines to write and test
+B) String constants
+  ✅ Nothing to decode specially; files keep plain strings everywhere
+  ❌ A typo compiles fine and fails silently as a lost answer or a false alert
+Net: compiler-checked IDs vs. slightly simpler decoding.
+Header: Reader IDs
+Options:
+A) One enum (recommended)
+`ExposureReaderID: String, Codable, CaseIterable` in ExposureMap.swift. Unknown IDs in saved files decode as ignored, not as a load failure. Plus one test that every v1 label maps to a case. Effort human ~1 h / CC ~5 min. Risk low. ✅ Compiler-checked. ❌ A small decode fallback.
+B) String constants
+`static let` strings, no enum. Effort human ~30 min / CC ~3 min. Risk low-med. ✅ Simplest. ❌ Typos fail silently.
+
+State: approved
+Actual answer: A) One enum (recommended), eng D3, 2026-10-19
+Accepted scope: `enum ExposureReaderID: String, Codable, CaseIterable` in ExposureMap.swift, used for row IDs, the v2 baseline reader set, the OV1 v1 label table, and confirmed-settings keys. An unknown ID in a saved file is ignored when decoding, not treated as a load failure. One test checks that every v1 label maps to a case.
+History: none
+
+### R3: Behaviour when the build number can't be read
+Finding: 3, P3, confidence 8/10. Proposed `SystemSettings.osBuild()`; the plan's item 5 says "An answer reverts to Unknown when the macOS build differs from the build it was given on". Reviewer: eng Section 2.
+Plan baseline: `osBuild` may be nil (sysctl failure). The plan doesn't say what happens to confirmed answers then.
+Runtime evidence: `sysctl kern.osversion` returns `26A434` on this Mac. Failure is unlikely but possible, and the behaviour is unspecified.
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R3 nil build | unspecified | Confirmed answers show Unknown ("build could not be read"); the guided review can't start; nothing is saved with a nil build | Treat nil as "same build": keep answers and allow new ones, saved with a nil build |
+Question D4:
+D4 — If the Mac's build number can't be read, what happens to confirmed answers? <gstack-qid:plan-eng-review-nil-build>
+Project/branch/task: ai-settings-map-plan; build 13 confirmed answers, keyed to the macOS build.
+ELI10: Confirmed answers expire when macOS changes, and the check compares build numbers. In the rare case the system call fails and returns nothing, the app can't tell whether macOS changed. It can either refuse to trust old answers (they show Unknown) or assume nothing changed.
+Stakes if we pick wrong: either an outdated answer shows as current after an OS update, or answers vanish in a rare failure.
+Recommendation: A because showing Unknown never misleads, and Unknown-over-wrong is the app's core rule.
+Completeness: A=9/10, B=5/10
+Pros / cons:
+A) Fail closed to Unknown (recommended)
+  ✅ An old answer never shows as current when the app can't prove macOS is unchanged
+  ✅ Matches the existing rule that unreadable sources stay Unknown and are never guessed
+  ❌ In the rare failure, the user's confirmed answers are hidden until the build is readable again
+B) Assume unchanged
+  ✅ Answers stay visible even if the system call fails for one launch
+  ❌ After a real OS update with a failed read, stale answers would show as if still true
+Net: never misleading vs. keeping answers visible in a rare failure.
+Header: Nil build
+Options:
+A) Fail closed to Unknown (recommended)
+nil build: confirmed rows show Unknown with "build could not be read", the guided review can't start, and nothing is saved with a nil build. Plus one unit test. Effort human ~30 min / CC ~3 min. Risk low. ✅ Never misleading. ❌ Answers hidden during the failure.
+B) Assume unchanged
+nil build is treated as a match. Effort human ~15 min / CC ~2 min. Risk med. ✅ Answers stay visible. ❌ Can show stale answers after an update.
+
+State: approved
+Actual answer: A) Fail closed to Unknown (recommended), eng D4, 2026-10-19
+Accepted scope: When `osBuild()` is nil, confirmed rows show Unknown with "build could not be read", the guided review can't start, and nothing is saved with a nil build. One unit test covers this.
+History: none
+
+### R4: Where alert stabilization lives
+Finding: 4, P2, confidence 7/10, AppModel.swift:502-516 (`notifyExposureChanges()` keeps the dedup state in `defaults` plus `exposureNotificationPending`; AppModel.swift is 998 lines), reviewer: eng Section 2.
+Plan baseline: OV4 adds 2-cycle stabilization and an announced-signature set. Where that logic lives is unspecified.
+Runtime evidence: The current dedup is inline in AppModel and can only be tested through `AppModelTests`, with notification permission involved (static read).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R4 stabilization home | unspecified | Pure value type `ExposureAlertGate` in AISwitchCore: input = previous gate state + current changes, output = new state + changes to announce. AppModel stores the state and posts. Unit-tested in ExposureMapTests | Inline in AppModel next to today's dedup, tested via AppModelTests |
+Question D5:
+D5 — Where should the alert-stabilization logic live? <gstack-qid:plan-eng-review-alert-gate-home>
+Project/branch/task: ai-settings-map-plan; AppModel.swift:502 notifyExposureChanges().
+ELI10: OV4 makes alerts wait until a change holds for two refresh cycles, and remembers what was already announced. If that logic goes inside AppModel (already ~1,000 lines), testing it means driving the whole app model through refresh cycles with notification permission. As a small pure function in the core module, it can be tested with plain lists: "this change, then this one, so announce or don't".
+Stakes if we pick wrong: flapping alerts (the thing OV4 fixes) come back unnoticed because the logic is hard to test.
+Recommendation: A because the flapping cases (A→B→A, On→Unknown→On) are easiest to prove as pure inputs and outputs (every behavior tested).
+Completeness: A=9/10, B=7/10
+Pros / cons:
+A) Pure gate in Core (recommended)
+  ✅ The A→B→A and On→Unknown→On cases become five-line unit tests with no timers or permissions
+  ✅ AppModel stays a thin caller and doesn't grow another state machine in its 1,000 lines
+  ❌ One more small type, though it carries real logic rather than wrapping a single call
+B) Inline in AppModel
+  ✅ The logic sits beside today's dedup code, so the whole path reads in one place
+  ❌ Tests have to simulate refresh cycles through AppModel, which is slower and more brittle
+Net: easy-to-prove alert logic vs. one fewer type.
+Header: Alert gate
+Options:
+A) Pure gate in Core (recommended)
+`ExposureAlertGate` value type in AISwitchCore; AppModel holds its state and posts the notification. Tests: A→B→A, On→Unknown→On, a 1-cycle blip, Mark as Reviewed reset. Effort human ~2 h / CC ~10 min. Risk low. ✅ Pure tests. ❌ One more type.
+B) Inline in AppModel
+Logic beside `notifyExposureChanges()`; tests in AppModelTests. Effort human ~2 h / CC ~10 min. Risk low-med. ✅ One place. ❌ Harder tests.
+
+State: approved
+Actual answer: A) Pure gate in Core (recommended), eng D5, 2026-10-19
+Accepted scope: An `ExposureAlertGate` value type in AISwitchCore. It takes the previous gate state and the current changes, and returns the new state and the changes to announce. AppModel holds the state and posts the notification. Unit tests cover A→B→A, On→Unknown→On, a one-cycle blip, and the reset on Mark as Reviewed. This brings the new types to three (AppDataFile, ExposureAlertGate, ConfirmedSettings).
+History: none
+
+### R5: Regression contract for the OV2 reader change
+Finding: 5, P1 (regression rule), confidence 9/10, ExposureMapTests.swift:26-27 (`XCTAssertNil(ExposureReader.providers(settings: nil))`, `XCTAssertEqual(ExposureReader.providers(settings: [:]), [])`) and ExposureMap.swift:122 (`compactMap { $0 as? String }`), reviewer: eng Section 3.
+Plan baseline: OV2 (approved): readers return nil (Unknown) for malformed data instead of dropping it.
+Runtime evidence: Today a missing domain gives nil, an empty or absent key gives `[]` ("None"), and malformed elements are silently dropped. The existing tests pin the first two cases (static read).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R5 contract | none | Preserve: well-formed values parse identically; a missing domain is still nil; a present domain with the key absent is still `[]`/"None". Change: a value of the wrong type, or any element that fails to decode, makes the whole field nil (Unknown). Assertions: the existing tests at :18-28, :50-57 and :106-117 stay green unchanged; new table rows for wrong-type and partially malformed input in each reader (betaStatus, providers, hidden suggestions, blocked) | Same preserve list, but a partially malformed list keeps its good elements and only a wholly wrong type becomes nil |
+Question D6:
+D6 — When a reader meets malformed data, how much becomes Unknown? <gstack-qid:plan-eng-review-reader-regression-contract>
+Project/branch/task: ai-settings-map-plan; ExposureMap.swift readers (OV2).
+ELI10: OV2 stops the readers from quietly dropping bad entries. This pins down exactly what stays the same and what changes, so the tests can prove nothing else moved. What stays: good data parses as today, and a missing setting still reads "None". The open question is a list with one bad entry among good ones, say three apps where one isn't text: the whole field becomes Unknown, or the good entries are kept.
+Stakes if we pick wrong: "Unknown" for a whole list may hide real data, or keeping the good entries may show an incomplete list as if it were complete.
+Recommendation: A because a list that silently loses an entry is exactly the dishonesty OV2 is meant to remove (Unknown over wrong).
+Completeness: A=9/10, B=7/10
+Pros / cons:
+A) Any bad element makes the field Unknown (recommended)
+  ✅ The map never shows a list that may be missing entries as if it were complete
+  ✅ One simple rule across all four readers, easy to state in tests and in the row caveat
+  ❌ One stray malformed entry hides the good ones until macOS rewrites the preference
+B) Keep good elements
+  ✅ Users still see the entries that could be read when one item is damaged
+  ❌ The list can look complete while silently missing an item, the same failure OV2 targets
+Net: never showing an incomplete list vs. showing what's readable.
+Header: Reader rule
+Options:
+A) Any bad element = Unknown (recommended)
+Preserve: well-formed parse, missing domain = nil, absent key = None; existing tests :18-28, :50-57, :106-117 unchanged. Change: wrong type or any undecodable element = nil. New table rows per reader. Effort human ~2 h / CC ~10 min. Risk low. ✅ Never incomplete-as-complete. ❌ One bad entry hides all.
+B) Keep good elements
+Same preserve list; only a wholly wrong type = nil; partial lists keep good elements. Effort same. Risk med. ✅ Shows what's readable. ❌ Can look complete when it isn't.
+
+State: approved
+Actual answer: A) Any bad element = Unknown (recommended), eng D6, 2026-10-19
+Accepted scope:
+- **Preserve:** well-formed values parse identically, a missing domain is nil, and a present domain with the key absent is `[]`/"None". The existing tests at ExposureMapTests.swift:18-28, :50-57 and :106-117 stay unchanged and green.
+- **Change:** a value of the wrong type, or any element that fails to decode, makes the whole field nil (Unknown).
+- **Tests:** new table rows for the wrong-type and partially-malformed cases in betaStatus, providers, hidden suggestions and blocked.
+History: The preserve clause "a present domain with the key absent is `[]`/None" is superseded by R10 (eng D11): the premise was wrong for providers and suggestions.
+
+### Outside voice (Codex, 2026-10-19), 5 findings, all verified against code
+
+### R6: New readers can't be enrolled when nothing else changed
+Finding: OV-E1, P1, confidence 9/10. ExposureViews.swift:466 shows no review button when `changes.isEmpty`; reviewer: Codex, verified by eng.
+Plan baseline: OV1 suppresses new readers at read time; the baseline is rewritten only on Mark as Reviewed.
+Runtime evidence: With an empty diff the What changed card shows only a status label. Rows from suppressed readers stay outside the comparison until some unrelated change appears.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R6 enrollment | none | When suppressed readers exist, What changed shows "N new readings aren't compared yet" plus Mark as Reviewed; test it on the v1 upgrade path | keep as planned | investigate a silent first-launch enrollment write (needs a DECISIONS.md change) | defer |
+Question D7: see the AskUserQuestion copy below; the four options are as in the grid.
+Header: Enroll readers
+State: approved
+Actual answer: A) Apply this change (recommended), eng D7, 2026-10-19
+Accepted scope: When readers are suppressed, What changed shows "N new readings aren't compared yet" with Mark as Reviewed, including when the diff is otherwise empty. Tested on the v1 upgrade path. There is no silent enrollment write.
+History: none
+
+### R7: The Apple Intelligence reading also drops malformed entries
+Finding: OV-E2, P1, confidence 9/10. Settings.swift:39 `compactMap { ($0.value as? NSNumber)?.boolValue }`: `["123": 0, "456": "x"]` reads Off. Reviewer: Codex, verified by eng.
+Plan baseline: D6 names betaStatus, providers, hidden suggestions and blocked. `intelligenceOptedIn` is not named.
+Runtime evidence: Static read. Existing tests (CoreTests.swift:17) cover only valid numbers and absent keys.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R7 headline reader | drops non-numbers | Extend D6 to `intelligenceOptedIn`: any numeric key with a non-number value → nil (Unknown); mixed-validity fixtures in CoreTests | keep | investigate the real value shapes | defer |
+Header: AI opt-in
+State: approved
+Actual answer: A) Apply this change (recommended), eng D8, 2026-10-19
+Accepted scope: D6's rule extends to `SystemSettings.intelligenceOptedIn`: any numeric key with a non-number value gives nil (Unknown). Mixed-validity fixtures go in CoreTests, including `["123": 0, "456": "x"]` → nil.
+History: none
+
+### R8: A second notification path bypasses stabilization
+Finding: OV-E3, P2, confidence 9/10. AppModel.swift:381 calls `checkNotification()` after every refresh; it posts "Apple Intelligence preferences read as On" immediately with its own dedup (:576). Reviewer: Codex, verified by eng.
+Plan baseline: D5's gate covers only `notifyExposureChanges()`.
+Runtime evidence: Static read. A one-cycle On blip still notifies, and a sustained change can notify twice.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R8 producers | two independent | The AI-On warning also passes through `ExposureAlertGate` (2 cycles). When it fires, the change notification leaves out the Apple Intelligence row. One AppModel refresh-path test | keep | investigate | defer |
+Header: Two notifiers
+State: approved
+Actual answer: A) Apply this change (recommended), eng D9, 2026-10-19
+Accepted scope: The AI-On warning from `checkNotification()` also passes through `ExposureAlertGate` (2 cycles). When it fires, the change notification leaves out the Apple Intelligence row. One AppModel refresh-path test proves a single notification per event and none for a one-cycle blip.
+History: none
+
+### R9: Children of a parent that recovers from Unknown read as "added"
+Finding: OV-E4, P2, confidence 8/10. ExposureMap.swift:241 lists any row missing from the baseline as `.added`. Reviewer: Codex, verified by eng.
+Plan baseline: OV2 suppresses child "removed" rows when a parent turns Unknown. There's no rule for the reverse.
+Runtime evidence: Static read. Scenario: the baseline was saved while providers was Unknown, then providers became readable.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R9 recovery | children "added" | When the baseline's parent row was Unknown, its new children are listed under the parent's "can now be read" entry, not as "added". Against a known-empty parent they stay "added". Unit test for both | keep | investigate | defer |
+Header: Unknown recovery
+State: approved
+Actual answer: A) Apply this change (recommended), eng D10, 2026-10-19
+Accepted scope: When the baseline's parent row was Unknown, its new child rows are listed under the parent's "can now be read" entry, not as "added". Against a known-empty parent they stay "added". Unit tests cover both.
+History: none
+
+### R10: Correct D6's "absent key = None" preserve rule
+Finding: OV-E5, P1, confidence 9/10. ExposureMap.swift:186-188 returns `settings.isEmpty ? [] : nil`: a non-empty provider domain without `externalProviders` is Unknown today. ExposureMap.swift:122: an absent suggestions key is nil (Unknown) today. Reviewer: Codex, verified by eng.
+Plan baseline: D6 (approved) preserves "a present domain with the key absent is []/None". That contradicts the code, so implementing it would turn missing evidence into "None".
+Runtime evidence: Static read, as quoted.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R10 absence rule | D6 wording | Replace it with today's per-reader behaviour: providers = `[]` only for an empty domain, otherwise nil; suggestions absent = nil; betaStatus no record = nil; blocked = no forced keys means `[]`. Table tests per reader. D6's malformed-data rule unchanged | keep D6 wording | investigate | defer |
+Header: Absence rule
+State: approved
+Actual answer: A) Apply this change (recommended), eng D11, 2026-10-19
+Accepted scope: D6's "absent key = None" sentence is replaced with today's per-reader behaviour: providers = `[]` only for an empty domain, otherwise nil; an absent suggestions key = nil; betaStatus with no record = nil; blocked with no forced keys = `[]`. Table tests cover each reader. D6's malformed-data rule is unchanged.
+History: D6 approved "absent key = None" based on an incorrect premise from eng Section 3.
+
+Approval readiness: PASS. Checked R1 (D2), R2 (D3), R3 (D4), R4 (D5), R5 (D6, partly superseded by R10), R6 (D7), R7 (D8), R8 (D9), R9 (D10) and R10 (D11), all approved with option A on 2026-10-19. The structure is A from eng D1. No TODOs were proposed.
+
+### NOT in scope
+- Shareable exposure report export: deferred by CEO D5, tracked in IMPLEMENTATION_PLAN.md.
+- Profile name, organization and date: root-only (CEO D8), tracked in IMPLEMENTATION_PLAN.md.
+- A Full Disk Access prompt for per-app App Access: those rows stay Unknown with a link.
+- Silent enrollment of new readers on first launch: rejected in favour of a visible prompt (D7), because it would add a baseline write outside Mark as Reviewed.
+- `O_NOFOLLOW` on baseline reads: suppressed finding (confidence 4/10), because the 0700 directory already limits it to the same user.
+
+### What already exists
+- `ExposureReader` and `ExposureState.sections` (ExposureMap.swift:6-224): extended with reader IDs and isUnknown, not rebuilt.
+- `ExposureBaseline` load/save (ExposureMap.swift:254-298): moves behind `AppDataFile` (CEO 5A). `OperationJournal` keeps its own append, `flock` and `O_NOFOLLOW` code because its contract differs.
+- `ExposureChange.between` (ExposureMap.swift:236): extended for reader-ID suppression (OV1) and Unknown recovery (D10).
+- `notifyExposureChanges()` and `checkNotification()` (AppModel.swift:502, :576): both now feed `ExposureAlertGate` (D5, D9).
+- `previewExport()` (AppModel.swift:951): extended (CEO 8A).
+- `openSystemURL` (AppModel.swift:935): reused for pane links; path text added (CEO 2A).
+- The `captureExposure` injection (AppModel.swift:201): reused as the test seam.
+- `build.sh` and `notarize.sh`: `make-dmg.sh` follows their `usage()` and env-variable pattern (D2).
+
+### Diagrams
+Inline comment diagrams belong in `ExposureAlertGate` (state: pending → stable → announced, plus the reset on review) and `ExposureChange.between` (suppressed / recovered / added / changed / removed).
+
+```
+Alert gate per signature:  seen once ─▶ pending ─(same next cycle)─▶ announce ─▶ announced
+                                │                                       │
+                                └─(differs next cycle)─▶ dropped        └─(Mark as Reviewed)─▶ cleared
+Diff row classification:   in baseline? ──no──▶ reader known? ──no──▶ suppressed ("not compared yet", D7)
+                                │                     └─yes─▶ parent Unknown in baseline? ─yes─▶ "can now be read" (D10)
+                                │                                        └─no─▶ added
+                                └─yes─▶ value equal? ─no─▶ changed (Unknown wording per OV2/6a)
+```
+
+### Failure modes
+| Codepath | Failure | Test | Handling | User sees |
+|---|---|---|---|---|
+| v1 → v2 baseline load | unmapped v1 label | v1 fixture + enum mapping test | suppression by reader ID | nothing false |
+| Model size walk | folder swapped mid-walk | temp-tree test | per-folder nil | "size unreadable" until Refresh |
+| `osBuild()` | sysctl fails | D4 test | confirmed answers show Unknown | "build could not be read" |
+| Readers | malformed plist | D6/D8 table tests | field nil | Unknown |
+| Alerts | flapping reading | gate tests + refresh-path test (D9) | 2-cycle gate | no notification |
+| Pane link | unknown pane ID | manual (VALIDATION.md) | path text (CEO 2A) | path to follow by hand |
+| make-dmg.sh | unstapled app | manual `--help` and refusal check | refuses | error message |
+
+Critical gaps: 0. Every failure is either visible to the user or tested.
+
+### Worktree parallelization strategy
+| Step | Modules touched | Depends on |
+|---|---|---|
+| Inventory spike and coverage table | docs | — |
+| AppDataFile, ExposureReaderID, baseline v2 | AISwitchCore | — |
+| Readers (OV2/D6/D8/D11), model assets, osBuild | AISwitchCore | ExposureReaderID |
+| ExposureChange suppression and recovery, ExposureAlertGate | AISwitchCore | baseline v2 |
+| Privacy map, Overview summary, enrollment line, both notifiers | AISwitch | all Core steps, coverage table |
+| make-dmg.sh | scripts | — |
+
+- Lane A: Core steps run in sequence, since they all touch `ExposureMap.swift`.
+- Lane B: inventory spike, then `make-dmg.sh` (independent).
+- Order: launch A and B together. Merge both. Then the AISwitch UI step.
+- Conflict flag: every Core step touches `ExposureMap.swift`, so don't split it across worktrees.
+
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific
+finding above. Run with Claude Code or Codex; checkbox as you ship.
+
+- [ ] **E1 (P1, human: ~1 h / CC: ~5 min)**: AISwitchCore: add the `ExposureReaderID` enum and use it in rows, baseline, v1 table and confirmed keys
+  - Surfaced by: Code Quality, R2 (D3)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: `swift test --filter ExposureMapTests`
+- [ ] **E2 (P1, human: ~3 h / CC: ~15 min)**: AISwitchCore: readers return nil for malformed data; keep the per-reader absence rules; include `intelligenceOptedIn`
+  - Surfaced by: Tests R5 (D6); Outside voice R7 (D8), R10 (D11)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitchCore/Settings.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift, Tests/AISwitchCoreTests/CoreTests.swift
+  - Verify: `swift test --filter 'ExposureMapTests|CoreTests'`; the existing tests :18-28, :50-57, :106-117 pass unchanged
+- [ ] **E3 (P1, human: ~2 h / CC: ~10 min)**: AISwitchCore: add `ExposureAlertGate` and route both notifiers through it
+  - Surfaced by: Code Quality R4 (D5); Outside voice R8 (D9)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: gate unit tests plus the AppModel refresh-path test
+- [ ] **E4 (P1, human: ~1 h / CC: ~5 min)**: AISwitchCore: in `ExposureChange.between`, classify children of a recovered Unknown parent as "can now be read"
+  - Surfaced by: Outside voice R9 (D10)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: `swift test --filter ExposureMapTests`
+- [ ] **E5 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the "N new readings aren't compared yet" line and review button when the diff is empty
+  - Surfaced by: Outside voice R6 (D7)
+  - Files: Sources/AISwitch/ExposureViews.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: v1-upgrade test; manual check in Privacy and Overview
+- [ ] **E6 (P2, human: ~30 min / CC: ~3 min)**: AISwitchCore: make confirmed answers fail closed on a nil build
+  - Surfaced by: Code Quality R3 (D4)
+  - Files: Sources/AISwitchCore/Settings.swift, ConfirmedSettings (build 13)
+  - Verify: unit test (build 13)
+- [ ] **E7 (P2, human: ~2 h / CC: ~10 min)**: scripts: add `make-dmg.sh` (sign, notarize and staple the DMG; `--help`; refuse an unstapled app)
+  - Surfaced by: Architecture R1 (D2)
+  - Files: scripts/make-dmg.sh, README.md, CLAUDE.md
+  - Verify: `./scripts/make-dmg.sh --help`; refusal on an ad-hoc build; Gatekeeper check on a downloaded DMG (release gate)
+
+### Completion summary
+- Step 0: Scope Challenge: scope accepted as-is (structure: smaller arrangement, D1).
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY: phase=eng rows=7/7 verdict=complete`); 1 unverified premise.
+- Architecture Review: 1 issue found (DMG packaging, D2).
+- Code Quality Review: 3 issues found (reader-ID enum D3, nil build D4, alert gate D5).
+- Test Review: diagram produced; 20 proposed-code gaps covered by the test plan; 1 regression contract (D6).
+- Performance Review: 0 issues found.
+- NOT in scope: written.
+- What already exists: written.
+- TODOS.md updates: 0 items proposed to the user.
+- Failure modes: 0 critical gaps flagged.
+- Unresolved decisions: 0 in this review.
+- Outside voice: Codex (gpt-6-astra) completed, 5 findings, all accepted (D7–D11). One of them corrected a wrong premise of mine in D6.
+- Parallelization: 2 lanes, 2 parallel / 1 sequential.
+- Lake Score: 2/10 (D8 and D11 picked 10/10 options; the other eight picked 9/10 options).
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 (logged on branch gitignore-gstack) | CLEAR | 5 proposals, 4 accepted, 1 deferred |
+| Outside Review | Codex via `/plan-ceo-review` and `/plan-eng-review` | Independent 2nd opinion | 2 | completed | CEO: 9 findings (7 decided, OV1–OV7); Eng: 5 findings, all accepted (D7–D11) |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN (mapped work, all approved) | 5 issues, 0 critical gaps |
+| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+
+- **OUTSIDE COVERAGE:** Codex, plan-review phase, completed for both the CEO and the Eng review. Eng pass: 5 findings (2 High, 3 Medium), all verified against code and accepted.
+- **CROSS-MODEL:** Codex and the native review agreed on reader honesty (OV2 / D6). Codex found what the native review missed: the headline Apple Intelligence reader (D8), the second notifier (D9), Unknown recovery (D10), enrollment reachability (D7), and a wrong premise in D6 (D11).
+- **VERDICT:** CEO CLEARED. Eng review complete, with all findings converted into approved tasks E1–E7. Status is issues_open because the findings are mapped work, not open questions. Design review is recommended before the build-12 UI work.
+
+NO UNRESOLVED DECISIONS
