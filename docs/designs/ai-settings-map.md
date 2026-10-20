@@ -77,7 +77,7 @@ It stays read-only, so an IT admin, a privacy consultant, or a household can rel
      - per row: a stable reader ID (not the display label, so a renamed label keeps its answer), value, date, and the macOS build (`osBuild`) when it was answered
    - **File rules (same as the baseline):**
      - Written only while `canWrite`.
-     - If corrupt, unreadable, or showing a version or UID mismatch, it fails closed: all rows read Unknown and the file is never overwritten until the user answers again.
+     - If corrupt, unreadable, or showing a version or UID mismatch, it fails closed: confirmed answers read Needs checking (observed readings are unaffected) and the file is never overwritten until the user answers again (design 5A).
      - Never stored in the operation journal; this is not an OS mutation.
      - Shown in the diagnostic preview.
    - **Display.** "You confirmed Off on 18 Oct". Never shown as observed, never counted as an observed Off.
@@ -92,13 +92,13 @@ It stays read-only, so an IT admin, a privacy consultant, or a household can rel
      - No new rate limit is added; signature deduplication already prevents repeats.
    - **Changes.**
      - (a) Changes between Unknown and a value are listed and worded "could no longer be read" or "can now be read". They never read as On or Off.
-     - (b) The body names at most two labels and their new readings, for example "Apple Intelligence reads On". It never claims an effect.
+     - (b) The body names at most two labels and their new readings, for example "Apple Intelligence reads as On", then "and N more" (design 12A). It never claims an effect.
      - (c) Only a change in model folder count is included (item 2).
      - (d) **New readers are not reported as "added".** Every row carries a stable reader ID, and the baseline stores the set of reader IDs it observed. At read time, What changed suppresses rows whose reader ID is absent from that set, for example the model-count row the first time it appears. Nothing is written to suppress them; the baseline is still written only on first launch and on Mark as Reviewed. Per-provider rows from a known reader, such as a newly listed "<provider> can be used in" row, are still reported as "added". Today `ExposureChange.between` (ExposureMap.swift:236) suppresses an added row only when its value is "None", so this changes.
 
    | Before → After | Listed in What changed | Notification wording |
    |---|---|---|
-   | Off → On, On → Off | yes | "<label> reads <value>" |
+   | Off → On, On → Off | yes | "<label> reads as <value>" |
    | value → Unknown | yes | "<label> could no longer be read" |
    | Unknown → value | yes | "<label> can now be read: <value>" |
    | confirmed answer changes | no | none |
@@ -115,7 +115,7 @@ It stays read-only, so an IT admin, a privacy consultant, or a household can rel
 8. **Profile blocks, fallback only (D8).** Each profile-originated block row shows:
    - "Restricted by a configuration profile"
    - a "Review in System Settings › Device Management" link
-   - "Installed by RemoveMacAI" when the readable forced marker value identifies it
+   - "RemoveMacAI marker found" when the readable forced marker value identifies it (design 9A; the marker does not prove who installed the profile)
 
    No profile name, organization, or date, no `profiles` subprocess, no elevation.
 
@@ -180,7 +180,7 @@ Build 13 needs:
 Both builds: record a manual check in VALIDATION.md. Each pane link on the verified build lands on the named pane, and VoiceOver reads the path text.
 
 ## Placement (decision 11A)
-Overview keeps one screen. It adds a one-line summary, such as "9 settings: 4 On, 3 Off, 2 Unknown · Review", that links to Privacy. Privacy holds the full map: every row with its path and link, the models-on-disk block, the version banner, and the guided-review entry point.
+Overview keeps one screen. It adds a one-line summary, such as "9 settings: 4 On, 3 Off, 2 Unknown · Review", that links to Privacy. Privacy holds the full map: every row with its path and link, the models-on-disk block, the version banner, and the guided-review entry point. The design review (2026-10-20, decisions 1A and 2A) fixes the order and the summary's buckets; see "Design review" below.
 
 ## Sequencing (D9: two builds)
 - **Build 12:**
@@ -192,9 +192,9 @@ Overview keeps one screen. It adds a one-line summary, such as "9 settings: 4 On
   - Models on disk.
   - Profile-block rows.
   - Validate v1→v2 loading on the owner's real baseline before notarizing.
+  - The alert-wording transitions and notification copy (moved from build 13 by design 12A, so both notifiers ship one contract with the gate).
 - **Build 13:**
   - The guided review and `confirmed-settings.json`.
-  - The alert-wording transitions.
   - Then the release gates.
 
 ## Release gates (track in IMPLEMENTATION_PLAN.md, not feature scope)
@@ -614,7 +614,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
 - [ ] **E5 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the "N new readings aren't compared yet" line and review button when the diff is empty
   - Surfaced by: Outside voice R6 (D7)
   - Files: Sources/AISwitch/ExposureViews.swift, Tests/AISwitchTests/AppModelTests.swift
-  - Verify: v1-upgrade test; manual check in Privacy and Overview
+  - Verify: v1-upgrade test; manual check on Overview (What changed renders only there; design 4A)
 - [ ] **E6 (P2, human: ~30 min / CC: ~3 min)**: AISwitchCore: make confirmed answers fail closed on a nil build
   - Surfaced by: Code Quality R3 (D4)
   - Files: Sources/AISwitchCore/Settings.swift, ConfirmedSettings (build 13)
@@ -640,18 +640,281 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
 - Parallelization: 2 lanes, 2 parallel / 1 sequential.
 - Lake Score: 2/10 (D8 and D11 picked 10/10 options; the other eight picked 9/10 options).
 
+## Design review (2026-10-20)
+
+Reviewed by /plan-design-review against DESIGN.md on branch `ai-settings-map-plan`. Text-only: the gstack designer had no OpenAI key, so no mockups were generated. Outside voices: Codex (12 findings) and an independent Claude subagent (12 findings), merged into 13 issues. Each decision below was approved individually.
+
+### Screen structure (1A)
+```
+OVERVIEW (unchanged order, one addition)          PRIVACY (new order)
+┌──────────────────────────────────────┐          ┌──────────────────────────────────────┐
+│ Understand this Mac                  │          │ Privacy                              │
+│ [What changed, when it leads]        │          │ ⓘ macOS 27.1 hasn't been checked…    │ ← 10A, only when unverified
+│ What AI can reach · Observed 14:32   │          │ AI settings on this Mac · Observed …  │
+│  summary sentence (.title3)          │          │  ▸ Apple Intelligence & Siri         │ ← pane group: headline,
+│  Observed: 4 On, 3 Off · 2 you       │ ← 2A     │    System Settings › Apple Int… Open │   path caption, one link (13A)
+│   confirmed · 3 need checking        │          │    rows (8A)                         │
+│  Readings not checked for macOS 27.1 │ ← 10A    │  ▸ Screen Time › Content & Privacy   │
+│  See all AI settings in Privacy      │ ← link   │  ▸ Device Management                 │
+│  [reach map groups, unchanged]       │          │ Check Settings AI Switch Can't Read… │ ← 7A entry + count (build 13)
+│ [What changed, when it follows]      │          │ AI asset folders on disk             │ ← 3A
+└──────────────────────────────────────┘          │ Siri (control only, no reading)      │
+                                                  │ Mac privacy permissions              │
+                                                  │ AI Switch data                       │
+                                                  └──────────────────────────────────────┘
+```
+- Overview keeps the build 11 reach map as its anchor. The count line sits directly under the map's summary sentence, in `.callout` and secondary, and wraps rather than truncating. "See all AI settings in Privacy" is a `.link` button that selects Privacy.
+- Privacy's Apple Intelligence reach block folds into the map's first pane group. The Siri block keeps only its control (Set Siri Preference…, recovery link); its reading lives in the map, so Siri never reads twice.
+- DESIGN.md's "Relations Across Surfaces → Privacy" and "Exposure Map" paragraphs are amended in build 12 to match.
+
+### Summary buckets (2A)
+- The count line counts only a pinned list of binary On/Off settings, taken from the approved coverage table (OV7). Provider lists, profile keys, hidden apps and folder counts are excluded.
+- There are five exclusive buckets: Observed On, Observed Off, You confirmed (build 13), Needs checking, and Unknown.
+  - Needs checking means not readable by AI Switch by design (App Access, declarative state). It leads to the guided review.
+  - Unknown means a reader failed.
+- An empty bucket is omitted. Wording example: "Observed: 4 On, 3 Off · 2 you confirmed · 3 need checking · 1 Unknown".
+- "Needs checking" is a new reading state for rows and tests. Its provenance symbol is `magnifyingglass`.
+
+### Row anatomy and provenance (8A)
+- **Line 1:** the setting name (`.body`) leading, the reading trailing, aligned on the first baseline (`EvidenceValue`).
+- **Line 2** (`.caption`, secondary): a provenance symbol and word, then any material limitation.
+
+  | Provenance | Symbol | Word |
+  |---|---|---|
+  | Observed | `eye` | Observed |
+  | You confirmed | `person.crop.circle.badge.checkmark` | You confirmed · 18 Oct |
+  | Profile | `lock.shield` | Set by a profile |
+  | Needs checking | `magnifyingglass` | Needs checking |
+  | Unknown | `questionmark.circle` | Unknown |
+- **Conflict:** the observed value shows first, then an orange `exclamationmark.triangle` caption: "Differs from what you confirmed on 18 Oct".
+- Raw preference keys sit in a `DisclosureGroup`. There is no `GroupBox` per row; native separators only.
+- `ExposureRow` gains a provenance parameter, so its VoiceOver label stops hard-coding "observed" (ExposureViews.swift:412).
+
+### Pane links (13A)
+- Each pane group has a headline, a path caption ("System Settings › Screen Time › Content & Privacy") and one link named for its destination ("Open Screen Time Settings…").
+- A row in a deeper sub-pane adds its own path caption.
+- An unverified link opens System Settings, and the path names the pane (decision 2A still holds).
+
+### AI asset folders on disk (3A)
+- **Summary line:** "28 folders · at least 8.9 GB measured · 6 can't be measured".
+- **Caption:** "Presence on disk doesn't show whether a feature is on or in use."
+- One phrase everywhere: "can't be measured". This replaces "size unreadable" and "unreadable".
+- **Show folders** (DisclosureGroup): one row per folder with a pinned display name next to the raw folder name. The names are rechecked after OS updates, like Catalog.swift.
+- **Refresh** remeasures sizes. An ordinary refresh updates only the count (OV5).
+
+### Enrollment state (4A, Overview only)
+- When readers are suppressed, the checkmark status is replaced with an `info.circle` line: "3 new readings aren't compared yet. Marking as reviewed includes them in future comparisons; no settings change."
+- A "Show them" disclosure names the readings.
+- It joins Overview's next step after pending recovery and active work.
+- After review: "3 readings included in future comparisons". Focus stays in place.
+
+### Guided review sheet (6A, 7A; build 13)
+- **Entry:** "Check Settings AI Switch Can't Read…", with a count ("3 to check · 2 confirmed"). The sheet says that answers record what you saw and change no settings. Mark as Reviewed keeps its baseline meaning only.
+- **Step content:**
+  - "Step 2 of 5" and the setting name
+  - a one-line look-for instruction, written per setting during the inventory spike
+  - the path
+  - "Open <pane>…", which doesn't advance the step
+  - On / Off / Not sure with no default. App Access uses "Did any app have access? Yes / No / Not sure".
+- **Controls:** Back, Skip, and Done for Now (Esc). Return never picks an answer.
+- **Saving:** an answer is saved before the step advances. "Not sure" saves nothing and counts as visited, not answered. Resume goes to the first unvisited step.
+- **Completion:** "5 checked: 3 confirmed, 2 still need checking. Answers expire after a macOS update."
+- **No eligible steps:** the entry is hidden.
+- **Disabled:** while `!canWrite` or when the build is nil, the entry is disabled with a `disabledReason`.
+
+### Answer-loss messages (5A; build 13)
+Callout lines beside the review entry:
+
+| Cause | Message |
+|---|---|
+| Expiry | "Your answers from 18 Oct expired after the macOS update." |
+| Nil build | "AI Switch can't read this macOS build, so answers can't be saved or shown." |
+| Corrupt file or UID mismatch | "Saved answers couldn't be read; answering again replaces them." |
+| Failed save | The sheet stays on the step with the selection intact: "Your answer wasn't saved. Try again." |
+
+Observed readings never depend on the answers file.
+
+### Profile rows (9A)
+- The node state reads "Restricts these features", next to the caption "Effect on macOS <running major> isn't verified".
+- Chips use `nosign` in the dormant (dashed) style instead of strikethrough.
+- Marker text: "RemoveMacAI marker found".
+- **Empty state:** the display reads "No forced restrictions found", never "unrestricted". The stored value stays "None", so What changed reports no false change.
+- "Download server set by a profile" stays.
+- The Device Management link uses the path-text fallback.
+- DESIGN.md's profile-chip sentence is amended.
+
+### Version notice (10A)
+- **Privacy:** an `info.circle` Label with a secondary symbol and primary text, above the map: "macOS 27.1 hasn't been checked with AI Switch; some readings may be incomplete."
+- **Overview:** a caption under the count line: "Readings not checked for macOS 27.1".
+- It can't be dismissed. VoiceOver reads it before the rows.
+- It stays distinct from What changed's "macOS build changed since your review".
+
+### Notifications (12A; moved to build 12)
+- **Change notification title:** unchanged, "N AI changes since your last review".
+- **Body:** up to two readings, then "and N more", for example "Siri reads as On; Writing Tools can now be read: Off; and 3 more."
+- Unknown wording appears only in the body. Folder counts are "AI asset folders", never "models".
+- The AI-On notification copy is unchanged.
+- Clicking either notification opens the workspace on Overview with What changed leading. It marks nothing reviewed.
+
+### Accessibility and minimum width (11A)
+- **VoiceOver:**
+  - Row order: name, reading, provenance, limitation.
+  - Links are named by destination. Pane groups and blocks are headers.
+  - The count line is spoken in full ("4 observed On, 3 observed Off, …").
+  - An unchanged refresh announces nothing. A saved answer posts one coalesced announcement.
+- **Sheet:**
+  - Initial focus is on the step heading.
+  - Tab reaches the answers, Back, Skip and Done. Esc means Done for Now. Return never answers.
+  - Returning from System Settings keeps the step and focus.
+- **At the 840-point minimum width:** the reading and actions stack before text truncates, and paths wrap.
+- **Reduce Motion:** review steps change by opacity only, over 0.15 s.
+- **Recording:** the packaged-app checks (keyboard, VoiceOver, minimum size, long labels, light and dark, Increase Contrast, Reduce Motion) are recorded in VALIDATION.md for each build.
+
+### Interaction states
+| Feature | Loading | Empty | Error | Success | Partial |
+|---|---|---|---|---|---|
+| Settings map | "Reading observed AI settings…" (existing ProgressView) | n/a (pinned rows always render) | Row reads Unknown (reader failed) | Observed or confirmed readings | Mixed buckets, as counted by 2A |
+| Overview count line | Hidden until the first read | All rows need checking: "3 need checking", no On/Off buckets | n/a | Bucket line | Version caption when unverified |
+| Asset folders | "Measuring…", Refresh disabled, previous values and time kept | "0 folders" (not Unknown) | "Folders couldn't be listed" (Unknown) | Summary line | "6 can't be measured" next to the total |
+| Enrollment | n/a | Normal What changed states | n/a | "3 readings included in future comparisons" | Enrollment line plus a real diff: diff first, then the line |
+| Guided review | n/a | Entry hidden | Save failed: stay on the step | Completion summary | "N of M confirmed" with "still need checking" |
+| Confirmed answers | n/a | Needs checking | Messages from 5A | "You confirmed Off · 18 Oct" | Conflict caption (8A) |
+
+### Journey storyboard
+| Step | User does | User feels | Specified by |
+|---|---|---|---|
+| 1 | Opens Overview | "What's on?" | Reach map + count line (1A, 2A) |
+| 2 | Follows "See all AI settings in Privacy" | Curious | Privacy order (1A) |
+| 3 | Sees "3 need checking" | Mild unease | Buckets (2A), entry name (7A) |
+| 4 | Starts the check, opens a pane | Guided | Step kept on return (6A, 11A) |
+| 5 | Answers | In control | No default; save before advancing (6A, 5A) |
+| 6 | Finishes | Done, with known limits | Completion summary (6A) |
+| 7 | Returns after a macOS update | Not misled | Expiry message (5A), version notice (10A) |
+
+### Pass 4 evidence
+- Classifier: OPERATE (app UI).
+- Hard rejections: none.
+- Litmus:
+  1. Product identity: YES.
+  2. One anchor: YES after 1A (Overview's reach map).
+  3. Scannable by headings: YES after 1A and 13A.
+  4. One job per section: YES after 1A.
+  5. Cards necessary: NO, and none are planned.
+  6. Motion: state feedback only.
+  7. Premium without shadows: YES (native).
+
+### NOT in scope (design)
+- Visual mockups. The designer needs an OpenAI key (`~/.claude/skills/gstack/design/dist/design setup`); run /design-shotgun later if wanted.
+- Any DESIGN.md colour or typography change. The review kept the native system.
+
+### What already exists (design)
+- `EvidenceValue` and `block()` (WorkspaceView.swift); `ReachConnection`, `ReachChip` and `ChangedTag`; `SettingsPaneLink`; `WhatChangedView`.
+- `AdaptiveActions` (ViewThatFits); `RecoveryStorageNotice`; `.disabledReason`.
+- DESIGN.md message severities and its Reduce Motion timings.
+
+## Implementation Tasks (design review)
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship. Ratio assumption: UI features ~30×.
+
+- [ ] **T1 (P1, human: ~3 h / CC: ~10 min)**: AISwitch: reorder Privacy, fold the Apple Intelligence block into the map, and make Siri control-only; add the Overview count line and link
+  - Surfaced by: Pass 1, issue 1 (1A)
+  - Files: Sources/AISwitch/WorkspaceView.swift, Sources/AISwitch/ExposureViews.swift, DESIGN.md
+  - Verify: packaged-app check of both sections; DESIGN.md paragraphs updated
+- [ ] **T2 (P1, human: ~2 h / CC: ~10 min)**: AISwitchCore: add the "Needs checking" state, the pinned binary set and the five-bucket summary
+  - Surfaced by: Pass 1, issue 2 (2A)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/ExposureViews.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: bucket tests (exclusive, empty omitted, excluded kinds); `swift test --filter ExposureMapTests`
+- [ ] **T3 (P1, human: ~3 h / CC: ~10 min)**: AISwitch: add the settings row with provenance key, conflict caption, raw-key disclosure, and a provenance-aware `ExposureRow` label
+  - Surfaced by: Pass 4, issue 8 (8A)
+  - Files: Sources/AISwitch/ExposureViews.swift
+  - Verify: VoiceOver spot check; the label no longer hard-codes "observed"
+- [ ] **T4 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add pane groups with a path caption and one destination-named link
+  - Surfaced by: Pass 7, issue 13 (13A)
+  - Files: Sources/AISwitch/ExposureViews.swift
+  - Verify: each link lands on its pane (VALIDATION.md); VoiceOver names the destination
+- [ ] **T5 (P1, human: ~2 h / CC: ~10 min)**: AISwitch: build the asset-folder block with its summary, caption, states and pinned names
+  - Surfaced by: Pass 2, issue 3 (3A)
+  - Files: Sources/AISwitch/WorkspaceView.swift, Sources/AISwitchCore/ExposureMap.swift
+  - Verify: Measuring, 0-folder and listing-failure states; temp-tree test
+- [ ] **T6 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitch: add the enrollment state in What changed and Overview's next step
+  - Surfaced by: Pass 2, issue 4 (4A)
+  - Files: Sources/AISwitch/ExposureViews.swift, Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: v1-upgrade test shows the enrollment line and no checkmark; next-step order test
+- [ ] **T7 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: change profile-row wording, use dashed nosign chips, display-only empty text, and amend DESIGN.md
+  - Surfaced by: Pass 5, issue 9 (9A)
+  - Files: Sources/AISwitch/ExposureViews.swift, DESIGN.md
+  - Verify: the stored value stays "None" (no What changed diff); `swift test`
+- [ ] **T8 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the version notice in Privacy and its caption on Overview
+  - Surfaced by: Pass 5, issue 10 (10A)
+  - Files: Sources/AISwitch/WorkspaceView.swift, Sources/AISwitch/ExposureViews.swift
+  - Verify: unit test with a stubbed unverified version; VoiceOver reads it first
+- [ ] **T9 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitch: apply the notification copy matrix and the click destination in build 12
+  - Surfaced by: Pass 7, issue 12 (12A)
+  - Files: Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: body test for 1, 2 and more than 2 changes and Unknown wording; the click opens Overview without reviewing
+- [ ] **T10 (P1, build 13, human: ~6 h / CC: ~20 min)**: AISwitch: build the guided review sheet (steps, Not sure semantics, completion, entry label and count)
+  - Surfaced by: Pass 3, issues 6 and 7 (6A, 7A)
+  - Files: Sources/AISwitch (new view), Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: `testGuidedReviewResumesAtFirstUnansweredRow` extended for Not sure; keyboard check
+- [ ] **T11 (P1, build 13, human: ~1.5 h / CC: ~8 min)**: AISwitch: add the answer-loss messages and keep observed readings independent of the answers file
+  - Surfaced by: Pass 2, issue 5 (5A)
+  - Files: Sources/AISwitch (review entry), Sources/AISwitchCore (ConfirmedSettings)
+  - Verify: tests for expiry, nil build, corrupt file and failed save
+- [ ] **T12 (P1, human: ~1 h per build / CC: ~5 min)**: VALIDATION.md: record the accessibility and minimum-width acceptance checks for each build
+  - Surfaced by: Pass 6, issue 11 (11A)
+  - Files: VALIDATION.md
+  - Verify: each check is recorded with build, date and result
+
+## Design Review Completion Summary
+```
+  +====================================================================+
+  |         DESIGN PLAN REVIEW — COMPLETION SUMMARY                    |
+  +====================================================================+
+  | System Audit         | DESIGN.md present; UI in builds 12–13      |
+  | Step 0               | 4/10; all 7 passes                          |
+  | Pass 1  (Info Arch)  | 3/10 → 8/10 after fixes                     |
+  | Pass 2  (States)     | 3/10 → 8/10 after fixes                     |
+  | Pass 3  (Journey)    | 3/10 → 9/10 after fixes                     |
+  | Pass 4  (AI Slop)    | 5/10 → 9/10 after fixes                     |
+  | Pass 5  (Design Sys) | 6/10 → 9/10 after fixes                     |
+  | Pass 6  (Responsive) | 3/10 → 8/10 after fixes                     |
+  | Pass 7  (Decisions)  | 2 resolved, 0 deferred                      |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (2 items)                           |
+  | What already exists  | written                                     |
+  | TODOS.md updates     | 0 items proposed                            |
+  | Approved Mockups     | 0 generated (no OpenAI key), 0 approved     |
+  | Decisions made       | 13 added to plan                            |
+  | Decisions deferred   | 0                                           |
+  | Overall design score | 3/10 → 8/10                                 |
+  +====================================================================+
+```
+Remaining gaps below 10:
+- Pass 1, Pass 2 and Pass 6 stay at 8 until the packaged-app checks run and the coverage table pins the real rows.
+- No visual mockup exists yet.
+
+Unresolved decisions: none.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 1 (logged on branch gitignore-gstack) | CLEAR | 5 proposals, 4 accepted, 1 deferred |
-| Outside Review | Codex via `/plan-ceo-review` and `/plan-eng-review` | Independent 2nd opinion | 2 | completed | CEO: 9 findings (7 decided, OV1–OV7); Eng: 5 findings, all accepted (D7–D11) |
+| Outside Review | Codex via `/plan-ceo-review`, `/plan-eng-review`, `/plan-design-review` | Independent 2nd opinion | 3 | completed | CEO: 9 findings (OV1–OV7); Eng: 5 findings (D7–D11); Design: 12 findings, merged into issues 1–13 |
 | Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN (mapped work, all approved) | 5 issues, 0 critical gaps |
-| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| Design Review | `/plan-design-review` | UI/UX gaps | 1 | ISSUES OPEN (mapped work, all approved) | score: 3/10 → 8/10, 13 decisions |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** Codex, plan-review phase, completed for both the CEO and the Eng review. Eng pass: 5 findings (2 High, 3 Medium), all verified against code and accepted.
-- **CROSS-MODEL:** Codex and the native review agreed on reader honesty (OV2 / D6). Codex found what the native review missed: the headline Apple Intelligence reader (D8), the second notifier (D9), Unknown recovery (D10), enrollment reachability (D7), and a wrong premise in D6 (D11).
-- **VERDICT:** CEO CLEARED. Eng review complete, with all findings converted into approved tasks E1–E7. Status is issues_open because the findings are mapped work, not open questions. Design review is recommended before the build-12 UI work.
+- **OUTSIDE COVERAGE:**
+  - Design phase: Codex completed, 12 findings (8 High, 4 Medium), no hard rejections.
+  - Native coverage: an independent Claude subagent (in-host) completed 12 findings, 2 of them Critical.
+  - Mockups: unavailable (no OpenAI key for the gstack designer).
+- **CROSS-MODEL:**
+  - Codex and the subagent agreed on the top issues: the two maps' hierarchy, the summary's denominator, the guided-review flow, provenance overclaiming, and accessibility gaps.
+  - Only the subagent flagged the hard-coded "observed" VoiceOver label (verified at ExposureViews.swift:412).
+  - Only Codex flagged the build 12/13 notification-wording split.
+- **VERDICT:**
+  - CEO cleared.
+  - Eng and Design reviews are complete; all findings are approved tasks (E1–E7, T1–T12). Their status is issues_open because the findings are mapped work, not open questions.
+  - Eng review required: the design decisions add T2 (a new reading state) and T6 (next-step order), which eng should re-check.
 
 NO UNRESOLVED DECISIONS
