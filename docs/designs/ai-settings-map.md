@@ -894,27 +894,368 @@ Remaining gaps below 10:
 
 Unresolved decisions: none.
 
+## Eng re-check after design review (2026-10-20)
+
+Target: `docs/designs/ai-settings-map.md`, focus T2, T6, T7, T9 against E1–E7. Structure: eng D1 (smaller arrangement) still applies; the design pass added no Core types. No commits on origin/main since 2026-10-19 touch Sources/.
+
+### R11: One "review pending" predicate
+Finding: re-check 1, P2, confidence 9/10, AppModel.swift:303 `if !exposureChanges.isEmpty || exposureBaselineProblem != nil { return .reviewChanges }`, WorkspaceView.swift:146 `let pending = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil`, :155-156 (same expression twice), reviewer: eng re-check.
+Plan baseline: design 4A (approved) adds enrollment to Overview's next step and What changed's lead.
+Runtime evidence: static read; the same predicate appears in 3 places across 2 files.
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R11 predicate | duplicated ×3 | `AppModel.exposureReviewPending` (changes, baseline problem, or suppressed readers > 0) used by nextStep and Overview's lead logic; one AppModel test covers all three inputs | add the enrollment term to each of the 3 copies |
+Question D1:
+D1 — Should "review pending" become one property before enrollment is added?
+Project/branch/task: ai-settings-map-plan; design 4A enrollment state (T6).
+ELI10: Whether What changed leads Overview and owns the next step is decided by the same condition written out three times (AppModel.swift:303, WorkspaceView.swift:146 and :155-156). Design 4A adds a third trigger: new readings not compared yet. If one copy misses it, the enrollment line shows but Overview's layout or next step disagrees with it.
+Stakes if we pick wrong: Overview shows the enrollment line below the map with a competing next step, or leads with it but gives no action.
+Recommendation: A because one property makes the three uses agree by construction, and one test covers it (explicit over clever; DRY with a real reliability gain).
+Completeness: A=9/10, B=6/10
+Header: Pending rule
+Options:
+A) One property (recommended)
+Add `exposureReviewPending` to AppModel (changes non-empty, baseline problem, or suppressed readers > 0); nextStep and Overview's lead/onAppear/onChange use it. One AppModel test covers each input. Saves ~3 duplicated lines. human ~30 min / CC ~3 min. Risk low.
+B) Edit each copy
+Add the suppressed-readers term to all three expressions. human ~15 min / CC ~2 min. Risk medium: a missed copy desynchronizes layout and next step.
+
+State: approved
+Actual answer: A) One property (recommended), re-check D1, 2026-10-20
+Accepted scope: Add `AppModel.exposureReviewPending` (exposure changes non-empty, a baseline problem, or suppressed readers > 0). `nextStep` and Overview's lead, `onAppear` and `onChange` use it instead of their copies. One AppModel test covers each of the three inputs.
+History: none
+
+### R12: Where "Needs checking" and the summary buckets live
+Finding: re-check 2, P2, confidence 8/10, ExposureMap.swift:40 `public struct Row: Equatable, Sendable {` (rows carry label/value/nested; plan 1A adds only `readerID` and `isUnknown`), reviewer: eng re-check.
+Plan baseline: design 2A (approved) adds a "Needs checking" state and five exclusive buckets over a pinned binary set; eng D3 (approved) made `ExposureReaderID` an enum.
+Runtime evidence: static read; no per-reader metadata exists today, and `ExposureMapView.summary` (ExposureViews.swift:138) builds the sentence in the view.
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R12 home | unspecified | Two static properties on `ExposureReaderID` (`countsInSummary`, `needsUserCheck`) plus a pure `ExposureSummary.buckets(rows:confirmed:)` in AISwitchCore, table-tested in ExposureMapTests | compute buckets in the view from label lists; "Needs checking" as a row value string |
+Question D2:
+D2 — Where do "Needs checking" and the summary buckets live?
+Project/branch/task: ai-settings-map-plan; design 2A five-bucket summary (T2).
+ELI10: The Overview count line puts each pinned On/Off setting in exactly one bucket, and some settings are "Needs checking" by design. That knowledge has to live somewhere. Put it on the reader-ID enum already approved in eng D3, with one pure counting function in the core module, and it can be tested with plain inputs. Put it in the view and it's matched by label strings, the same fragility D3 removed.
+Stakes if we pick wrong: a renamed label silently moves a setting between buckets, or double-counts a confirmed answer.
+Recommendation: A because it reuses the D3 enum and makes the buckets a five-line table test (every behavior tested; explicit over clever).
+Completeness: A=9/10, B=5/10
+Header: Bucket home
+Options:
+A) Enum + pure function (recommended)
+`ExposureReaderID.countsInSummary` and `.needsUserCheck`; `ExposureSummary.buckets(rows:confirmed:)` in AISwitchCore returns the five counts; view formats only. Tests: exclusivity, empty buckets omitted, excluded kinds, confirmed vs observed precedence. human ~1.5 h / CC ~8 min. Risk low.
+B) In the view
+Buckets computed in ExposureViews from label lists; "Needs checking" is a value string. human ~1 h / CC ~5 min. Risk medium: label coupling, view-only tests.
+
+State: approved
+Actual answer: A) Enum + pure function (recommended), re-check D2, 2026-10-20
+Accepted scope: `ExposureReaderID` gains `countsInSummary` and `needsUserCheck`. A pure `ExposureSummary.buckets(rows:confirmed:)` in AISwitchCore returns the five counts, and the view only formats them. Table tests in ExposureMapTests cover exclusivity, omitted empty buckets, excluded kinds, and confirmed-versus-observed precedence. This brings the new Core types to four (AppDataFile, ExposureAlertGate, ExposureSummary, ConfirmedSettings).
+History: none
+
+### Required work carried from approved decisions (no new choice)
+- **Notification click route (design 12A).** `AppDelegate` (AISwitchApp.swift:63) is only an `NSApplicationDelegate`, and nothing handles notification responses. It adopts `UNUserNotificationCenterDelegate` and sets itself as the center's delegate at launch. `didReceive` calls one AppModel entry point, which selects Overview, sets What changed to lead, and opens the workspace window. That entry point never marks anything reviewed. One AppModel test calls the entry point directly.
+- **Stored "None" for empty profile restrictions (design 9A).** ExposureMapTests:99 already shows that a "None" profile row adds no change. Extend :94 with an empty-list case asserting the observation value is still "None"; "No forced restrictions found" exists only in the view.
+- **Notification body (design 12A).** The body is built by a pure function next to `ExposureAlertGate` (eng D5), with table tests for 1, 2 and more than 2 changes and for Unknown transitions.
+
+### Test review (design additions)
+```
+CODE PATHS                                              USER FLOWS
+[+] AISwitchCore                                        [+] Overview after an app update
+  ├── ExposureSummary.buckets          [GAP] table test   ├── [GAP] enrollment line, no checkmark (extend E5 v1 test)
+  ├── ExposureReaderID.needsUserCheck  [GAP] covered by   └── [GAP] next step = review while only readers are new
+  │                                          buckets test
+  └── notification body builder        [GAP] table test [+] Notification click
+[+] AISwitch                                              └── [GAP] opens Overview, What changed leads, nothing reviewed
+  ├── AppModel.exposureReviewPending   [GAP] 3-input test
+  ├── notification response entry      [GAP] AppModel test
+  └── profile empty display            [★★ TESTED] ExposureMapTests:99 (extend :94 for stored "None")
+COVERAGE: 1/8 paths tested today | all 8 have a planned test above
+```
+
+### Outside voice (Codex, 2026-10-20), 6 findings, all verified against code
+
+### R13: One alert-gate input contract for both notifiers
+Finding: OV-R1, High→P1, confidence 9/10. AppModel.swift:576-578 `Guard.shouldNotify(keepOff: keepOff, optedIn: snapshot?.intelligence, os: os, lastNotifiedOS: ...)` watches current state; R4 defines the gate input as baseline changes only. Reviewer: Codex, verified by eng.
+Plan baseline: eng D5 (gate takes changes) and eng D9 (AI-On warning also passes through the gate, 2 cycles).
+Runtime evidence: static read. On first launch the baseline records On, so there is no diff, yet the warning must still fire.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R13 gate input | changes only | Gate takes one input per refresh: (current AI-On state, current changes). Each signal stabilizes over 2 cycles independently; tests: first-launch On warns after 2 cycles, enabling warnings with an unchanged On baseline warns, a 1-cycle On blip doesn't | keep changes-only input | investigate the AI-On path for ≤30 min, then re-ask | defer |
+Question D3:
+D3 — How does the alert gate handle the AI-On warning, which isn't a baseline change?
+Project/branch/task: ai-settings-map-plan; ExposureAlertGate (eng D5) and both notifiers (eng D9).
+ELI10: The AI-On warning fires when Apple Intelligence reads On and warnings are enabled. It doesn't depend on a difference from your last review. On first launch the baseline is recorded as On, so there's nothing for a changes-only gate to see, and the warning would never fire. The gate needs two inputs: what's on now, and what changed.
+Stakes if we pick wrong: the AI-On warning silently stops working on first launch, or when warnings are turned on, which is its main job.
+Recommendation: A because it keeps D9's single gate while preserving today's warning behavior, and adds the tests that catch the regression.
+Completeness: A=9/10, B=4/10, C=6/10, D=3/10
+Header: Gate inputs
+Options:
+A) Apply this change (recommended)
+Gate input = (AI-On state, changes) per refresh; each stabilizes 2 cycles; three tests (first launch, warnings enabled on unchanged On, 1-cycle blip). human ~1.5 h / CC ~8 min.
+B) Keep this row's current value
+Gate takes changes only; the AI-On warning would not fire without a baseline diff.
+C) Investigate before choosing
+Trace both notifier paths for ≤30 min and re-ask; no change approved.
+D) Defer this proposed change only
+Leave the gate contract unresolved for now.
+
+State: approved
+Actual answer: A) Apply this change (recommended), re-check D3, 2026-10-20
+Accepted scope: ExposureAlertGate takes one input per refresh: (current AI-On state, current changes). Each signal stabilizes over 2 cycles independently. Three tests: first-launch On warns after 2 cycles; enabling warnings against an unchanged On baseline warns; a 1-cycle On blip doesn't warn. Amends eng D5/D9 (E3).
+History: none
+
+### R14: Notification click survives a cold launch or closed window
+Finding: OV-R2, High→P1, confidence 9/10. AISwitchApp.swift:10 `WorkspaceView(model: model).onAppear { delegate.model = model }`; WorkspaceView.swift:87-88 installs `model.openWorkspace` on appear; WorkspaceView.swift:155 `.onAppear { changesLead = ... }` resets lead from current diffs. Reviewer: Codex, verified by eng.
+Plan baseline: design 12A (click opens Overview with What changed leading, nothing reviewed); re-check "required work" assumed a direct AppModel entry point suffices.
+Runtime evidence: static read. If the window has never appeared (cold launch from the notification, or the window closed), the delegate has no model and `openWorkspace` is nil; an old notification whose diff has since cleared would not lead with What changed.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R14 routing | direct entry point | AppDelegate holds the model from launch (set in AISwitchApp.init path, not on window appear); a retained `pendingNavigation` on AppModel is consumed when the workspace appears; What changed leads when the request is consumed, and if the diff has cleared it shows its normal settled status. Tests: request before window exists is consumed on appear; consumption never marks reviewed | keep direct entry point | investigate ≤30 min | defer |
+Question D4:
+D4 — How does a notification click reach Overview when the window isn't open yet?
+Project/branch/task: ai-settings-map-plan; design 12A click destination; AISwitchApp.swift and WorkspaceView.swift.
+ELI10: Today the app only learns its model and its "open window" action when the workspace window appears. If you click a notification while the window is closed, or the click launches the app, nothing is wired up yet, so the click can't open Overview. The fix stores the request ("go to Overview, What changed first") and acts on it as soon as the window appears.
+Stakes if we pick wrong: clicking the notification just activates the app, or opens the window on whatever section was last shown.
+Recommendation: A because a retained request works on cold launch and with the window closed, and it can be tested without UI.
+Completeness: A=9/10, B=5/10, C=6/10, D=3/10
+Header: Click route
+Options:
+A) Apply this change (recommended)
+AppDelegate gets the model at launch; AppModel keeps a pending navigation request, consumed when the workspace appears; never reviews. Two tests. human ~1.5 h / CC ~8 min.
+B) Keep this row's current value
+A direct AppModel entry point only; fails when the window isn't open.
+C) Investigate before choosing
+Probe cold-launch delegate wiring for ≤30 min and re-ask; no change approved.
+D) Defer this proposed change only
+Leave the click route unresolved.
+
+State: approved
+Actual answer: A) Apply this change (recommended), re-check D4, 2026-10-21
+Accepted scope: AppDelegate receives the model at launch, not on window appear, and sets itself as UNUserNotificationCenter's delegate. didReceive stores a pending navigation request on AppModel (Overview, What changed leads). The workspace consumes it when it appears or is already open. If the diff has since cleared, What changed shows its normal settled status. Consuming the request never marks anything reviewed. Two tests: a request made before the window exists is consumed on appear, and consumption leaves the baseline unchanged. Replaces the 'direct entry point' in the re-check's required work.
+History: none
+
+### R15: "Needs checking" rows stay out of the baseline
+Finding: OV-R3, Medium→P2, confidence 8/10. ExposureMap.swift:89-90 `sections.flatMap(\.rows).map { (label: $0.label, value: $0.value) }`: every map row becomes an observation and enters the baseline. Reviewer: Codex, verified by eng.
+Plan baseline: design 2A ("Needs checking" state), re-check D2 (`needsUserCheck` on the reader enum).
+Runtime evidence: static read. A "Needs checking" placeholder would be saved as a value; if a later build can read the setting, What changed would report "Needs checking → On" as a setting change.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R15 placeholders | enter baseline | Rows whose reader has `needsUserCheck` are excluded from observations and the baseline. When a later build can read a setting, it ships as a new reader ID, so it is suppressed and offered for enrollment (eng D7, design 4A), never reported as a change. Test: needsUserCheck rows absent from observations; a reader flipping to readable is suppressed, not "changed" | keep placeholders in baseline | investigate ≤30 min | defer |
+Question D5:
+D5 — Do "Needs checking" rows go into the saved comparison?
+Project/branch/task: ai-settings-map-plan; ExposureState.observations and the v2 baseline.
+ELI10: Every row on the map is saved into your last review, so What changed can compare. A "Needs checking" row has no real value, only a placeholder. If it's saved and a future version of AI Switch learns to read that setting, What changed would say the setting "changed", when really the app just learned to see it.
+Stakes if we pick wrong: users get a false "changed" alert after an app update, which is exactly what reader-ID suppression (D7) was built to prevent.
+Recommendation: A because it reuses the existing new-reader path instead of inventing a transition rule.
+Completeness: A=9/10, B=5/10, C=6/10, D=3/10
+Header: Placeholders
+Options:
+A) Apply this change (recommended)
+Exclude needsUserCheck rows from observations and the baseline; a newly readable setting arrives as a new reader ID and goes through enrollment. One test. human ~45 min / CC ~5 min.
+B) Keep this row's current value
+Placeholders are saved; a later readable value appears as a change.
+C) Investigate before choosing
+Map which planned rows are needsUserCheck for ≤30 min and re-ask; no change approved.
+D) Defer this proposed change only
+Leave placeholder persistence unresolved.
+
+State: approved
+Actual answer: A) Apply this change (recommended), re-check D5, 2026-10-21
+Accepted scope: Rows whose reader has needsUserCheck are excluded from ExposureState.observations and from the baseline. A setting that later becomes readable ships as a new ExposureReaderID case, so it is suppressed and offered for enrollment (eng D7, design 4A), never reported as a change. Tests: needsUserCheck rows are absent from observations, and a reader that becomes readable is suppressed rather than listed as changed.
+History: none
+
+### R16: "Not sure" on a step that already has an answer
+Finding: OV-R4, Medium→P2, confidence 8/10. Design 6A: "'Not sure' saves nothing". Reviewer: Codex, verified by eng (static read of the approved text; build 13 code doesn't exist yet).
+Plan baseline: design 6A (approved), reopened for new evidence: the case of revisiting an answered step wasn't considered.
+Runtime evidence: none (proposed build 13 code).
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R16 withdraw | Not sure keeps the old answer | Choosing Not sure on an answered step removes that answer (saved before advancing, like any answer); a failed removal stays on the step with "Your change wasn't saved. Try again."; first-time Not sure still saves nothing. Test: Off → Back → Not sure leaves the row Needs checking | keep: the old answer survives | investigate | defer |
+Question D6:
+D6 — If you change an earlier answer to "Not sure", does the old answer stay?
+Project/branch/task: ai-settings-map-plan; build 13 guided review (design 6A).
+ELI10: Design 6A says "Not sure" saves nothing. But if you answered Off, went Back, and changed your mind to Not sure, "saves nothing" means your old Off stays saved and keeps counting as confirmed, the opposite of what you just said.
+Stakes if we pick wrong: a setting shows "You confirmed Off" after the user said they weren't sure.
+Recommendation: A because the user's latest answer should win, and it reuses 5A's failed-save handling.
+Completeness: A=9/10, B=4/10, C=6/10, D=3/10
+Header: Withdraw
+Options:
+A) Apply this change (recommended)
+Not sure on an answered step removes the saved answer before advancing; a failed removal stays on the step with 5A's retry message. One test. human ~30 min / CC ~3 min.
+B) Keep this row's current value
+The earlier answer survives Not sure.
+C) Investigate before choosing
+Revisit the whole answer-editing flow for ≤30 min and re-ask; no change approved.
+D) Defer this proposed change only
+Leave withdrawal unresolved until build 13.
+
+State: approved
+Actual answer: A) Apply this change (recommended), re-check D6, 2026-10-21
+Accepted scope: Choosing Not sure on a step that already has a saved answer removes that answer, saved before advancing like any other answer. A failed removal keeps the user on the step with design 5A's retry message. A first-time Not sure still saves nothing. Test: answering Off, going Back, then choosing Not sure leaves the row reading Needs checking. Amends design 6A (build 13, T10).
+History: none
+
+### R17: Where the guided review resumes after a relaunch
+Finding: OV-R5, Medium→P2, confidence 8/10. Design 6A says resume goes to "the first unvisited step"; plan item 5 stores only answers in `confirmed-settings.json` (version, UID, readerID, value, date, osBuild). Reviewer: Codex, verified by eng (static read of plan text).
+Plan baseline: design 6A (approved), CEO decision 4A ("resumes at the first unanswered row"), reopened: the two rules differ and "visited" has no storage.
+Runtime evidence: none (proposed build 13 code).
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R17 resume | first unvisited (unstored) | "Visited" is session-only memory. Within a session, Skip and Not sure move on and resume goes to the first unvisited step. After a relaunch, resume goes to the first step without a saved answer (CEO 4A). When every step was visited but some are unresolved, resume goes to the first unresolved step. No schema change. Test: relaunch resumes at the first unanswered step | persist a visited set in confirmed-settings.json | investigate | defer |
+Question D7:
+D7 — After quitting mid-review, where does the guided review pick up?
+Project/branch/task: ai-settings-map-plan; build 13 guided review (design 6A vs CEO 4A).
+ELI10: The design review said "resume at the first step you haven't visited", but only answers are saved to disk, not which steps you looked at. After a relaunch, the app can't tell "skipped" from "never seen". The simplest honest rule: within one session, skip ahead past what you've seen; after a relaunch, start at the first step without a saved answer, which is the CEO-review rule.
+Stakes if we pick wrong: either an unbuildable rule, or a new file field that has to be versioned and tested.
+Recommendation: A because it needs no schema change and matches the CEO-approved rule after relaunch.
+Completeness: A=9/10, B=8/10, C=6/10, D=3/10
+Header: Resume
+Options:
+A) Apply this change (recommended)
+Visited = session memory; after relaunch resume at first unanswered (CEO 4A); all visited but unresolved → first unresolved. No schema change. One test. human ~30 min / CC ~3 min.
+B) Keep this row's current value
+Persist a visited set in confirmed-settings.json (schema field, expiry rules, tests). human ~2 h / CC ~10 min.
+C) Investigate before choosing
+Prototype the flow on paper for ≤30 min and re-ask; no change approved.
+D) Defer this proposed change only
+Leave resume semantics unresolved until build 13.
+
+State: approved
+Actual answer: A) Apply this change (recommended), re-check D7, 2026-10-22
+Accepted scope: 'Visited' is session-only memory. Within a session, Skip and Not sure move on, and resume goes to the first unvisited step. After a relaunch, resume goes to the first step without a saved answer (CEO 4A). When every step has been visited but some are unresolved, resume goes to the first unresolved step. The confirmed-settings.json schema is unchanged. Test: after a relaunch, the review resumes at the first unanswered step. Amends design 6A (build 13, T10).
+History: none
+
+### R18: The asset summary mixes a fresh count with cached sizes
+Finding: OV-R6, Medium→P2, confidence 8/10. Plan OV5: "The folder count comes from a cheap directory listing on every refresh. Sizes stay lazy"; design 3A summary "28 folders · at least 8.9 GB measured · 6 can't be measured". Reviewer: Codex, verified by eng (static read of plan text; proposed code).
+Plan baseline: CEO OV5 (count every refresh, sizes lazy), design 3A (summary line, previous values kept with their time).
+Runtime evidence: none (proposed code). Scenario: folders disappear after an OS asset cleanup; the count refreshes to 0 while the cached size still reads 8.9 GB.
+Comparison grid:
+| Choice | Current | A | B | C | D |
+|---|---|---|---|---|---|
+| R18 snapshot | count fresh, sizes cached | Each size measurement records the folder inventory (names) and time it measured. When the current listing differs from that inventory, the size part reads "sizes from 14:02 · folders changed since; Refresh to measure" and the "can't be measured" count comes from the same snapshot as the size. Test: inventory change marks sizes stale | keep as is | investigate | defer |
+Question D8:
+D8 — What does the asset summary show when folders change after sizes were measured?
+Project/branch/task: ai-settings-map-plan; AI asset folders block (CEO OV5, design 3A).
+ELI10: The folder count updates on every refresh, but sizes are measured once and cached. If macOS removes or adds asset folders later, the line could read "0 folders · at least 8.9 GB measured": a fresh count beside old sizes. The fix remembers which folders the sizes belong to, and says the sizes are older when the folder list has changed.
+Stakes if we pick wrong: the block shows numbers that contradict each other, in the one place the app talks about AI on disk.
+Recommendation: A because it keeps the cheap count and lazy sizes (OV5) and makes the summary honest about their age.
+Completeness: A=9/10, B=4/10, C=6/10, D=3/10
+Header: Asset snapshot
+Options:
+A) Apply this change (recommended)
+Sizes carry the inventory and time they measured; a changed inventory marks sizes stale with "folders changed since; Refresh to measure". One test. human ~45 min / CC ~5 min.
+B) Keep this row's current value
+Fresh count beside cached sizes, with no staleness rule.
+C) Investigate before choosing
+Check how often UAF folders change across an asset update for ≤30 min and re-ask; no change approved.
+D) Defer this proposed change only
+Leave snapshot consistency unresolved.
+
+State: approved
+Actual answer: A) Apply this change (recommended), re-check D8, 2026-10-23
+Accepted scope: Each size measurement records the folder inventory (names) and the time it measured. When the current listing differs from that inventory, the size part reads 'sizes from 14:02 · folders changed since; Refresh to measure', and the 'can't be measured' count comes from the same snapshot as the size. Test: an inventory change marks sizes stale. Amends CEO OV5 and design 3A (T5).
+History: none
+
+Approval readiness (re-check): PASS. Checked R11 (D1), R12 (D2), R13 (D3), R14 (D4), R15 (D5), R16 (D6), R17 (D7), R18 (D8), all approved with option A, 2026-10-20 to 2026-10-23. The required work above follows from design 9A and 12A, with no new choice. Structure: eng D1 (2026-10-19).
+
+### Reality rows (re-check)
+REALITY: premise-table pass 6 premises verified by static read (AppModel.swift:303, WorkspaceView.swift:146/155, AISwitchApp.swift:10/63, ExposureMap.swift:89, ExposureMapTests.swift:99), unverified=0 AppModel.swift:303
+REALITY: already-done pass `git log origin/main --since=2026-10-19 -- Sources/` returned nothing Sources/AISwitch/AppModel.swift:1
+REALITY: surface-check pass `UNUserNotificationCenterDelegate` and `didReceive` are UserNotifications API; no CLI or flag added AISwitchApp.swift:63
+REALITY: binding-decisions pass branch decision log (eng 2026-10-19) honored; R13, R16, R17 and R18 amend earlier decisions explicitly and say so docs/designs/ai-settings-map.md:419
+REALITY: numbers pass "3 copies" [measured: grep of the predicate]; "~20 rows" [estimated, replaced by the coverage table]; effort figures [estimated] WorkspaceView.swift:146
+REALITY: deferred-asks pass no linked issue IMPLEMENTATION_PLAN.md:217
+REALITY: pr-count pass unchanged: one PR per build (12, 13) docs/designs/ai-settings-map.md:185
+
+### Failure modes (design additions)
+| Codepath | Failure | Test | Handling | User sees |
+|---|---|---|---|---|
+| Notification click | window not open / cold launch | R14 tests | pending navigation request | Overview with What changed leading |
+| AI-On warning | baseline already On | R13 tests | gate takes current state | warning after 2 cycles |
+| Needs-checking reader becomes readable | app update | R15 test | new reader ID, suppressed | enrollment line, not a change |
+| Asset folders change | OS asset cleanup | R18 test | sizes marked stale | "folders changed since; Refresh to measure" |
+| Guided review withdraw | removal save fails | R16 test | stay on step | 5A retry message |
+
+Critical gaps: 0.
+
+### Parallelization (re-check)
+Sequential implementation within each module: E9, E11, E12 and E15 touch `ExposureMap.swift` (Lane A, in sequence); E8 and E10 touch `AppModel.swift` and the app files (Lane B, after Lane A's E11 because both edit the notifiers). E14 is build 13.
+
+## Implementation Tasks (eng re-check)
+Synthesized from this re-check's findings. Ratio assumption: features ~30×, tests ~50×.
+
+- [ ] **E8 (P1, human: ~30 min / CC: ~3 min)**: AISwitch: add `AppModel.exposureReviewPending` and use it in nextStep and Overview
+  - Surfaced by: Code Quality R11 (D1)
+  - Files: Sources/AISwitch/AppModel.swift, Sources/AISwitch/WorkspaceView.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: three-input AppModel test
+- [ ] **E9 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitchCore: add the `ExposureReaderID` properties and `ExposureSummary.buckets`
+  - Surfaced by: Code Quality R12 (D2)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: `swift test --filter ExposureMapTests`
+- [ ] **E10 (P1, human: ~2 h / CC: ~10 min)**: AISwitch: add the notification delegate, model wiring at launch, and the pending navigation request
+  - Surfaced by: Architecture (required work for design 12A), Outside voice R14 (D4)
+  - Files: Sources/AISwitch/AISwitchApp.swift, Sources/AISwitch/AppModel.swift, Sources/AISwitch/WorkspaceView.swift, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: request-before-window test; the baseline is unchanged after consumption; manual click from a closed window
+- [ ] **E11 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitchCore: give `ExposureAlertGate` (AI-On state, changes) inputs (amends E3)
+  - Surfaced by: Outside voice R13 (D3)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/AppModel.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: first-launch, warnings-enabled and blip tests
+- [ ] **E12 (P1, human: ~45 min / CC: ~5 min)**: AISwitchCore: exclude needsUserCheck rows from observations and the baseline
+  - Surfaced by: Outside voice R15 (D5)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: `swift test --filter ExposureMapTests`
+- [ ] **E13 (P2, human: ~45 min / CC: ~3 min)**: Tests: assert the stored "None" for an empty profile list; add a pure notification-body builder with table tests
+  - Surfaced by: Test review (required work for design 9A and 12A)
+  - Files: Tests/AISwitchCoreTests/ExposureMapTests.swift, Sources/AISwitchCore/ExposureMap.swift
+  - Verify: `swift test`
+- [ ] **E14 (P2, build 13, human: ~1 h / CC: ~5 min)**: AISwitch: make the guided review's Not sure withdraw an answer, and apply the session-only visited and resume rules
+  - Surfaced by: Outside voice R16 (D6), R17 (D7)
+  - Files: guided review view (T10), ConfirmedSettings, Tests/AISwitchTests/AppModelTests.swift
+  - Verify: withdraw test; relaunch resume test
+- [ ] **E15 (P2, human: ~45 min / CC: ~5 min)**: AISwitchCore: make asset sizes carry their inventory snapshot and show staleness
+  - Surfaced by: Outside voice R18 (D8)
+  - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/WorkspaceView.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
+  - Verify: inventory-change test
+
+### Re-check completion summary
+- Step 0: Scope Challenge: scope accepted as-is (structure: eng D1).
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY: phase=eng rows=7/7`); 0 unverified premises.
+- Architecture Review: 1 issue found (notification click route, carried as required work).
+- Code Quality Review: 2 issues found (R11, R12).
+- Test Review: diagram produced; 8 gaps identified, each with a planned test.
+- Performance Review: 0 issues found.
+- NOT in scope: unchanged from the 2026-10-19 review.
+- What already exists: `ExposureReaderID` (eng D3), `ExposureAlertGate` (eng D5), the `ExposureMapTests:99` "None" case, and `Guard.shouldNotify`.
+- TODOS.md updates: 0 items proposed.
+- Failure modes: 0 critical gaps flagged.
+- Unresolved decisions: 0 in this review.
+- Outside voice: Codex (gpt-6-astra) completed, 6 findings (2 High, 4 Medium), all accepted (D3–D8).
+- Parallelization: 2 lanes, 0 parallel / 2 sequential.
+- Lake Score: 0/8 picked a 10/10 option (all eight recommended options were scored 9/10).
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 1 (logged on branch gitignore-gstack) | CLEAR | 5 proposals, 4 accepted, 1 deferred |
-| Outside Review | Codex via `/plan-ceo-review`, `/plan-eng-review`, `/plan-design-review` | Independent 2nd opinion | 3 | completed | CEO: 9 findings (OV1–OV7); Eng: 5 findings (D7–D11); Design: 12 findings, merged into issues 1–13 |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN (mapped work, all approved) | 5 issues, 0 critical gaps |
+| Outside Review | Codex via `/plan-ceo-review`, `/plan-eng-review` (×2), `/plan-design-review` | Independent 2nd opinion | 4 | completed | CEO: 9 (OV1–OV7); Eng: 5 (D7–D11); Design: 12; Eng re-check: 6, all accepted (re-check D3–D8) |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 2 | ISSUES OPEN (mapped work, all approved) | 11 issues, 0 critical gaps |
 | Design Review | `/plan-design-review` | UI/UX gaps | 1 | ISSUES OPEN (mapped work, all approved) | score: 3/10 → 8/10, 13 decisions |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
 - **OUTSIDE COVERAGE:**
-  - Design phase: Codex completed, 12 findings (8 High, 4 Medium), no hard rejections.
-  - Native coverage: an independent Claude subagent (in-host) completed 12 findings, 2 of them Critical.
-  - Mockups: unavailable (no OpenAI key for the gstack designer).
+  - Eng re-check, plan-review phase: Codex completed with 6 findings (2 High, 4 Medium). All were verified against code and accepted.
+  - Earlier CEO, Eng and Design phases: completed, as listed above.
 - **CROSS-MODEL:**
-  - Codex and the subagent agreed on the top issues: the two maps' hierarchy, the summary's denominator, the guided-review flow, provenance overclaiming, and accessibility gaps.
-  - Only the subagent flagged the hard-coded "observed" VoiceOver label (verified at ExposureViews.swift:412).
-  - Only Codex flagged the build 12/13 notification-wording split.
+  - The native re-check found the duplicated pending rule (R11), the bucket home (R12), and the missing notification delegate.
+  - Codex found what the native pass missed: the gate's AI-On input (R13), cold-launch routing (R14), placeholder persistence (R15), withdrawal (R16), resume state (R17) and asset staleness (R18).
+  - Both reviewers flagged the click route.
 - **VERDICT:**
   - CEO cleared.
-  - Eng and Design reviews are complete; all findings are approved tasks (E1–E7, T1–T12). Their status is issues_open because the findings are mapped work, not open questions.
-  - Eng review required: the design decisions add T2 (a new reading state) and T6 (next-step order), which eng should re-check.
+  - Eng and Design reviews are complete, with every finding converted into approved tasks (E1–E15, T1–T12). Status is issues_open because those findings are mapped work, not open questions. Eng review required.
 
 NO UNRESOLVED DECISIONS
