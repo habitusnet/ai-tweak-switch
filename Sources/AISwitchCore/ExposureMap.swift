@@ -26,19 +26,22 @@ public struct ExposureState: Codable, Equatable, Sendable {
     /// Features a configuration profile blocks through restriction keys; empty when none is observed,
     /// nil when a forced restriction value cannot be read.
     public var blockedByProfile: [String]?
+    public var dictation: Bool?
+    /// Raw "Improve Siri & Dictation" opt-in status; what each number means is not documented.
+    public var siriDataSharing: Int?
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
-                blockedByProfile: [String]? = []) {
+                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
-        self.blockedByProfile = blockedByProfile
+        self.blockedByProfile = blockedByProfile; self.dictation = dictation; self.siriDataSharing = siriDataSharing
     }
 
     /// One group of the map: its rows, the caveat that qualifies them, and where to change them.
     public struct Section: Identifiable, Equatable, Sendable {
-        public enum ID: String, Sendable { case apple, providers, siriReach }
+        public enum ID: String, Sendable { case apple, providers, siriReach, moreSettings }
         public struct Row: Equatable, Sendable {
             public let readerID: ExposureReaderID
             public let label: String
@@ -78,6 +81,14 @@ public struct ExposureState: Codable, Equatable, Sendable {
             Row(readerID: .hiddenFromSuggestions, label: "Apps hidden from Siri suggestions",
                 value: hiddenFromSiriSuggestions.map { $0.isEmpty ? "None" : $0.sorted().joined(separator: ", ") } ?? "Unknown", nested: false),
         ]
+        var more = [
+            Row(readerID: .dictation, label: "Dictation", value: onOff(dictation), nested: false),
+            Row(readerID: .siriDataSharing, label: "Improve Siri & Dictation",
+                value: siriDataSharing.map { "Observed status: \($0)" } ?? "Unknown", nested: false),
+        ]
+        more += ExposureReaderID.allCases.filter(\.needsUserCheck).map {
+            Row(readerID: $0, label: $0.label, value: ExposureSummary.needsChecking, nested: false)
+        }
         return [
             Section(id: .apple, title: "Apple features", rows: apple,
                     note: "Read from undocumented preferences. Stored preferences do not verify feature behavior or network privacy. Profile blocks come from restriction profiles; settings applied through device management may not appear."),
@@ -85,15 +96,21 @@ public struct ExposureState: Codable, Equatable, Sendable {
                     note: "Enabled state comes from a system metrics snapshot that can lag System Settings."),
             Section(id: .siriReach, title: "What Siri can reach", rows: reach,
                     note: "Installed system capabilities, not grants to individual apps. Which apps Siri learns from is not readable here; review it under Siri → App Access."),
+            Section(id: .moreSettings, title: "More AI settings", rows: more,
+                    note: "Settings marked Needs checking are not stored where AI Switch can read them; check them in the pane named for each. The meaning of the Improve Siri & Dictation status number is not documented."),
         ]
     }
 
     /// Every row of the map, in order.
     public var rows: [Section.Row] { sections.flatMap(\.rows) }
 
+    /// Rows read from this Mac. Settings AI Switch can't read are left out, so they never enter the
+    /// reviewed baseline or the change list.
+    public var observedRows: [Section.Row] { rows.filter { !$0.readerID.needsUserCheck } }
+
     /// Ordered label → value pairs; the same strings drive the map and the change list.
     public var observations: [(label: String, value: String)] {
-        rows.map { (label: $0.label, value: $0.value) }
+        observedRows.map { (label: $0.label, value: $0.value) }
     }
 }
 
@@ -101,6 +118,40 @@ public struct ExposureState: Codable, Equatable, Sendable {
 /// change; a relabelled row keeps its ID. One reader can produce several rows, such as one per provider.
 public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
     case appleIntelligence, siriAIBeta, profileRestrictions, providers, siri, siriActions, hiddenFromSuggestions
+    case dictation, siriDataSharing
+    // Settings stored where AI Switch can't read them (app containers, Screen Time, Full Disk Access);
+    // see docs/designs/ai-settings-coverage.md.
+    case notificationSummaries, mailSummaries, safariSummaries, writingTools, imageCreation, intelligenceReport, appAccess
+
+    /// Not readable by AI Switch by design; the row reads Needs checking until the user checks it.
+    public var needsUserCheck: Bool {
+        switch self {
+        case .notificationSummaries, .mailSummaries, .safariSummaries, .writingTools, .imageCreation, .intelligenceReport, .appAccess: true
+        default: false
+        }
+    }
+
+    /// On/Off settings counted in the summary line. Lists, statuses, and profile keys are not.
+    public var countsInSummary: Bool {
+        switch self {
+        case .appleIntelligence, .siri, .dictation: true
+        default: needsUserCheck
+        }
+    }
+
+    /// Row label for a reader with a single row; readers with several rows label them in `sections`.
+    var label: String {
+        switch self {
+        case .notificationSummaries: "Notification summaries"
+        case .mailSummaries: "Mail summaries and smart replies"
+        case .safariSummaries: "Safari summaries"
+        case .writingTools: "Writing Tools"
+        case .imageCreation: "Image Playground and Genmoji"
+        case .intelligenceReport: "Apple Intelligence Report"
+        case .appAccess: "Apps Siri can learn from"
+        default: rawValue
+        }
+    }
 
     /// The reader behind a label saved by a version-1 baseline, which stored labels only; nil for a label
     /// no reader produced.
@@ -152,7 +203,9 @@ public enum ExposureReader {
                 let id = restrictionsDomain as CFString
                 CFPreferencesAppSynchronize(id)
                 return (CFPreferencesCopyAppValue(key as CFString, id), CFPreferencesAppValueIsForced(key as CFString, id))
-            })
+            },
+            dictation: boolean(value("Dictation Enabled", in: SystemSettings.siriDomain)),
+            siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)))
     }
 
     public static let restrictionsDomain = "com.apple.applicationaccess"
@@ -185,6 +238,13 @@ public enum ExposureReader {
             if !allowed { labels.append(entry.label) }
         }
         return labels
+    }
+
+    /// An integer preference value; Booleans, fractions, and every other type are nil.
+    static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let integer = Int(exactly: number.doubleValue) else { return nil }
+        return integer
     }
 
     /// A Boolean preference value; numbers other than 0 and 1 and every other type are nil.
@@ -277,6 +337,57 @@ public enum ExposureReader {
     }
 }
 
+/// The count line under the map: how the pinned On/Off settings read, with provenance kept apart.
+public struct ExposureSummary: Equatable, Sendable {
+    public static let needsChecking = "Needs checking"
+    public var observedOn = 0, observedOff = 0, confirmed = 0, needsChecking = 0, unknown = 0
+
+    public init(observedOn: Int = 0, observedOff: Int = 0, confirmed: Int = 0, needsChecking: Int = 0, unknown: Int = 0) {
+        self.observedOn = observedOn; self.observedOff = observedOff; self.confirmed = confirmed
+        self.needsChecking = needsChecking; self.unknown = unknown
+    }
+
+    /// Each counted setting falls in exactly one bucket. `confirmed` holds the user's answers for
+    /// settings AI Switch can't read; an observed reading never counts as confirmed.
+    public static func buckets(rows: [ExposureState.Section.Row], confirmed: Set<ExposureReaderID> = []) -> ExposureSummary {
+        var summary = ExposureSummary()
+        for row in rows where row.readerID.countsInSummary {
+            if row.readerID.needsUserCheck {
+                if confirmed.contains(row.readerID) { summary.confirmed += 1 } else { summary.needsChecking += 1 }
+            } else {
+                switch row.value {
+                case "On": summary.observedOn += 1
+                case "Off": summary.observedOff += 1
+                default: summary.unknown += 1
+                }
+            }
+        }
+        return summary
+    }
+
+    /// "Observed: 4 On, 3 Off · 2 you confirmed · 3 need checking · 1 Unknown"; empty buckets are left out.
+    public var text: String {
+        var parts: [String] = []
+        let observed = [observedOn > 0 ? "\(observedOn) On" : nil, observedOff > 0 ? "\(observedOff) Off" : nil].compactMap { $0 }
+        if !observed.isEmpty { parts.append("Observed: " + observed.joined(separator: ", ")) }
+        if confirmed > 0 { parts.append("\(confirmed) you confirmed") }
+        if needsChecking > 0 { parts.append("\(needsChecking) \(needsChecking == 1 ? "needs" : "need") checking") }
+        if unknown > 0 { parts.append("\(unknown) Unknown") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The same counts spoken in full.
+    public var spoken: String {
+        var parts: [String] = []
+        if observedOn > 0 { parts.append("\(observedOn) observed On") }
+        if observedOff > 0 { parts.append("\(observedOff) observed Off") }
+        if confirmed > 0 { parts.append("\(confirmed) you confirmed") }
+        if needsChecking > 0 { parts.append("\(needsChecking) \(needsChecking == 1 ? "needs" : "need") checking") }
+        if unknown > 0 { parts.append("\(unknown) Unknown") }
+        return parts.joined(separator: ", ")
+    }
+}
+
 /// One difference between the reviewed baseline and the current observation.
 public struct ExposureChange: Equatable, Sendable {
     public enum Kind: String, Sendable { case added, removed, changed }
@@ -292,12 +403,14 @@ public struct ExposureChange: Equatable, Sendable {
     /// new to the app, not new on this Mac.
     public static func between(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> [ExposureChange] {
         between(baseline: baseline.rows,
-                current: current.filter { baseline.readers.contains($0.readerID) }.map { .init(label: $0.label, value: $0.value) })
+                current: current.filter { baseline.readers.contains($0.readerID) && !$0.readerID.needsUserCheck }
+                    .map { .init(label: $0.label, value: $0.value) })
     }
 
     /// Readers with current rows that the review didn't observe, so their rows are not compared yet.
+    /// Settings AI Switch can't read are never compared, so they are not counted.
     public static func uncompared(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> Set<ExposureReaderID> {
-        Set(current.map(\.readerID)).subtracting(baseline.readers)
+        Set(current.map(\.readerID).filter { !$0.needsUserCheck }).subtracting(baseline.readers)
     }
 
     public static func between(baseline: [ExposureBaseline.Row], current: [ExposureBaseline.Row]) -> [ExposureChange] {
@@ -340,7 +453,7 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
 
     public init(reviewed: Date, osVersion: String, osBuild: String? = nil, state: ExposureState) {
         version = Self.version; uid = getuid(); self.reviewed = reviewed; self.osVersion = osVersion; self.osBuild = osBuild
-        readers = Set(state.rows.map(\.readerID))
+        readers = Set(state.observedRows.map(\.readerID))
         rows = state.observations.map { Row(label: $0.label, value: $0.value) }
     }
 

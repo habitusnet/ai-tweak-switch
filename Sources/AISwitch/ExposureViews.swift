@@ -63,6 +63,10 @@ struct ExposureMapView: View {
             switch section.id {
             case .apple: apple(exposure, changed: changed)
             case .siriReach: siri(exposure, changed: changed)
+            case .moreSettings:
+                ForEach(section.rows, id: \.label) { row in
+                    ExposureRow(label: row.label, value: row.value, changed: changed.contains(row.label))
+                }
             case .providers: providers(exposure, changed: changed)
             }
             Text(section.note).font(.caption).foregroundStyle(.secondary)
@@ -414,7 +418,8 @@ private struct ExposureRow: View {
         }
         .padding(.leading, 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): observed \(value)\(changed ? ", changed since your last review" : "")")
+        .accessibilityLabel(value == ExposureSummary.needsChecking ? "\(label): needs checking; AI Switch can't read this setting"
+                            : "\(label): observed \(value)\(changed ? ", changed since your last review" : "")")
     }
 
     private var title: some View {

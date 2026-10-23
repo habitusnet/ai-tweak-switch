@@ -25,8 +25,19 @@ trigger a TCC prompt, and the app must never read them either.
 | 14 | Writing Tools | — | Only `DidShowEducation` found | No setting found | Needs checking |
 | 15 | Image Playground, Genmoji | — | `imageplaygroundd` holds scheduling state only | No setting found | Needs checking |
 | 16 | Apple Intelligence Report | Privacy & Security | `appleintelligencereporting` holds timestamps only | No setting found | Needs checking |
+| 17 | Apps Siri can learn from (App Access) | Apple Intelligence & Siri › App Access | Per-app data behind Full Disk Access | No (plan item 1) | Needs checking |
 | — | `generativesearch` `FeatureEnablementTracker.ready.mail` | — | Readiness tracker | Not a user setting | Leave out |
 | — | `generativeexperiences.corefollowup`, `GenerativeFunctions.*`, `siri.ODDI.*`, analytics domains | — | Timestamps, counters, metrics | Not user settings | Leave out |
 
 "Needs checking" rows are `needsUserCheck` readers (R15): excluded from observations and the baseline, answered
 in the guided sheet, and promoted to a new reader ID if a readable source turns up later.
+
+Row 17 was not in the table the owner approved; it comes from plan item 1, which already lists per-app App
+Access as not readable without Full Disk Access.
+
+Pane paths in this table are as named in System Settings on macOS 27.0.1 from memory, not yet checked on
+screen. Each one is checked on the owner's Mac and recorded in VALIDATION.md before build 12 ships (plan
+item 1, decision 2A); until then a row's link opens System Settings and its path is text only.
+
+Implemented in build 12 as `ExposureReaderID` cases: rows 5 and 6 are `dictation` and `siriDataSharing`;
+rows 11–17 are the `needsUserCheck` readers.

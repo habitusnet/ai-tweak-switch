@@ -107,13 +107,13 @@ final class ExposureMapTests: XCTestCase {
         let state = ExposureState(appleIntelligence: nil, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                   providers: [.init(name: "ChatGPT", appBundleID: nil, features: [], enabled: nil)],
                                   siriDataReach: ["Photos"], hiddenFromSiriSuggestions: nil)
-        XCTAssertEqual(state.sections.map(\.id), [.apple, .providers, .siriReach])
+        XCTAssertEqual(state.sections.map(\.id), [.apple, .providers, .siriReach, .moreSettings])
         let providers = state.sections[1].rows
         XCTAssertEqual(providers.map(\.label), ["Outside AI providers", "ChatGPT extension"])
         XCTAssertEqual(providers.map(\.nested), [false, true])
         XCTAssertEqual(providers[1].value, "Installed; enabled state Unknown")
         XCTAssertEqual(state.sections[2].rows.first?.label, "Siri", "Siri sits with what it can reach")
-        XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).map(\.label))
+        XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).filter { !$0.readerID.needsUserCheck }.map(\.label))
     }
 
     func testMalformedReaderInputIsUnknownNotDropped() throws {
@@ -154,6 +154,9 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(unknown.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Unknown")
     }
 
+    private static let version1Readers: Set<ExposureReaderID> = [.appleIntelligence, .siriAIBeta, .profileRestrictions, .providers,
+                                                                .siri, .siriActions, .hiddenFromSuggestions]
+
     private func temporaryDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
@@ -176,9 +179,10 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(loaded.version, 1)
         XCTAssertNil(loaded.osBuild)
         XCTAssertNil(loaded.uid)
-        XCTAssertEqual(loaded.readers, Set(ExposureReaderID.allCases), "Every reader build 11 had is compared")
+        XCTAssertEqual(loaded.readers, Self.version1Readers, "Every reader build 11 had is compared")
         XCTAssertEqual(ExposureChange.between(loaded, current: fixtureState.rows), [], "The upgrade adds nothing")
-        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [])
+        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [.dictation, .siriDataSharing],
+                       "Readers added since build 11 wait for a review; settings AI Switch can't read never do")
 
         // Mark as Reviewed rewrites it as version 2 with the build and the readers.
         let reviewed = ExposureBaseline(reviewed: Date(timeIntervalSince1970: 1_800_000_000), osVersion: "27.0.1", osBuild: "26A434", state: fixtureState)
@@ -257,6 +261,49 @@ final class ExposureMapTests: XCTestCase {
         print("UNCOMPARED \(ExposureChange.uncompared(baseline, current: current.rows).map(\.rawValue).sorted())")
     }
 
+    func testSettingsAISwitchCantReadNeverEnterTheBaseline() throws {
+        let state = fixtureState
+        let unreadable = state.rows.filter(\.readerID.needsUserCheck)
+        XCTAssertEqual(unreadable.count, 7)
+        XCTAssertTrue(unreadable.allSatisfy { $0.value == "Needs checking" })
+        XCTAssertFalse(state.observations.contains { $0.value == "Needs checking" })
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
+        XCTAssertTrue(baseline.readers.isDisjoint(with: unreadable.map(\.readerID)))
+        XCTAssertEqual(ExposureChange.between(baseline, current: state.rows), [])
+        XCTAssertEqual(ExposureChange.uncompared(baseline, current: state.rows), [])
+    }
+
+    func testNewSettingsReadOnOffAndRawStatus() {
+        var state = fixtureState
+        state.dictation = false
+        state.siriDataSharing = 2
+        let values = Dictionary(uniqueKeysWithValues: state.observations.map { ($0.label, $0.value) })
+        XCTAssertEqual(values["Dictation"], "Off")
+        XCTAssertEqual(values["Improve Siri & Dictation"], "Observed status: 2", "The number is shown, not mapped to On or Off")
+        state.dictation = nil; state.siriDataSharing = nil
+        let unknown = Dictionary(uniqueKeysWithValues: state.observations.map { ($0.label, $0.value) })
+        XCTAssertEqual(unknown["Dictation"], "Unknown")
+        XCTAssertEqual(unknown["Improve Siri & Dictation"], "Unknown")
+    }
+
+    func testSummaryBucketsAreExclusiveAndOmitEmptyOnes() {
+        var state = fixtureState   // Apple Intelligence Unknown, Siri On, Dictation Unknown
+        state.dictation = false
+        var summary = ExposureSummary.buckets(rows: state.rows)
+        XCTAssertEqual(summary, .init(observedOn: 1, observedOff: 1, confirmed: 0, needsChecking: 7, unknown: 1))
+        XCTAssertEqual(summary.text, "Observed: 1 On, 1 Off · 7 need checking · 1 Unknown")
+        XCTAssertEqual(summary.spoken, "1 observed On, 1 observed Off, 7 need checking, 1 Unknown")
+        // A confirmed answer moves a setting out of Needs checking; it never counts as observed.
+        summary = ExposureSummary.buckets(rows: state.rows, confirmed: [.writingTools, .siri])
+        XCTAssertEqual(summary, .init(observedOn: 1, observedOff: 1, confirmed: 1, needsChecking: 6, unknown: 1))
+        XCTAssertEqual(summary.text, "Observed: 1 On, 1 Off · 1 you confirmed · 6 need checking · 1 Unknown")
+        // Lists, statuses, and profile keys are not counted.
+        let counted = Set(state.rows.filter(\.readerID.countsInSummary).map(\.readerID))
+        XCTAssertTrue(counted.isDisjoint(with: [.providers, .profileRestrictions, .hiddenFromSuggestions, .siriActions, .siriAIBeta, .siriDataSharing]))
+        let onlyUnreadable = ExposureSummary.buckets(rows: state.rows.filter(\.readerID.needsUserCheck))
+        XCTAssertEqual(onlyUnreadable.text, "7 need checking")
+    }
+
     func testBuildIsReadable() {
         XCTAssertFalse(SystemSettings.osBuild()?.isEmpty ?? true)
     }
@@ -276,8 +323,10 @@ final class ExposureMapTests: XCTestCase {
         let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                   providers: [.init(name: "ChatGPT", appBundleID: nil, features: ["writingTools"], enabled: true)],
                                   siriDataReach: ["Photos"], hiddenFromSiriSuggestions: [])
-        for row in state.sections.flatMap(\.rows) { XCTAssertEqual(ExposureReaderID.v1(label: row.label), row.readerID, row.label) }
-        XCTAssertEqual(Set(state.sections.flatMap(\.rows).map(\.readerID)), Set(ExposureReaderID.allCases))
+        for row in state.rows where Self.version1Readers.contains(row.readerID) {
+            XCTAssertEqual(ExposureReaderID.v1(label: row.label), row.readerID, row.label)
+        }
+        XCTAssertEqual(Set(state.rows.map(\.readerID)), Set(ExposureReaderID.allCases), "Every reader has a row")
     }
 
     func testRenamedLabelsInSavedBaselineAreNotReportedAsChanges() throws {
