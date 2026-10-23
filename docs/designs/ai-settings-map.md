@@ -595,23 +595,23 @@ Critical gaps: 0. Every failure is either visible to the user or tested.
 Synthesized from this review's findings. Each task derives from a specific
 finding above. Run with Claude Code or Codex; checkbox as you ship.
 
-- [ ] **E1 (P1, human: ~1 h / CC: ~5 min)**: AISwitchCore: add the `ExposureReaderID` enum and use it in rows, baseline, v1 table and confirmed keys
+- [x] **E1 (P1, human: ~1 h / CC: ~5 min)**: AISwitchCore: add the `ExposureReaderID` enum and use it in rows, baseline, v1 table and confirmed keys
   - Surfaced by: Code Quality, R2 (D3)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: `swift test --filter ExposureMapTests`
-- [ ] **E2 (P1, human: ~3 h / CC: ~15 min)**: AISwitchCore: readers return nil for malformed data; keep the per-reader absence rules; include `intelligenceOptedIn`
+- [x] **E2 (P1, human: ~3 h / CC: ~15 min)**: AISwitchCore: readers return nil for malformed data; keep the per-reader absence rules; include `intelligenceOptedIn`
   - Surfaced by: Tests R5 (D6); Outside voice R7 (D8), R10 (D11)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitchCore/Settings.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift, Tests/AISwitchCoreTests/CoreTests.swift
   - Verify: `swift test --filter 'ExposureMapTests|CoreTests'`; the existing tests :18-28, :50-57, :106-117 pass unchanged
-- [ ] **E3 (P1, human: ~2 h / CC: ~10 min)**: AISwitchCore: add `ExposureAlertGate` and route both notifiers through it
+- [x] **E3 (P1, human: ~2 h / CC: ~10 min)**: AISwitchCore: add `ExposureAlertGate` and route both notifiers through it
   - Surfaced by: Code Quality R4 (D5); Outside voice R8 (D9)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
   - Verify: gate unit tests plus the AppModel refresh-path test
-- [ ] **E4 (P1, human: ~1 h / CC: ~5 min)**: AISwitchCore: in `ExposureChange.between`, classify children of a recovered Unknown parent as "can now be read"
+- [x] **E4 (P1, human: ~1 h / CC: ~5 min)**: AISwitchCore: in `ExposureChange.between`, classify children of a recovered Unknown parent as "can now be read"
   - Surfaced by: Outside voice R9 (D10)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: `swift test --filter ExposureMapTests`
-- [ ] **E5 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the "N new readings aren't compared yet" line and review button when the diff is empty
+- [x] **E5 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the "N new readings aren't compared yet" line and review button when the diff is empty
   - Surfaced by: Outside voice R6 (D7)
   - Files: Sources/AISwitch/ExposureViews.swift, Tests/AISwitchTests/AppModelTests.swift
   - Verify: v1-upgrade test; manual check on Overview (What changed renders only there; design 4A)
@@ -815,39 +815,39 @@ Observed readings never depend on the answers file.
 ## Implementation Tasks (design review)
 Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship. Ratio assumption: UI features ~30×.
 
-- [ ] **T1 (P1, human: ~3 h / CC: ~10 min)**: AISwitch: reorder Privacy, fold the Apple Intelligence block into the map, and make Siri control-only; add the Overview count line and link
+- [x] **T1 (P1, human: ~3 h / CC: ~10 min)**: AISwitch: reorder Privacy, fold the Apple Intelligence block into the map, and make Siri control-only; add the Overview count line and link
   - Surfaced by: Pass 1, issue 1 (1A)
   - Files: Sources/AISwitch/WorkspaceView.swift, Sources/AISwitch/ExposureViews.swift, DESIGN.md
   - Verify: packaged-app check of both sections; DESIGN.md paragraphs updated
-- [ ] **T2 (P1, human: ~2 h / CC: ~10 min)**: AISwitchCore: add the "Needs checking" state, the pinned binary set and the five-bucket summary
+- [x] **T2 (P1, human: ~2 h / CC: ~10 min)**: AISwitchCore: add the "Needs checking" state, the pinned binary set and the five-bucket summary
   - Surfaced by: Pass 1, issue 2 (2A)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/ExposureViews.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: bucket tests (exclusive, empty omitted, excluded kinds); `swift test --filter ExposureMapTests`
-- [ ] **T3 (P1, human: ~3 h / CC: ~10 min)**: AISwitch: add the settings row with provenance key, conflict caption, raw-key disclosure, and a provenance-aware `ExposureRow` label
+- [~] **T3 (P1, human: ~3 h / CC: ~10 min)**: AISwitch: add the settings row with provenance key, conflict caption, raw-key disclosure, and a provenance-aware `ExposureRow` label
   - Surfaced by: Pass 4, issue 8 (8A)
   - Files: Sources/AISwitch/ExposureViews.swift
   - Verify: VoiceOver spot check; the label no longer hard-codes "observed"
-- [ ] **T4 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add pane groups with a path caption and one destination-named link
+- [~] **T4 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add pane groups with a path caption and one destination-named link
   - Surfaced by: Pass 7, issue 13 (13A)
   - Files: Sources/AISwitch/ExposureViews.swift
   - Verify: each link lands on its pane (VALIDATION.md); VoiceOver names the destination
-- [ ] **T5 (P1, human: ~2 h / CC: ~10 min)**: AISwitch: build the asset-folder block with its summary, caption, states and pinned names
+- [x] **T5 (P1, human: ~2 h / CC: ~10 min)**: AISwitch: build the asset-folder block with its summary, caption, states and pinned names
   - Surfaced by: Pass 2, issue 3 (3A)
   - Files: Sources/AISwitch/WorkspaceView.swift, Sources/AISwitchCore/ExposureMap.swift
   - Verify: Measuring, 0-folder and listing-failure states; temp-tree test
-- [ ] **T6 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitch: add the enrollment state in What changed and Overview's next step
+- [x] **T6 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitch: add the enrollment state in What changed and Overview's next step
   - Surfaced by: Pass 2, issue 4 (4A)
   - Files: Sources/AISwitch/ExposureViews.swift, Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
   - Verify: v1-upgrade test shows the enrollment line and no checkmark; next-step order test
-- [ ] **T7 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: change profile-row wording, use dashed nosign chips, display-only empty text, and amend DESIGN.md
+- [x] **T7 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: change profile-row wording, use dashed nosign chips, display-only empty text, and amend DESIGN.md
   - Surfaced by: Pass 5, issue 9 (9A)
   - Files: Sources/AISwitch/ExposureViews.swift, DESIGN.md
   - Verify: the stored value stays "None" (no What changed diff); `swift test`
-- [ ] **T8 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the version notice in Privacy and its caption on Overview
+- [x] **T8 (P1, human: ~1 h / CC: ~5 min)**: AISwitch: add the version notice in Privacy and its caption on Overview
   - Surfaced by: Pass 5, issue 10 (10A)
   - Files: Sources/AISwitch/WorkspaceView.swift, Sources/AISwitch/ExposureViews.swift
   - Verify: unit test with a stubbed unverified version; VoiceOver reads it first
-- [ ] **T9 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitch: apply the notification copy matrix and the click destination in build 12
+- [x] **T9 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitch: apply the notification copy matrix and the click destination in build 12
   - Surfaced by: Pass 7, issue 12 (12A)
   - Files: Sources/AISwitch/AppModel.swift, Tests/AISwitchTests/AppModelTests.swift
   - Verify: body test for 1, 2 and more than 2 changes and Unknown wording; the click opens Overview without reviewing
@@ -1188,27 +1188,27 @@ Sequential implementation within each module: E9, E11, E12 and E15 touch `Exposu
 ## Implementation Tasks (eng re-check)
 Synthesized from this re-check's findings. Ratio assumption: features ~30×, tests ~50×.
 
-- [ ] **E8 (P1, human: ~30 min / CC: ~3 min)**: AISwitch: add `AppModel.exposureReviewPending` and use it in nextStep and Overview
+- [x] **E8 (P1, human: ~30 min / CC: ~3 min)**: AISwitch: add `AppModel.exposureReviewPending` and use it in nextStep and Overview
   - Surfaced by: Code Quality R11 (D1)
   - Files: Sources/AISwitch/AppModel.swift, Sources/AISwitch/WorkspaceView.swift, Tests/AISwitchTests/AppModelTests.swift
   - Verify: three-input AppModel test
-- [ ] **E9 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitchCore: add the `ExposureReaderID` properties and `ExposureSummary.buckets`
+- [x] **E9 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitchCore: add the `ExposureReaderID` properties and `ExposureSummary.buckets`
   - Surfaced by: Code Quality R12 (D2)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: `swift test --filter ExposureMapTests`
-- [ ] **E10 (P1, human: ~2 h / CC: ~10 min)**: AISwitch: add the notification delegate, model wiring at launch, and the pending navigation request
+- [x] **E10 (P1, human: ~2 h / CC: ~10 min)**: AISwitch: add the notification delegate, model wiring at launch, and the pending navigation request
   - Surfaced by: Architecture (required work for design 12A), Outside voice R14 (D4)
   - Files: Sources/AISwitch/AISwitchApp.swift, Sources/AISwitch/AppModel.swift, Sources/AISwitch/WorkspaceView.swift, Tests/AISwitchTests/AppModelTests.swift
   - Verify: request-before-window test; the baseline is unchanged after consumption; manual click from a closed window
-- [ ] **E11 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitchCore: give `ExposureAlertGate` (AI-On state, changes) inputs (amends E3)
+- [x] **E11 (P1, human: ~1.5 h / CC: ~8 min)**: AISwitchCore: give `ExposureAlertGate` (AI-On state, changes) inputs (amends E3)
   - Surfaced by: Outside voice R13 (D3)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/AppModel.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: first-launch, warnings-enabled and blip tests
-- [ ] **E12 (P1, human: ~45 min / CC: ~5 min)**: AISwitchCore: exclude needsUserCheck rows from observations and the baseline
+- [x] **E12 (P1, human: ~45 min / CC: ~5 min)**: AISwitchCore: exclude needsUserCheck rows from observations and the baseline
   - Surfaced by: Outside voice R15 (D5)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: `swift test --filter ExposureMapTests`
-- [ ] **E13 (P2, human: ~45 min / CC: ~3 min)**: Tests: assert the stored "None" for an empty profile list; add a pure notification-body builder with table tests
+- [x] **E13 (P2, human: ~45 min / CC: ~3 min)**: Tests: assert the stored "None" for an empty profile list; add a pure notification-body builder with table tests
   - Surfaced by: Test review (required work for design 9A and 12A)
   - Files: Tests/AISwitchCoreTests/ExposureMapTests.swift, Sources/AISwitchCore/ExposureMap.swift
   - Verify: `swift test`
@@ -1216,7 +1216,7 @@ Synthesized from this re-check's findings. Ratio assumption: features ~30×, tes
   - Surfaced by: Outside voice R16 (D6), R17 (D7)
   - Files: guided review view (T10), ConfirmedSettings, Tests/AISwitchTests/AppModelTests.swift
   - Verify: withdraw test; relaunch resume test
-- [ ] **E15 (P2, human: ~45 min / CC: ~5 min)**: AISwitchCore: make asset sizes carry their inventory snapshot and show staleness
+- [x] **E15 (P2, human: ~45 min / CC: ~5 min)**: AISwitchCore: make asset sizes carry their inventory snapshot and show staleness
   - Surfaced by: Outside voice R18 (D8)
   - Files: Sources/AISwitchCore/ExposureMap.swift, Sources/AISwitch/WorkspaceView.swift, Tests/AISwitchCoreTests/ExposureMapTests.swift
   - Verify: inventory-change test
@@ -1259,3 +1259,11 @@ Synthesized from this re-check's findings. Ratio assumption: features ~30×, tes
   - Eng and Design reviews are complete, with every finding converted into approved tasks (E1–E15, T1–T12). Status is issues_open because those findings are mapped work, not open questions. Eng review required.
 
 NO UNRESOLVED DECISIONS
+
+## Build 12 implementation status (2026-10-23)
+
+Ticked tasks are implemented on `build-12-settings-map` with unit tests; see IMPLEMENTATION_PLAN.md for the remaining gates. `[~]` marks partial work:
+- **T3:** the conflict caption waits for confirmed answers (build 13).
+- **T4:** pane paths and links still need checking on screen.
+
+None of the new views has been seen in a packaged-app check yet (T12).
