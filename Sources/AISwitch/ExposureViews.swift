@@ -748,7 +748,16 @@ struct SettingsMapView: View {
                 Text(pane.path).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if pane == .deviceManagement {
-                ProfileRestrictions(exposure: exposure, os: model.os, changed: changed)
+                if let restricted = exposure.blockedByProfile, !restricted.isEmpty {
+                    ProfileRestrictions(exposure: exposure, os: model.os, changed: changed)
+                } else {
+                    let label = "Restricted by a configuration profile"
+                    SettingRow(label: label, value: exposure.blockedByProfile == nil ? "Unknown" : "No forced restrictions found",
+                               provenance: exposure.blockedByProfile == nil ? .unknown : .observed, changed: changed.contains(label))
+                    ForEach(rows.filter { $0.readerID != .profileRestrictions && $0.value != "None" }, id: \.label) { row in
+                        SettingRow(label: row.label, value: row.value, provenance: Provenance.of(row), changed: changed.contains(row.label))
+                    }
+                }
                 if exposure.downloadOverrides.isEmpty {
                     SettingRow(label: "Download server set by a profile", value: "None", provenance: .observed, changed: false)
                 }

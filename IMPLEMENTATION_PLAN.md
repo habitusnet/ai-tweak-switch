@@ -221,7 +221,7 @@ Build 11 (Developer ID–signed, notarized, and stapled) carries everything afte
 - **App:** one review-pending predicate; notification clicks routed through a pending request; the Privacy settings map, asset-folder block, Overview count line, version notices, enrollment state, and profile wording.
 
 Remaining before build 12 ships:
-- Packaged-app checks of the new Privacy and Overview layouts (light, dark, 840 points, VoiceOver, keyboard), and recording them in VALIDATION.md (T12). The screen was locked when the views were built, so none of them has been seen yet.
+- Packaged-app checks of the new Privacy and Overview layouts (VoiceOver, keyboard, the running app's window), recorded in VALIDATION.md (T12). On-screen harness captures of both views on 2026-10-23 (light at 840 and 1060 points, dark at 1060) found one misaligned profile row, since fixed; the packaged app itself hasn't been checked.
 - Checking each pane path on screen, and each link that could be verified (T4).
 - The Siri AI enabled candidate (`com.apple.siri.generativeassistantsettings` `isEnabled`), which ships only after the owner flips the toggle and the value follows it.
 - Loading the owner's real baseline by hand before notarizing; a copy loaded cleanly on 2026-10-23 with no false changes.
