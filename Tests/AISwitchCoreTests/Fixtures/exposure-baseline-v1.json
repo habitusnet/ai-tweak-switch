@@ -1,0 +1,43 @@
+{
+  "osVersion" : "27.0.1",
+  "reviewed" : "2026-10-16T00:30:37Z",
+  "rows" : [
+    {
+      "label" : "Apple Intelligence",
+      "value" : "Unknown"
+    },
+    {
+      "label" : "Siri",
+      "value" : "On"
+    },
+    {
+      "label" : "Siri AI (Beta)",
+      "value" : "Available, not joined"
+    },
+    {
+      "label" : "Blocked by a configuration profile",
+      "value" : "None"
+    },
+    {
+      "label" : "Outside AI providers",
+      "value" : "Example AI"
+    },
+    {
+      "label" : "Example AI extension",
+      "value" : "Installed, not enabled"
+    },
+    {
+      "label" : "Example AI can be used in",
+      "value" : "Siri, Writing Tools"
+    },
+    {
+      "label" : "Siri can act on",
+      "value" : "Messages, Photos"
+    },
+    {
+      "label" : "Apps hidden from Siri suggestions",
+      "value" : "None"
+    }
+  ],
+  "version" : 1
+}

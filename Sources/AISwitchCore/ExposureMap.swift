@@ -88,9 +88,12 @@ public struct ExposureState: Codable, Equatable, Sendable {
         ]
     }
 
+    /// Every row of the map, in order.
+    public var rows: [Section.Row] { sections.flatMap(\.rows) }
+
     /// Ordered label → value pairs; the same strings drive the map and the change list.
     public var observations: [(label: String, value: String)] {
-        sections.flatMap(\.rows).map { (label: $0.label, value: $0.value) }
+        rows.map { (label: $0.label, value: $0.value) }
     }
 }
 
@@ -285,6 +288,18 @@ public struct ExposureChange: Equatable, Sendable {
         self.kind = kind; self.label = label; self.before = before; self.after = after
     }
 
+    /// Changes since the review, leaving out rows from readers the review didn't observe (OV1): those are
+    /// new to the app, not new on this Mac.
+    public static func between(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> [ExposureChange] {
+        between(baseline: baseline.rows,
+                current: current.filter { baseline.readers.contains($0.readerID) }.map { .init(label: $0.label, value: $0.value) })
+    }
+
+    /// Readers with current rows that the review didn't observe, so their rows are not compared yet.
+    public static func uncompared(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> Set<ExposureReaderID> {
+        Set(current.map(\.readerID)).subtracting(baseline.readers)
+    }
+
     public static func between(baseline: [ExposureBaseline.Row], current: [ExposureBaseline.Row]) -> [ExposureChange] {
         let old = Dictionary(baseline.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
         let new = Dictionary(current.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
@@ -309,14 +324,23 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
         public let value: String
         public init(label: String, value: String) { self.label = label; self.value = value }
     }
-    public static let version = 1
+    /// Version 2 adds the owner, the macOS build, and the readers the review observed. Version 1 files
+    /// still load and are rewritten as version 2 only on Mark as Reviewed.
+    public static let version = 2
+    public static let acceptedVersions: Set<Int> = [1, 2]
     public let version: Int
+    public let uid: UInt32?
     public let reviewed: Date
     public let osVersion: String
+    public let osBuild: String?
+    /// Readers whose rows this review compared. Rows from any other reader are new to it and are not
+    /// listed as changes until the next review.
+    public let readers: Set<ExposureReaderID>
     public let rows: [Row]
 
-    public init(reviewed: Date, osVersion: String, state: ExposureState) {
-        version = Self.version; self.reviewed = reviewed; self.osVersion = osVersion
+    public init(reviewed: Date, osVersion: String, osBuild: String? = nil, state: ExposureState) {
+        version = Self.version; uid = getuid(); self.reviewed = reviewed; self.osVersion = osVersion; self.osBuild = osBuild
+        readers = Set(state.rows.map(\.readerID))
         rows = state.observations.map { Row(label: $0.label, value: $0.value) }
     }
 
@@ -325,27 +349,45 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
     /// Earlier labels mapped to current ones, so a relabelled row is not reported as a change.
     public static let renamedLabels = ["Siri can act on": "Siri actions installed for"]
 
-    init(version: Int, reviewed: Date, osVersion: String, rows: [Row]) {
-        self.version = version; self.reviewed = reviewed; self.osVersion = osVersion; self.rows = rows
+    private enum CodingKeys: String, CodingKey { case version, uid, reviewed, osVersion, osBuild, readers, rows }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        uid = try container.decodeIfPresent(UInt32.self, forKey: .uid)
+        reviewed = try container.decode(Date.self, forKey: .reviewed)
+        osVersion = try container.decode(String.self, forKey: .osVersion)
+        osBuild = try container.decodeIfPresent(String.self, forKey: .osBuild)
+        rows = try container.decode([Row].self, forKey: .rows).map { Row(label: Self.renamedLabels[$0.label] ?? $0.label, value: $0.value) }
+        if version == 1 {
+            // Version 1 stored labels only; the readers it compared are the ones its labels came from.
+            readers = Set(rows.compactMap { ExposureReaderID.v1(label: $0.label) })
+        } else {
+            // A reader this build doesn't know is ignored rather than failing the load.
+            readers = Set(try container.decode([String].self, forKey: .readers).compactMap(ExposureReaderID.init(rawValue:)))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encodeIfPresent(uid, forKey: .uid)
+        try container.encode(reviewed, forKey: .reviewed)
+        try container.encode(osVersion, forKey: .osVersion)
+        try container.encodeIfPresent(osBuild, forKey: .osBuild)
+        try container.encode(readers.map(\.rawValue).sorted(), forKey: .readers)
+        try container.encode(rows, forKey: .rows)
     }
 
     /// nil when no baseline exists; throws when one exists but cannot be trusted, so callers never treat
     /// a corrupt file as "no changes".
     public static func load(from directory: URL) throws -> ExposureBaseline? {
-        let url = fileURL(in: directory)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        let baseline = try decoder.decode(ExposureBaseline.self, from: Data(contentsOf: url))
-        guard baseline.version == version else { throw CocoaError(.fileReadCorruptFile) }
-        return ExposureBaseline(version: baseline.version, reviewed: baseline.reviewed, osVersion: baseline.osVersion,
-                                rows: baseline.rows.map { Row(label: renamedLabels[$0.label] ?? $0.label, value: $0.value) })
+        return try AppDataFile.load(ExposureBaseline.self, from: fileURL(in: directory), versions: acceptedVersions, decoder: decoder)
     }
 
     public func save(to directory: URL) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let url = Self.fileURL(in: directory)
-        try encoder.encode(self).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try AppDataFile.save(try encoder.encode(self), to: Self.fileURL(in: directory))
     }
 }

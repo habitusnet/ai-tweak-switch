@@ -423,8 +423,7 @@ final class AppModel: ObservableObject {
     /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
     var exposureChanges: [ExposureChange] {
         guard let exposure, let exposureBaseline else { return [] }
-        return ExposureChange.between(baseline: exposureBaseline.rows,
-            current: exposure.observations.map { ExposureBaseline.Row(label: $0.label, value: $0.value) })
+        return ExposureChange.between(exposureBaseline, current: exposure.rows)
     }
 
     struct ExposureChangeGroup: Equatable {
@@ -481,7 +480,7 @@ final class AppModel: ObservableObject {
             exposureBaselineProblem = "The review baseline could not be saved because recovery storage is not writable."
             return
         }
-        let baseline = ExposureBaseline(reviewed: Date(), osVersion: os, state: exposure)
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: os, osBuild: SystemSettings.osBuild(), state: exposure)
         let directory = journalDirectory
         do {
             try await Task.detached(priority: .utility) { try baseline.save(to: directory) }.value

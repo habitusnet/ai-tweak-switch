@@ -8,6 +8,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 - An offline smoke run without prepared models names the `--download` command to run first instead of crashing.
 - GitHub Actions runs `swift test` for pull requests on the `xcode-27` runner image.
 - Readings that contain a malformed entry now show Unknown instead of quietly leaving the entry out. This covers the Apple Intelligence opt-in, Siri AI (Beta) enrollment, outside providers, apps hidden from Siri suggestions, and profile restrictions. A provider record that lists no features shows its features as Unknown.
+- The review baseline moves to version 2: it records your user, the macOS build, and which readings it compared, so readings added by a newer AI Switch are not reported as changes on your Mac. Version 1 baselines still load and are rewritten only when you choose Mark as Reviewed. **Upgrade note:** build 11 can't read a version 2 baseline. If you return to build 11 after reviewing in a newer build, it reports a baseline problem until you choose Mark as Reviewed again.
 
 ## 0.4.0 build 11 — 2026-10-17 (notarized)
 

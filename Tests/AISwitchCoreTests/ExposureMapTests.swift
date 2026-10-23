@@ -154,6 +154,113 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(unknown.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Unknown")
     }
 
+    private func temporaryDirectory() -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return directory
+    }
+
+    /// The build-11 fixture's observation as build 12 reads it on the same Mac.
+    private var fixtureState: ExposureState {
+        ExposureState(appleIntelligence: nil, siri: true, siriAIBeta: "notYetQueued", siriAIAppInstalled: true,
+                      providers: [.init(name: "Example AI", appBundleID: nil, features: ["systemAssistant", "writingTools"], enabled: false)],
+                      siriDataReach: ["Messages", "Photos"], hiddenFromSiriSuggestions: [])
+    }
+
+    func testV1BaselineLoadsAsV2WithNoBuildAndNoSuppression() throws {
+        let directory = temporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "exposure-baseline-v1", withExtension: "json", subdirectory: "Fixtures"))
+        try FileManager.default.copyItem(at: fixture, to: ExposureBaseline.fileURL(in: directory))
+        let loaded = try XCTUnwrap(try ExposureBaseline.load(from: directory))
+        XCTAssertEqual(loaded.version, 1)
+        XCTAssertNil(loaded.osBuild)
+        XCTAssertNil(loaded.uid)
+        XCTAssertEqual(loaded.readers, Set(ExposureReaderID.allCases), "Every reader build 11 had is compared")
+        XCTAssertEqual(ExposureChange.between(loaded, current: fixtureState.rows), [], "The upgrade adds nothing")
+        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [])
+
+        // Mark as Reviewed rewrites it as version 2 with the build and the readers.
+        let reviewed = ExposureBaseline(reviewed: Date(timeIntervalSince1970: 1_800_000_000), osVersion: "27.0.1", osBuild: "26A434", state: fixtureState)
+        try reviewed.save(to: directory)
+        let reloaded = try XCTUnwrap(try ExposureBaseline.load(from: directory))
+        XCTAssertEqual(reloaded, reviewed)
+        XCTAssertEqual(reloaded.version, 2)
+        XCTAssertEqual(reloaded.osBuild, "26A434")
+        XCTAssertEqual(reloaded.uid, getuid())
+    }
+
+    func testFutureBaselineVersionFailsClosed() throws {
+        let directory = temporaryDirectory()
+        try ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: fixtureState).save(to: directory)
+        let url = ExposureBaseline.fileURL(in: directory)
+        let future = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: #""version" : 2"#, with: #""version" : 3"#)
+        XCTAssertNotEqual(future, try String(contentsOf: url, encoding: .utf8))
+        try future.write(to: url, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try ExposureBaseline.load(from: directory))
+    }
+
+    func testNewReaderRowsAreSuppressedButNewProviderRowsAreReported() throws {
+        var state = fixtureState
+        state.providers = []
+        state.hiddenFromSiriSuggestions = ["com.example.notes"]
+        // A review from a build that had no suggestions reader, saved before any provider was installed.
+        let directory = temporaryDirectory()
+        try ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state).save(to: directory)
+        let url = ExposureBaseline.fileURL(in: directory)
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        json["readers"] = (json["readers"] as? [String] ?? []).filter { $0 != ExposureReaderID.hiddenFromSuggestions.rawValue } + ["someFutureReader"]
+        json["rows"] = (json["rows"] as? [[String: String]] ?? []).filter { $0["label"] != "Apps hidden from Siri suggestions" }
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        let baseline = try XCTUnwrap(try ExposureBaseline.load(from: directory), "An unknown reader ID is ignored, not a load failure")
+
+        state.providers = [.init(name: "Example AI", appBundleID: nil, features: ["writingTools"], enabled: true)]
+        let changes = ExposureChange.between(baseline, current: state.rows)
+        XCTAssertFalse(changes.contains { $0.label == "Apps hidden from Siri suggestions" }, "A new reader is not a change on this Mac")
+        XCTAssertTrue(changes.contains(.init(kind: .added, label: "Example AI extension", before: nil, after: "Enabled")))
+        XCTAssertTrue(changes.contains(.init(kind: .added, label: "Example AI can be used in", before: nil, after: "Writing Tools")))
+        XCTAssertEqual(ExposureChange.uncompared(baseline, current: state.rows), [.hiddenFromSuggestions])
+    }
+
+    func testAppDataFileRejectsUIDMismatchAndCorruption() throws {
+        let directory = temporaryDirectory()
+        let url = directory.appendingPathComponent("data.json")
+        XCTAssertNil(try AppDataFile.load([String: Int].self, from: url, versions: [1]))
+        try AppDataFile.save(Data(#"{"version":1,"uid":\#(getuid())}"#.utf8), to: url)
+        XCTAssertEqual(try AppDataFile.load([String: UInt32].self, from: url, versions: [1])?["version"], 1)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, 0o700)
+
+        try Data(#"{"version":1,"uid":\#(getuid() + 1)}"#.utf8).write(to: url)
+        XCTAssertThrowsError(try AppDataFile.load([String: UInt32].self, from: url, versions: [1]), "Another user's data")
+        try Data(#"{"version":2,"uid":\#(getuid())}"#.utf8).write(to: url)
+        XCTAssertThrowsError(try AppDataFile.load([String: UInt32].self, from: url, versions: [1]), "An unaccepted version")
+        try Data("{".utf8).write(to: url)
+        XCTAssertThrowsError(try AppDataFile.load([String: UInt32].self, from: url, versions: [1]), "Corrupt content")
+
+        let target = directory.appendingPathComponent("target.json")
+        try Data(#"{"version":1}"#.utf8).write(to: target)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        XCTAssertThrowsError(try AppDataFile.load([String: Int].self, from: url, versions: [1]), "A symlink is never followed")
+        XCTAssertThrowsError(try AppDataFile.save(Data("{}".utf8), to: url))
+        XCTAssertEqual(try Data(contentsOf: target), Data(#"{"version":1}"#.utf8), "The link target is untouched")
+    }
+
+    /// The release check on the owner's real baseline: `AISWITCH_BASELINE_DIR=<dir> swift test --filter testRealBaselineLoads`.
+    func testRealBaselineLoads() throws {
+        guard let path = ProcessInfo.processInfo.environment["AISWITCH_BASELINE_DIR"] else { throw XCTSkip("AISWITCH_BASELINE_DIR not set") }
+        let baseline = try XCTUnwrap(try ExposureBaseline.load(from: URL(fileURLWithPath: path)))
+        let current = ExposureReader.capture(siri: SystemSettings.siriEnabled(), appleIntelligence: SystemSettings.intelligenceOptedIn(SystemSettings.optInValues()))
+        print("BASELINE v\(baseline.version) readers: \(baseline.readers.map(\.rawValue).sorted())")
+        for change in ExposureChange.between(baseline, current: current.rows) { print("CHANGE \(change)") }
+        print("UNCOMPARED \(ExposureChange.uncompared(baseline, current: current.rows).map(\.rawValue).sorted())")
+    }
+
+    func testBuildIsReadable() {
+        XCTAssertFalse(SystemSettings.osBuild()?.isEmpty ?? true)
+    }
+
     func testEveryVersion1LabelMapsToItsReader() {
         // Every label build 11 could save, including the label it renamed.
         let v1: [(String, ExposureReaderID)] = [
