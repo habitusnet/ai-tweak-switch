@@ -104,13 +104,28 @@ final class PerspectiveTests: XCTestCase {
         try await wait { enrolling.canWrite }
         await enrolling.observeExposure(Self.snapshot)
         XCTAssertEqual(enrolling.exposureChanges, [], "The upgrade reports no changes")
-        XCTAssertFalse(enrolling.uncomparedReaders.isEmpty)
+        XCTAssertEqual(enrolling.uncomparedLabels, ["Download server set by a profile", "RemoveMacAI marker", "Dictation",
+                                                    "Improve Siri & Dictation"], "Named in map order, unreadable rows excluded")
         XCTAssertTrue(enrolling.exposureReviewPending)
         XCTAssertEqual(enrolling.nextStep, .reviewChanges)
         enrolling.markExposureReviewed()
         try await wait { enrolling.exposureBaseline?.version == 2 }
         XCTAssertTrue(enrolling.uncomparedReaders.isEmpty)
         XCTAssertFalse(enrolling.exposureReviewPending)
+        XCTAssertEqual(enrolling.enrolledThisSession, 4)
+    }
+
+    func testSettingRowsNameWhereEachReadingComesFrom() {
+        var state = Self.state(providers: nil)
+        state.downloadOverrides = ["FM_GenerativeModels"]
+        let provenance = Dictionary(state.rows.map { ($0.label, Provenance.of($0)) }, uniquingKeysWith: { first, _ in first })
+        XCTAssertEqual(provenance["Siri"], .observed)
+        XCTAssertEqual(provenance["Outside AI providers"], .unknown)
+        XCTAssertEqual(provenance["Writing Tools"], .needsChecking)
+        XCTAssertEqual(provenance["Download server set by a profile"], .profile)
+        XCTAssertEqual(provenance["Restricted by a configuration profile"], .observed, "No restriction found is observed, not set by a profile")
+        XCTAssertNotNil(SettingsMapView.limitation(.writingTools))
+        XCTAssertEqual(Provenance.needsChecking.symbol, "magnifyingglass")
     }
 
     func testNotificationClickBeforeTheWindowExistsLeadsWithChangesAndReviewsNothing() async throws {

@@ -107,6 +107,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var exposureBaselineProblem: String?
     @Published private(set) var baselineRecordedThisSession = false
     @Published private(set) var reviewedThisSession = false
+    /// Readings the last Mark as Reviewed included for the first time, for "N readings included in future comparisons".
+    @Published private(set) var enrolledThisSession = 0
+    /// AI asset folder sizes from the last walk; measured once per launch when Privacy is first shown, and on Refresh.
+    @Published private(set) var assetSizes: AssetFolderSizes?
+    @Published private(set) var measuringAssets = false
     /// Navigates to a section, switching to Advanced first when Standard hides it.
     func show(_ destination: WorkspaceSection) {
         if !perspective.sections.contains(destination) { perspective = .advanced }
@@ -433,6 +438,31 @@ final class AppModel: ObservableObject {
         return ExposureChange.uncompared(exposureBaseline, current: exposure.rows)
     }
 
+    /// Display labels of the readings not compared yet, in map order.
+    var uncomparedLabels: [String] {
+        let readers = uncomparedReaders
+        var seen = Set<ExposureReaderID>()
+        return (exposure?.rows ?? []).filter { readers.contains($0.readerID) && seen.insert($0.readerID).inserted }.map(\.label)
+    }
+
+    /// The count line: the pinned On/Off settings in exclusive buckets.
+    var exposureSummary: ExposureSummary? { exposure.map { ExposureSummary.buckets(rows: $0.rows) } }
+
+    /// Whether every reader was checked on this macOS version (decision 10A).
+    var osVerified: Bool { ExposureReader.isVerified(osVersion: os) }
+
+    var assetSizesStale: Bool { assetSizes.map { $0.isStale(current: exposure?.assetFolders) } ?? false }
+
+    /// Walks the asset folders off the main actor. The first call each launch comes from Privacy; Refresh repeats it.
+    func measureAssets(force: Bool = false) {
+        guard !measuringAssets, force || assetSizes == nil, let names = exposure?.assetFolders else { return }
+        measuringAssets = true
+        Task {
+            assetSizes = await Task.detached(priority: .utility) { ExposureReader.measureAssetFolders(names) }.value
+            measuringAssets = false
+        }
+    }
+
     /// What changed has something for the user: changes, a baseline that can't be read, or new readings.
     var exposureReviewPending: Bool { !exposureChanges.isEmpty || exposureBaselineProblem != nil || !uncomparedReaders.isEmpty }
 
@@ -510,6 +540,7 @@ final class AppModel: ObservableObject {
             return
         }
         let baseline = ExposureBaseline(reviewed: Date(), osVersion: os, osBuild: SystemSettings.osBuild(), state: exposure)
+        let enrolled = uncomparedReaders.count
         let directory = journalDirectory
         do {
             try await Task.detached(priority: .utility) { try baseline.save(to: directory) }.value
@@ -517,7 +548,7 @@ final class AppModel: ObservableObject {
             alertGate.reviewed(); saveAlertGate()
             if firstLaunch { baselineRecordedThisSession = true }
             else {
-                reviewedThisSession = true
+                reviewedThisSession = true; enrolledThisSession = enrolled
                 pendingSeverity = .success; message = "Marked as reviewed. Later changes are compared with what you see now."
             }
         } catch {
@@ -611,6 +642,10 @@ final class AppModel: ObservableObject {
     }
 
     func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+    /// A verified pane opens directly; any other opens System Settings, and the map's path text names the pane.
+    func openPane(_ pane: SettingsPane) {
+        openSystemURL(pane.url ?? URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+    }
     func openNotificationSettings() {
         openSystemURL(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
     }

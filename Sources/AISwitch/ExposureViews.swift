@@ -23,9 +23,19 @@ struct ExposureMapView: View {
                 let changed = Set(model.exposureChanges.map(\.label))
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Self.summary(exposure)).font(.title3).fixedSize(horizontal: false, vertical: true)
+                    if let summary = model.exposureSummary, !summary.text.isEmpty {
+                        Text(summary.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(summary.spoken)
+                    }
+                    if !model.osVerified {
+                        Text("Readings not checked for macOS \(ExposureReader.minorVersion(model.os))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button("See all AI settings in Privacy") { model.show(.privacy) }.buttonStyle(.link)
                     if Self.hasDormantReach(exposure) { legend }
                 }
-                ForEach(exposure.sections) { section in
+                // The full settings list lives in Privacy; Overview keeps the reach map.
+                ForEach(exposure.sections.filter { $0.id != .moreSettings }) { section in
                     group(section, exposure, changed: changed)
                 }
                 // A reading that changes, and its tag, fade rather than jump; opacity only, so Reduce Motion keeps it.
@@ -63,10 +73,7 @@ struct ExposureMapView: View {
             switch section.id {
             case .apple: apple(exposure, changed: changed)
             case .siriReach: siri(exposure, changed: changed)
-            case .moreSettings:
-                ForEach(section.rows, id: \.label) { row in
-                    ExposureRow(label: row.label, value: row.value, changed: changed.contains(row.label))
-                }
+            case .moreSettings: EmptyView()
             case .providers: providers(exposure, changed: changed)
             }
             Text(section.note).font(.caption).foregroundStyle(.secondary)
@@ -80,16 +87,7 @@ struct ExposureMapView: View {
         ReachConnection(.appleIntelligence(exposure, warning: model.warning), changed: changed.contains("Apple Intelligence"))
         ExposureRow(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(exposure.siriAIBeta, installed: exposure.siriAIAppInstalled),
                     changed: changed.contains("Siri AI (Beta)"))
-        let profile = "Restricted by a configuration profile"
-        if let blocked = exposure.blockedByProfile, !blocked.isEmpty {
-            // A profile is the source of a block, so it is drawn as one: joined to what it blocks.
-            ReachConnection(source: .init(name: "Configuration profile", symbol: "lock.shield", state: "Blocks these features",
-                                          tone: .blocked, changed: changed.contains(profile)),
-                            reachLabel: "Blocked", reach: blocked.map { .init(label: $0, symbol: "nosign", tone: .blocked) },
-                            reachChanged: false)
-        } else {
-            ExposureRow(label: profile, value: exposure.blockedByProfile == nil ? "Unknown" : "None", changed: changed.contains(profile))
-        }
+        ProfileRestrictions(exposure: exposure, os: model.os, changed: changed)
     }
 
     @ViewBuilder
@@ -199,9 +197,73 @@ struct ExposureMapView: View {
     }
 }
 
+/// A configuration profile drawn as a source joined to what it restricts (9A), plus the forced download
+/// server and the RemoveMacAI marker when either is present. "None" stays the stored value; the display
+/// never says "unrestricted".
+struct ProfileRestrictions: View {
+    let exposure: ExposureState
+    let os: String
+    let changed: Set<String>
+    private var major: String { os.split(separator: ".").first.map(String.init) ?? os }
+    var body: some View {
+        let profile = "Restricted by a configuration profile"
+        if let restricted = exposure.blockedByProfile, !restricted.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ReachConnection(source: .init(name: "Configuration profile", symbol: "lock.shield", state: "Restricts these features",
+                                              tone: .blocked, changed: changed.contains(profile)),
+                                reachLabel: "Restricts", reach: restricted.map { .init(label: $0, symbol: "nosign", tone: .restricted) },
+                                reachChanged: false, reachNote: "Effect on macOS \(major) isn't verified.")
+                Text("Effect on macOS \(major) isn't verified.")
+                    .font(.caption).foregroundStyle(.secondary).padding(.leading, 44).accessibilityHidden(true)
+            }
+        } else {
+            ExposureRow(label: profile, value: exposure.blockedByProfile == nil ? "Unknown" : "No forced restrictions found",
+                        changed: changed.contains(profile))
+        }
+        if !exposure.downloadOverrides.isEmpty {
+            let label = "Download server set by a profile"
+            ExposureRow(label: label, value: exposure.downloadOverrides.map { ExposureReader.assetFolderNames[$0] ?? $0 }.joined(separator: ", "),
+                        changed: changed.contains(label), provenance: .profile)
+        }
+        if exposure.removeMacAIMarker {
+            ExposureRow(label: "RemoveMacAI marker", value: "Found", changed: changed.contains("RemoveMacAI marker"), provenance: .profile)
+        }
+    }
+}
+
+/// Where a reading comes from (8A). Words carry it; the symbol only reinforces it.
+enum Provenance: Equatable {
+    case observed, profile, needsChecking, unknown
+
+    var symbol: String {
+        switch self {
+        case .observed: "eye"
+        case .profile: "lock.shield"
+        case .needsChecking: "magnifyingglass"
+        case .unknown: "questionmark.circle"
+        }
+    }
+    var word: String {
+        switch self {
+        case .observed: "Observed"
+        case .profile: "Set by a profile"
+        case .needsChecking: "Needs checking"
+        case .unknown: "Unknown"
+        }
+    }
+
+    static func of(_ row: ExposureState.Section.Row) -> Provenance {
+        if row.readerID.needsUserCheck { return .needsChecking }
+        if row.isUnknown { return .unknown }
+        let profile: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker]
+        return profile.contains(row.readerID) && row.value != "None" ? .profile : .observed
+    }
+}
+
 /// How a node or reach item is drawn. Words carry the state; tone only reinforces it.
 enum ReachTone: Equatable {
-    case active, dormant, unknown, warning, blocked, neutral
+    /// `blocked` marks removed items in What changed (struck through); `restricted` marks what a profile restricts (dashed).
+    case active, dormant, unknown, warning, blocked, restricted, neutral
 
     var color: Color {
         switch self {
@@ -210,7 +272,7 @@ enum ReachTone: Equatable {
         default: .secondary
         }
     }
-    var dashed: Bool { self == .dormant || self == .unknown }
+    var dashed: Bool { self == .dormant || self == .unknown || self == .restricted }
 }
 
 /// One AI source and what it reaches, built once so the map, the menu, and Privacy read alike.
@@ -348,7 +410,7 @@ struct ReachConnection: View {
         var text = "\(source.name): \(source.state)\(source.changed ? ", changed since your last review" : "")"
         if let reachLabel {
             text += ". \(reachLabel): " + (reach.isEmpty ? (empty ?? "none") : reach.map(\.label).joined(separator: ", "))
-            if !reach.isEmpty, source.tone != .active, source.tone != .blocked { text += ", not active" }
+            if !reach.isEmpty, source.tone != .active, source.tone != .blocked, source.tone != .restricted { text += ", not active" }
             if reachChanged { text += ", changed since your last review" }
             if !reach.isEmpty, let reachNote { text += ". \(reachNote)" }
         }
@@ -399,6 +461,7 @@ private struct ExposureRow: View {
     let label: String
     let value: String
     let changed: Bool
+    var provenance: Provenance = .observed
     private var stacked: Bool { value.count > 28 }
 
     var body: some View {
@@ -418,8 +481,7 @@ private struct ExposureRow: View {
         }
         .padding(.leading, 44)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(value == ExposureSummary.needsChecking ? "\(label): needs checking; AI Switch can't read this setting"
-                            : "\(label): observed \(value)\(changed ? ", changed since your last review" : "")")
+        .accessibilityLabel("\(label): \(value), \(provenance.word.lowercased())\(changed ? ", changed since your last review" : "")")
     }
 
     private var title: some View {
@@ -473,7 +535,12 @@ struct WhatChangedView: View {
                 reviewButton(prominent: false)
             } else if let baseline = model.exposureBaseline {
                 let changes = model.exposureChanges
-                if changes.isEmpty {
+                if changes.isEmpty, !model.uncomparedLabels.isEmpty {
+                    // New readings replace the checkmark until a review includes them (4A).
+                    enrollment
+                    Text(caption(baseline)).font(.caption).foregroundStyle(.secondary)
+                    AdaptiveActions { reviewButton(prominent: model.nextStep == .reviewChanges) }
+                } else if changes.isEmpty {
                     Label {
                         Text(status)
                     } icon: {
@@ -505,6 +572,8 @@ struct WhatChangedView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(changes.count == 1 ? "1 change" : "\(changes.count) changes")
+                    // With a real diff, the diff comes first, then the new readings.
+                    if !model.uncomparedLabels.isEmpty { enrollment }
                     Text("To limit what changed, use System Settings. Marking as reviewed changes no settings; it only updates what AI Switch compares with.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     AdaptiveActions {
@@ -520,10 +589,30 @@ struct WhatChangedView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // The list grows and settles in place; Reduce Motion swaps it without movement.
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.exposureChanges)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.uncomparedLabels)
         .accessibilityElement(children: .contain)
     }
 
+    private var enrollment: some View {
+        let labels = model.uncomparedLabels
+        return VStack(alignment: .leading, spacing: 6) {
+            Label {
+                Text("\(labels.count) new \(labels.count == 1 ? "reading isn't" : "readings aren't") compared yet. Marking as reviewed includes them in future comparisons; no settings change.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
+            DisclosureGroup("Show them") {
+                VStack(alignment: .leading, spacing: 4) { ForEach(labels, id: \.self) { Text($0) } }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            }
+            .padding(.leading, 28)
+        }
+    }
+
     private var status: String {
+        if model.reviewedThisSession, model.enrolledThisSession > 0 {
+            let count = model.enrolledThisSession
+            return "Reviewed just now. \(count) \(count == 1 ? "reading" : "readings") included in future comparisons."
+        }
         if model.reviewedThisSession { return "Reviewed just now. Later changes will be listed here." }
         if model.baselineRecordedThisSession { return "Baseline recorded. Later changes will be listed here." }
         return "No changes since your last review."
@@ -611,6 +700,235 @@ struct WhatChangedView: View {
             .help(disabledReason ?? "Saves what AI Switch observes now as the state later changes are compared with.")
             .accessibilityHint(disabledReason ?? "")
         if prominent { button.buttonStyle(.borderedProminent) } else { button }
+    }
+}
+
+/// Privacy's full list of AI settings, grouped by the pane where each is changed (13A). Every row says
+/// where its reading comes from (8A); settings AI Switch can't read say so instead of guessing.
+struct SettingsMapView: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if !model.osVerified {
+                // Read before the rows; it can't be dismissed (10A).
+                Label {
+                    Text("macOS \(ExposureReader.minorVersion(model.os)) hasn't been checked with AI Switch; some readings may be incomplete.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("AI settings on this Mac").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    .accessibilityLabel(observed.map { "AI settings on this Mac, observed \($0)" } ?? "AI settings on this Mac")
+                if let observed { Text("Observed \(observed)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true) }
+            }
+            if let exposure = model.exposure {
+                let changed = Set(model.exposureChanges.map(\.label))
+                ForEach(SettingsPane.allCases, id: \.self) { pane in
+                    let rows = exposure.rows.filter { $0.readerID.pane == pane }
+                    if !rows.isEmpty { group(pane, rows: rows, exposure: exposure, changed: changed) }
+                }
+            } else {
+                ProgressView("Reading observed AI settings…").controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var observed: String? {
+        guard model.exposure != nil, let date = model.snapshot?.date else { return nil }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    @ViewBuilder
+    private func group(_ pane: SettingsPane, rows: [ExposureState.Section.Row], exposure: ExposureState, changed: Set<String>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pane.title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(pane.path).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if pane == .deviceManagement {
+                ProfileRestrictions(exposure: exposure, os: model.os, changed: changed)
+                if exposure.downloadOverrides.isEmpty {
+                    SettingRow(label: "Download server set by a profile", value: "None", provenance: .observed, changed: false)
+                }
+                if !exposure.removeMacAIMarker {
+                    SettingRow(label: "RemoveMacAI marker", value: "None", provenance: .observed, changed: false)
+                } else {
+                    Text("The marker names RemoveMacAI's own profile; it doesn't show who installed it.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                ForEach(rows, id: \.label) { row in
+                    SettingRow(label: row.label, value: row.value, provenance: Provenance.of(row), changed: changed.contains(row.label),
+                               limitation: Self.limitation(row.readerID))
+                        .padding(.leading, row.nested ? 18 : 0)
+                }
+            }
+            let sources = Array(Set(rows.compactMap(\.readerID.source))).sorted()
+            if !sources.isEmpty {
+                DisclosureGroup("Where these readings come from") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(sources, id: \.self) { Text($0).font(.caption.monospaced()).textSelection(.enabled) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                }
+                .font(.caption)
+            }
+            if pane == .intelligenceAndSiri { warning }
+            link(pane)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The keep-off warning preference, beside the setting it watches.
+    @ViewBuilder private var warning: some View {
+        if model.warning { Label("Your warning preference is active", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+        SettingRow(label: "Warn when preferences read as On", value: model.keepOff ? "On" : "Off", provenance: nil, changed: false,
+                   limitation: "An AI Switch preference")
+        SettingRow(label: "Notification delivery", value: model.notificationStatus, provenance: nil, changed: false)
+        SettingsLink { Text("Change in Settings…") }
+    }
+
+    @ViewBuilder
+    private func link(_ pane: SettingsPane) -> some View {
+        if pane.inSystemSettings {
+            // An unverified pane opens System Settings; the path above names the pane (decision 2A).
+            Button(pane.url == nil ? "Open System Settings…" : "Open \(pane.title) Settings…") { model.openPane(pane) }
+                .buttonStyle(.link)
+                .help(pane.url == nil ? "Opens System Settings. Follow the path above to reach \(pane.title)." : "Opens \(pane.path).")
+        }
+    }
+
+    /// A material limitation of a reading, shown after its provenance.
+    static func limitation(_ reader: ExposureReaderID) -> String? {
+        switch reader {
+        case .providers: "Enabled state comes from a system metrics snapshot that can lag System Settings."
+        case .siriActions: "Installed system capabilities, not proof that Siri has used them."
+        case .siriDataSharing: "What this number means isn't documented."
+        case .appleIntelligence: "Read from an undocumented preference; it doesn't verify feature behavior."
+        case _ where reader.needsUserCheck: "AI Switch can't read this setting; check it in the pane above."
+        default: nil
+        }
+    }
+}
+
+/// One setting: its name and reading on the first line, where the reading comes from on the second (8A).
+private struct SettingRow: View {
+    let label: String
+    let value: String
+    /// nil for AI Switch's own preferences, which aren't readings of this Mac.
+    let provenance: Provenance?
+    let changed: Bool
+    var limitation: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 20) {
+                    name
+                    Spacer(minLength: 12)
+                    Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
+                }
+                // At narrow widths the reading stacks under the name before text truncates (11A).
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            let caption = ([provenance?.word] + [limitation]).compactMap { $0 }.joined(separator: " · ")
+            if !caption.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if let provenance { Image(systemName: provenance.symbol).imageScale(.small) }
+                    Text(caption).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(value)\(provenance.map { ", \($0.word.lowercased())" } ?? "")\(limitation.map { ". \($0)" } ?? "")\(changed ? ", changed since your last review" : "")")
+    }
+
+    private var name: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).fixedSize(horizontal: false, vertical: true)
+            if changed { ChangedTag() }
+        }
+    }
+}
+
+/// AI asset folders on disk (3A): a count, a measured total that never looks complete, and the folders.
+struct AssetFoldersView: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("AI asset folders on disk").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if let exposure = model.exposure {
+                if let folders = exposure.assetFolders {
+                    Text(summary(folders)).fixedSize(horizontal: false, vertical: true)
+                    if let sizes = model.assetSizes {
+                        let time = sizes.measured.formatted(date: .omitted, time: .shortened)
+                        Text(model.assetSizesStale ? "Sizes from \(time) · folders changed since; Refresh to measure" : "Measured \(time)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("Presence on disk doesn't show whether a feature is on or in use.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if !folders.isEmpty {
+                        DisclosureGroup("Show folders") {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(folders, id: \.self) { folder in folderRow(folder) }
+                            }
+                            .padding(.top, 4)
+                        }
+                    }
+                } else {
+                    Label("Folders couldn't be listed", systemImage: "questionmark.circle").foregroundStyle(.secondary)
+                }
+                AdaptiveActions {
+                    Button(model.measuringAssets ? "Measuring…" : "Refresh") { model.measureAssets(force: true) }
+                        .disabled(model.measuringAssets || exposure.assetFolders == nil)
+                        .help("Measures the folders again. Ordinary refreshes update only the count.")
+                }
+            } else {
+                ProgressView("Reading observed AI settings…").controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .onAppear { model.measureAssets() }
+        .onChange(of: model.exposure?.assetFolderCount) { _, _ in model.measureAssets() }
+    }
+
+    private func summary(_ folders: [String]) -> String {
+        var parts = ["\(folders.count) \(folders.count == 1 ? "folder" : "folders")"]
+        if let sizes = model.assetSizes {
+            let measured = ByteCountFormatter.string(fromByteCount: sizes.measuredBytes, countStyle: .file)
+            parts.append("at least \(measured) measured")
+            if sizes.unmeasured > 0 { parts.append("\(sizes.unmeasured) can't be measured") }
+        } else if model.measuringAssets {
+            parts.append("Measuring…")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func folderRow(_ folder: String) -> some View {
+        let short = ExposureReader.assetShortName(folder)
+        let bytes = model.assetSizes?.folders.first { $0.name == folder }.map { $0.bytes }
+        let size: String = switch bytes {
+        case .some(.some(let value)): ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+        case .some(.none): "Can't be measured"
+        case .none: model.measuringAssets ? "Measuring…" : "Not measured"
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(ExposureReader.assetFolderNames[short] ?? short)
+                Text(short).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            Text(size).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(ExposureReader.assetFolderNames[short] ?? short), \(short): \(size)")
     }
 }
 

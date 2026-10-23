@@ -1,23 +1,6 @@
 import AISwitchCore
 import SwiftUI
 
-/// Apple Intelligence features named in Apple's documented restriction keys (`ExposureReader.restrictionKeys`).
-/// They show what the Apple Intelligence setting covers; their behavior on this Mac is not verified.
-enum IntelligenceFeatures {
-    static let list: [(label: String, symbol: String)] = [
-        ("Writing Tools", "pencil.line"), ("Genmoji", "face.smiling"), ("Image Playground", "paintpalette"),
-        ("Mail summaries", "envelope"), ("Mail smart replies", "arrowshape.turn.up.left"), ("Safari summaries", "safari"),
-        ("Notes transcription", "mic"), ("Notes transcription summaries", "note.text"),
-    ]
-
-    static func source(_ enabled: Bool?, warning: Bool) -> ReachSource {
-        let tone = ExposureMapView.tone(enabled)
-        return .init(name: "Apple Intelligence", symbol: "sparkles", state: ExposureMapView.onOff(enabled),
-                     tone: warning ? .warning : tone, reachLabel: "Apple Intelligence features",
-                     reach: list.map { .init(label: $0.label, symbol: $0.symbol, tone: tone == .active ? .active : .dormant) })
-    }
-}
-
 /// One kind of data AI Switch handles, joined to where it goes and for how long.
 struct DataFlowRow: View {
     let symbol: String

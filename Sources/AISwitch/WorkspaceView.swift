@@ -238,26 +238,10 @@ struct WorkspaceView: View {
 
     private var privacy: some View {
         VStack(alignment: .leading, spacing: 28) {
-            block("Apple Intelligence") {
-                ReachConnection(IntelligenceFeatures.source(model.snapshot?.intelligence, warning: model.warning))
-                Text("Features Apple's device-management documentation lists under Apple Intelligence. Their behavior on this Mac is not verified here.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Read-only interpretation of undocumented preference keys. This does not verify feature behavior, network traffic, or where requests are processed.")
-                    .font(.callout).foregroundStyle(.secondary)
-                AdaptiveActions {
-                    Button("Open Apple Intelligence & Siri…") { model.openSettings() }
-                    if model.warning { Label("Your warning preference is active", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-                }
-                value("Warn when preferences read as On", model.keepOff ? "On" : "Off")
-                value("Notification delivery", model.notificationStatus)
-                SettingsLink { Text("Change in Settings…") }
-            }
+            SettingsMapView(model: model)
+            AssetFoldersView(model: model)
+            // Siri's reading lives in the map; this block keeps only the control.
             block("Siri") {
-                if let exposure = model.exposure {
-                    ReachConnection(.siri(exposure), empty: "No catalogued system extensions")
-                } else {
-                    value("Observed preference", model.status(model.snapshot?.siri))
-                }
                 Text("Experimental preference control with recorded original and verified readback. Uses your user account and restarts Siri.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Set Siri Preference \(model.snapshot?.siri == true ? "Off" : "On")…") {
