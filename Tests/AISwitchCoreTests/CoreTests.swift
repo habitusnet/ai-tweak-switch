@@ -22,6 +22,9 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(SystemSettings.intelligenceOptedIn(["auto_opt_in": NSNumber(value: 1)]))
         XCTAssertNil(SystemSettings.intelligenceOptedIn([:]))
         XCTAssertNil(SystemSettings.intelligenceOptedIn(["": NSNumber(value: 1)]))
+        // A feature key that is not a number makes the reading Unknown rather than dropping it.
+        XCTAssertNil(SystemSettings.intelligenceOptedIn(["123": NSNumber(value: 0), "456": "x"]))
+        XCTAssertNil(SystemSettings.intelligenceOptedIn(["123": NSNumber(value: 1), "456": "x"]))
     }
 
     func testGuardWarnsWhenOnAndNotifiesOncePerOS() {

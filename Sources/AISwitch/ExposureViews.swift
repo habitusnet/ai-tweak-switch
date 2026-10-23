@@ -77,14 +77,14 @@ struct ExposureMapView: View {
         ExposureRow(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(exposure.siriAIBeta, installed: exposure.siriAIAppInstalled),
                     changed: changed.contains("Siri AI (Beta)"))
         let profile = "Blocked by a configuration profile"
-        if exposure.blockedByProfile.isEmpty {
-            ExposureRow(label: profile, value: "None", changed: changed.contains(profile))
-        } else {
+        if let blocked = exposure.blockedByProfile, !blocked.isEmpty {
             // A profile is the source of a block, so it is drawn as one: joined to what it blocks.
             ReachConnection(source: .init(name: "Configuration profile", symbol: "lock.shield", state: "Blocks these features",
                                           tone: .blocked, changed: changed.contains(profile)),
-                            reachLabel: "Blocked", reach: exposure.blockedByProfile.map { .init(label: $0, symbol: "nosign", tone: .blocked) },
+                            reachLabel: "Blocked", reach: blocked.map { .init(label: $0, symbol: "nosign", tone: .blocked) },
                             reachChanged: false)
+        } else {
+            ExposureRow(label: profile, value: exposure.blockedByProfile == nil ? "Unknown" : "None", changed: changed.contains(profile))
         }
     }
 
@@ -114,7 +114,8 @@ struct ExposureMapView: View {
         if !sources.isEmpty {
             ForEach(sources) { source in
                 ReachConnection(source, changed: changed.contains("\(source.name) extension"),
-                                reachChanged: changed.contains("\(source.name) can be used in"), empty: "No features listed")
+                                reachChanged: changed.contains("\(source.name) can be used in"),
+                                empty: exposure.providers?.first { $0.name == source.name }?.features == nil ? "Features Unknown" : "No features listed")
             }
         } else {
             ExposureRow(label: "Installed providers", value: exposure.providers == nil ? "Unknown" : "None",
@@ -131,7 +132,7 @@ struct ExposureMapView: View {
 
     static func hasDormantReach(_ exposure: ExposureState) -> Bool {
         (exposure.siri != true && !exposure.siriDataReach.isEmpty)
-            || (exposure.providers ?? []).contains { $0.enabled != true && !$0.features.isEmpty }
+            || (exposure.providers ?? []).contains { $0.enabled != true && $0.features?.isEmpty != true }
     }
 
     /// One plain sentence per source, built only from the readings shown below it.
@@ -153,9 +154,13 @@ struct ExposureMapView: View {
         case let list? where list.isEmpty: parts.append("No outside AI provider is installed.")
         case let list?:
             for provider in list {
-                let count = provider.features.count
                 switch provider.enabled {
-                case true?: parts.append("\(provider.name) is enabled for \(count) \(count == 1 ? "feature" : "features").")
+                case true?:
+                    if let count = provider.features?.count {
+                        parts.append("\(provider.name) is enabled for \(count) \(count == 1 ? "feature" : "features").")
+                    } else {
+                        parts.append("\(provider.name) is enabled; the features it can be used in are Unknown.")
+                    }
                 case false?: parts.append("\(provider.name) is installed but not enabled.")
                 case nil: parts.append("\(provider.name) is installed; whether it is enabled is Unknown.")
                 }
@@ -240,7 +245,7 @@ struct ReachSource: Identifiable {
             return .init(name: provider.name, symbol: "bubble.left.and.bubble.right",
                          state: provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown",
                          tone: tone, reachLabel: "\(provider.name) can be used in",
-                         reach: provider.features.map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant,
+                         reach: (provider.features ?? []).map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant,
                                                               detail: "\(provider.name) lists \(ExposureReader.featureLabel($0)) as a feature it can be used in.") })
         }
     }

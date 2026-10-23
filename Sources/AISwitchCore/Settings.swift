@@ -34,10 +34,15 @@ public enum SystemSettings {
     }
 
     /// Apple Intelligence opt-in, read from the numeric feature keys of the opt-in domain.
-    /// true = some feature opted in, false = all present ones opted out, nil = no feature keys
-    /// (the format is undocumented, so "unknown" is an honest answer rather than "off").
+    /// true = some feature opted in, false = all present ones opted out, nil = no feature keys or any
+    /// feature key that is not a number (the format is undocumented, so "unknown" is an honest answer
+    /// rather than "off").
     public static func intelligenceOptedIn(_ values: [String: Any]) -> Bool? {
-        let flags = values.filter { !$0.key.isEmpty && $0.key.allSatisfy(\.isNumber) }.compactMap { ($0.value as? NSNumber)?.boolValue }
+        var flags: [Bool] = []
+        for (key, value) in values where !key.isEmpty && key.allSatisfy(\.isNumber) {
+            guard let number = value as? NSNumber else { return nil }
+            flags.append(number.boolValue)
+        }
         return flags.isEmpty ? nil : flags.contains(true)
     }
 

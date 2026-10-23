@@ -7,6 +7,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 - `./scripts/smoke.sh`, `./build.sh`, and `./scripts/notarize.sh` answer `-h`/`--help` and reject unknown options. Before, `smoke.sh --help` started a full model run.
 - An offline smoke run without prepared models names the `--download` command to run first instead of crashing.
 - GitHub Actions runs `swift test` for pull requests on the `xcode-27` runner image.
+- Readings that contain a malformed entry now show Unknown instead of quietly leaving the entry out. This covers the Apple Intelligence opt-in, Siri AI (Beta) enrollment, outside providers, apps hidden from Siri suggestions, and profile restrictions. A provider record that lists no features shows its features as Unknown.
 
 ## 0.4.0 build 11 — 2026-10-17 (notarized)
 

@@ -7,9 +7,10 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public struct Provider: Codable, Equatable, Sendable {
         public let name: String
         public let appBundleID: String?
-        public let features: [String]
+        /// nil when the provider record lists no features, which is Unknown rather than none.
+        public let features: [String]?
         public let enabled: Bool?
-        public init(name: String, appBundleID: String?, features: [String], enabled: Bool?) {
+        public init(name: String, appBundleID: String?, features: [String]?, enabled: Bool?) {
             self.name = name; self.appBundleID = appBundleID; self.features = features; self.enabled = enabled
         }
     }
@@ -22,12 +23,13 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public var providers: [Provider]?
     public var siriDataReach: [String]
     public var hiddenFromSiriSuggestions: [String]?
-    /// Features a configuration profile blocks through restriction keys; empty when none is observed.
-    public var blockedByProfile: [String]
+    /// Features a configuration profile blocks through restriction keys; empty when none is observed,
+    /// nil when a forced restriction value cannot be read.
+    public var blockedByProfile: [String]?
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
-                blockedByProfile: [String] = []) {
+                blockedByProfile: [String]? = []) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
@@ -58,16 +60,16 @@ public struct ExposureState: Codable, Equatable, Sendable {
         let apple = [
             Row(readerID: .appleIntelligence, label: "Apple Intelligence", value: onOff(appleIntelligence), nested: false),
             Row(readerID: .siriAIBeta, label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
-            Row(readerID: .profileRestrictions, label: "Blocked by a configuration profile", value: blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", "), nested: false),
+            Row(readerID: .profileRestrictions, label: "Blocked by a configuration profile", value: blockedByProfile.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
         ]
         var outside = [Row(readerID: .providers, label: "Outside AI providers",
                            value: providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown", nested: false)]
         for provider in providers ?? [] {
             let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown"
             outside.append(Row(readerID: .providers, label: "\(provider.name) extension", value: state, nested: true))
-            if !provider.features.isEmpty {
+            if provider.features?.isEmpty != true {
                 outside.append(Row(readerID: .providers, label: "\(provider.name) can be used in",
-                                   value: provider.features.map(ExposureReader.featureLabel).joined(separator: ", "), nested: true))
+                                   value: provider.features.map { $0.map(ExposureReader.featureLabel).joined(separator: ", ") } ?? "Unknown", nested: true))
             }
         }
         let reach = [
@@ -142,7 +144,7 @@ public enum ExposureReader {
             siriAIAppInstalled: FileManager.default.fileExists(atPath: siriAIAppPath),
             providers: providers(settings: values(in: providerDomain)),
             siriDataReach: dataReach(installedExtensions: Set(installed)),
-            hiddenFromSiriSuggestions: (value("AppCanShowSiriSuggestionsBlacklist", in: suggestionsDomain) as? [Any])?.compactMap { $0 as? String },
+            hiddenFromSiriSuggestions: value("AppCanShowSiriSuggestionsBlacklist", in: suggestionsDomain) as? [String],
             blockedByProfile: blocked { key in
                 let id = restrictionsDomain as CFString
                 CFPreferencesAppSynchronize(id)
@@ -169,23 +171,34 @@ public enum ExposureReader {
     ]
 
     /// Labels of features whose restriction key is forced to false by a managed profile. A value the user
-    /// could change is not a profile block, so only forced values count.
-    public static func blocked(read: (String) -> (value: Any?, forced: Bool)) -> [String] {
-        restrictionKeys.filter { entry in
+    /// could change is not a profile block, so only forced values count; a forced value that is not a
+    /// Boolean makes the whole reading nil (Unknown).
+    public static func blocked(read: (String) -> (value: Any?, forced: Bool)) -> [String]? {
+        var labels: [String] = []
+        for entry in restrictionKeys {
             let reading = read(entry.key)
-            return reading.forced && (reading.value as? Bool) == false
-        }.map(\.label)
+            guard reading.forced else { continue }
+            guard let allowed = boolean(reading.value) else { return nil }
+            if !allowed { labels.append(entry.label) }
+        }
+        return labels
+    }
+
+    /// A Boolean preference value; numbers other than 0 and 1 and every other type are nil.
+    static func boolean(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() || [0, 1].contains(number.intValue) else { return nil }
+        return number.boolValue
     }
 
     static let siriAIFeatureKey = "waitlistResults"
 
-    /// Status for the Siri AI feature from the waitlist JSON; account fields are never read out.
+    /// Status for the Siri AI feature from the waitlist JSON; account fields are never read out. Any entry
+    /// that does not decode makes the status nil, since it could be the Siri AI record.
     public static func betaStatus(waitlist data: Data) -> String? {
         guard let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         for entry in entries {
-            guard let value = entry["value"] as? [String: Any],
-                  let features = value["featureIDs"] as? [String], features.contains(siriAIFeature) else { continue }
-            return value["status"] as? String
+            guard let value = entry["value"] as? [String: Any], let features = value["featureIDs"] as? [String] else { return nil }
+            if features.contains(siriAIFeature) { return value["status"] as? String }
         }
         return nil
     }
@@ -199,22 +212,38 @@ public enum ExposureReader {
         }
     }
 
-    /// Outside providers from the settings domain; nil when the domain cannot be read.
+    /// Outside providers from the settings domain; nil when the domain cannot be read, or when any value
+    /// present has the wrong type, so a list that may be missing a provider never looks complete.
     public static func providers(settings: [String: Any]?) -> [ExposureState.Provider]? {
         guard let settings else { return nil }
         var enabledByName: [String: Bool] = [:]
-        for item in settings["siriExtensionProvidersMetricsSnapshot"] as? [[String: Any]] ?? [] {
-            if let name = item["providerName"] as? String, let enabled = item["isEnabled"] as? Bool { enabledByName[name] = enabled }
+        if let snapshot = settings["siriExtensionProvidersMetricsSnapshot"] {
+            guard let items = snapshot as? [[String: Any]] else { return nil }
+            for item in items {
+                guard let name = item["providerName"] as? String else { return nil }
+                if let enabled = item["isEnabled"] {
+                    guard let enabled = boolean(enabled) else { return nil }
+                    enabledByName[name] = enabled
+                }
+            }
         }
         guard let data = settings["externalProviders"] as? Data,
               let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] else {
             return settings.isEmpty ? [] : nil
         }
-        return list.compactMap { item in
+        var providers: [ExposureState.Provider] = []
+        for item in list {
             guard let name = item["name"] as? String else { return nil }
-            let features = ((item["agentIntentSupportedFeatures"] as? [String: Any])?["features"] as? [String]) ?? []
-            return .init(name: name, appBundleID: item["appBundleID"] as? String, features: features, enabled: enabledByName[name])
+            let bundleID = item["appBundleID"]
+            guard bundleID == nil || bundleID is String else { return nil }
+            var features: [String]?
+            if let supported = item["agentIntentSupportedFeatures"] {
+                guard let supported = supported as? [String: Any], let list = supported["features"] as? [String] else { return nil }
+                features = list
+            }
+            providers.append(.init(name: name, appBundleID: bundleID as? String, features: features, enabled: enabledByName[name]))
         }
+        return providers
     }
 
     public static func featureLabel(_ feature: String) -> String {

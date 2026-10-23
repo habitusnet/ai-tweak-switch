@@ -116,6 +116,44 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).map(\.label))
     }
 
+    func testMalformedReaderInputIsUnknownNotDropped() throws {
+        // Waitlist: an entry that does not decode could be the Siri AI record.
+        XCTAssertNil(ExposureReader.betaStatus(waitlist: Data(#"[{"value":"x"},{"value":{"status":"notYetQueued","featureIDs":["ai.enhanced-siri"]}}]"#.utf8)))
+        XCTAssertNil(ExposureReader.betaStatus(waitlist: Data(#"[{"value":{"status":"x","featureIDs":"ai.enhanced-siri"}}]"#.utf8)))
+        XCTAssertNil(ExposureReader.betaStatus(waitlist: Data(#"[{"value":{"status":7,"featureIDs":["ai.enhanced-siri"]}}]"#.utf8)))
+        XCTAssertNil(ExposureReader.betaStatus(waitlist: Data("[]".utf8)), "No record stays Unknown")
+
+        func settings(_ list: [[String: Any]], snapshot: Any? = nil) throws -> [String: Any] {
+            var settings: [String: Any] = ["externalProviders": try PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0)]
+            settings["siriExtensionProvidersMetricsSnapshot"] = snapshot
+            return settings
+        }
+        let good: [String: Any] = ["name": "ChatGPT", "agentIntentSupportedFeatures": ["features": ["writingTools"]]]
+        XCTAssertNil(ExposureReader.providers(settings: try settings([good, ["appBundleID": "x"]])), "A provider without a name")
+        XCTAssertNil(ExposureReader.providers(settings: try settings([good.merging(["appBundleID": 3]) { $1 }])))
+        XCTAssertNil(ExposureReader.providers(settings: try settings([good.merging(["agentIntentSupportedFeatures": ["features": "x"]]) { $1 }])))
+        XCTAssertNil(ExposureReader.providers(settings: try settings([good], snapshot: "x")))
+        XCTAssertNil(ExposureReader.providers(settings: try settings([good], snapshot: [["isEnabled": true]])))
+        XCTAssertNil(ExposureReader.providers(settings: try settings([good], snapshot: [["providerName": "ChatGPT", "isEnabled": "yes"]])))
+        XCTAssertNil(ExposureReader.providers(settings: ["externalProviders": "x"]))
+        XCTAssertNil(ExposureReader.providers(settings: ["selectedLLMId": "x"]), "A non-empty domain without the list stays Unknown")
+        // A provider whose record lists no features has Unknown features, not none.
+        let bare = try XCTUnwrap(ExposureReader.providers(settings: try settings([["name": "ChatGPT"]])))
+        XCTAssertEqual(bare, [.init(name: "ChatGPT", appBundleID: nil, features: nil, enabled: nil)])
+        let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: bare, siriDataReach: [], hiddenFromSiriSuggestions: [])
+        XCTAssertEqual(state.observations.first { $0.label == "ChatGPT can be used in" }?.value, "Unknown")
+
+        // Profile restrictions: a forced value that is not a Boolean.
+        XCTAssertNil(ExposureReader.blocked { $0 == "allowGenmoji" ? ("false", true) : (nil, false) })
+        XCTAssertNil(ExposureReader.blocked { $0 == "allowGenmoji" ? (NSNumber(value: 2), true) : (nil, false) })
+        XCTAssertEqual(ExposureReader.blocked { $0 == "allowGenmoji" ? ("false", false) : (nil, false) }, [], "Unmanaged values never count")
+        XCTAssertEqual(ExposureReader.blocked { _ in (nil, false) }, [])
+        let unknown = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                    providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: nil)
+        XCTAssertEqual(unknown.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Unknown")
+    }
+
     func testEveryVersion1LabelMapsToItsReader() {
         // Every label build 11 could save, including the label it renamed.
         let v1: [(String, ExposureReaderID)] = [
