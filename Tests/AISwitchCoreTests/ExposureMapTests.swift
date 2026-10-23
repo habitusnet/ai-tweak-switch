@@ -116,6 +116,25 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).map(\.label))
     }
 
+    func testEveryVersion1LabelMapsToItsReader() {
+        // Every label build 11 could save, including the label it renamed.
+        let v1: [(String, ExposureReaderID)] = [
+            ("Apple Intelligence", .appleIntelligence), ("Siri AI (Beta)", .siriAIBeta),
+            ("Blocked by a configuration profile", .profileRestrictions), ("Outside AI providers", .providers),
+            ("ChatGPT extension", .providers), ("ChatGPT can be used in", .providers), ("Siri", .siri),
+            ("Siri actions installed for", .siriActions), ("Siri can act on", .siriActions),
+            ("Apps hidden from Siri suggestions", .hiddenFromSuggestions),
+        ]
+        for (label, reader) in v1 { XCTAssertEqual(ExposureReaderID.v1(label: label), reader, label) }
+        XCTAssertNil(ExposureReaderID.v1(label: "Something new"))
+
+        let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                  providers: [.init(name: "ChatGPT", appBundleID: nil, features: ["writingTools"], enabled: true)],
+                                  siriDataReach: ["Photos"], hiddenFromSiriSuggestions: [])
+        for row in state.sections.flatMap(\.rows) { XCTAssertEqual(ExposureReaderID.v1(label: row.label), row.readerID, row.label) }
+        XCTAssertEqual(Set(state.sections.flatMap(\.rows).map(\.readerID)), Set(ExposureReaderID.allCases))
+    }
+
     func testRenamedLabelsInSavedBaselineAreNotReportedAsChanges() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

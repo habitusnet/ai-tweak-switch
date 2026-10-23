@@ -38,6 +38,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public struct Section: Identifiable, Equatable, Sendable {
         public enum ID: String, Sendable { case apple, providers, siriReach }
         public struct Row: Equatable, Sendable {
+            public let readerID: ExposureReaderID
             public let label: String
             public let value: String
             /// Detail of the row above it, such as one provider's extension state.
@@ -55,24 +56,24 @@ public struct ExposureState: Codable, Equatable, Sendable {
         func onOff(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
         typealias Row = Section.Row
         let apple = [
-            Row(label: "Apple Intelligence", value: onOff(appleIntelligence), nested: false),
-            Row(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
-            Row(label: "Blocked by a configuration profile", value: blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", "), nested: false),
+            Row(readerID: .appleIntelligence, label: "Apple Intelligence", value: onOff(appleIntelligence), nested: false),
+            Row(readerID: .siriAIBeta, label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
+            Row(readerID: .profileRestrictions, label: "Blocked by a configuration profile", value: blockedByProfile.isEmpty ? "None" : blockedByProfile.joined(separator: ", "), nested: false),
         ]
-        var outside = [Row(label: "Outside AI providers",
+        var outside = [Row(readerID: .providers, label: "Outside AI providers",
                            value: providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown", nested: false)]
         for provider in providers ?? [] {
             let state = provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown"
-            outside.append(Row(label: "\(provider.name) extension", value: state, nested: true))
+            outside.append(Row(readerID: .providers, label: "\(provider.name) extension", value: state, nested: true))
             if !provider.features.isEmpty {
-                outside.append(Row(label: "\(provider.name) can be used in",
+                outside.append(Row(readerID: .providers, label: "\(provider.name) can be used in",
                                    value: provider.features.map(ExposureReader.featureLabel).joined(separator: ", "), nested: true))
             }
         }
         let reach = [
-            Row(label: "Siri", value: onOff(siri), nested: false),
-            Row(label: "Siri actions installed for", value: siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", "), nested: false),
-            Row(label: "Apps hidden from Siri suggestions",
+            Row(readerID: .siri, label: "Siri", value: onOff(siri), nested: false),
+            Row(readerID: .siriActions, label: "Siri actions installed for", value: siriDataReach.isEmpty ? "No catalogued system extensions" : siriDataReach.joined(separator: ", "), nested: false),
+            Row(readerID: .hiddenFromSuggestions, label: "Apps hidden from Siri suggestions",
                 value: hiddenFromSiriSuggestions.map { $0.isEmpty ? "None" : $0.sorted().joined(separator: ", ") } ?? "Unknown", nested: false),
         ]
         return [
@@ -88,6 +89,28 @@ public struct ExposureState: Codable, Equatable, Sendable {
     /// Ordered label → value pairs; the same strings drive the map and the change list.
     public var observations: [(label: String, value: String)] {
         sections.flatMap(\.rows).map { (label: $0.label, value: $0.value) }
+    }
+}
+
+/// Stable identity of the reader behind a map row. Raw values are stored in saved app data, so they never
+/// change; a relabelled row keeps its ID. One reader can produce several rows, such as one per provider.
+public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
+    case appleIntelligence, siriAIBeta, profileRestrictions, providers, siri, siriActions, hiddenFromSuggestions
+
+    /// The reader behind a label saved by a version-1 baseline, which stored labels only; nil for a label
+    /// no reader produced.
+    public static func v1(label: String) -> ExposureReaderID? {
+        switch ExposureBaseline.renamedLabels[label] ?? label {
+        case "Apple Intelligence": .appleIntelligence
+        case "Siri AI (Beta)": .siriAIBeta
+        case "Blocked by a configuration profile": .profileRestrictions
+        case "Outside AI providers": .providers
+        case let label where label.hasSuffix(" extension") || label.hasSuffix(" can be used in"): .providers
+        case "Siri": .siri
+        case "Siri actions installed for": .siriActions
+        case "Apps hidden from Siri suggestions": .hiddenFromSuggestions
+        default: nil
+        }
     }
 }
 
