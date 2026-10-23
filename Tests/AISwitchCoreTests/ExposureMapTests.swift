@@ -99,11 +99,11 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(blocked, ["Siri", "Writing Tools"])
         let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                   providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: blocked)
-        XCTAssertEqual(state.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Siri, Writing Tools")
+        XCTAssertEqual(state.observations.first { $0.label == "Restricted by a configuration profile" }?.value, "Siri, Writing Tools")
         // No forced restriction is stored as "None"; the display wording is the view's.
         let none = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                  providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: [])
-        XCTAssertEqual(ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: none).rows.first { $0.label == "Blocked by a configuration profile" }?.value, "None")
+        XCTAssertEqual(ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: none).rows.first { $0.label == "Restricted by a configuration profile" }?.value, "None")
     }
 
     func testRowsFirstObservedAsNoneAreNotChanges() {
@@ -163,7 +163,7 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(ExposureReader.blocked { _ in (nil, false) }, [])
         let unknown = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                     providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: nil)
-        XCTAssertEqual(unknown.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Unknown")
+        XCTAssertEqual(unknown.observations.first { $0.label == "Restricted by a configuration profile" }?.value, "Unknown")
     }
 
     private static let version1Readers: Set<ExposureReaderID> = [.appleIntelligence, .siriAIBeta, .profileRestrictions, .providers,
@@ -193,7 +193,7 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertNil(loaded.uid)
         XCTAssertEqual(loaded.readers, Self.version1Readers, "Every reader build 11 had is compared")
         XCTAssertEqual(ExposureChange.between(loaded, current: fixtureState.rows), [], "The upgrade adds nothing")
-        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [.dictation, .siriDataSharing],
+        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [.dictation, .siriDataSharing, .downloadOverrides, .removeMacAIMarker],
                        "Readers added since build 11 wait for a review; settings AI Switch can't read never do")
 
         // Mark as Reviewed rewrites it as version 2 with the build and the readers.
@@ -478,6 +478,29 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertTrue(sizes.isStale(current: nil), "A listing that failed can't confirm the sizes")
     }
 
+    func testProfileDetectionCountsOnlyForcedKeys() {
+        let folders = ["com_apple_MobileAsset_UAF_FM_GenerativeModels", "com_apple_MobileAsset_UAF_Siri_TextToSpeech"]
+        let forced: Set<String> = ["DownloadServerBaseURLOverride-com.apple.MobileAsset.UAF.FM.GenerativeModels"]
+        XCTAssertEqual(ExposureReader.downloadOverrides(assetFolders: folders, isForced: forced.contains), ["FM_GenerativeModels"])
+        XCTAssertEqual(ExposureReader.downloadOverrides(assetFolders: folders) { _ in false }, [])
+        var state = fixtureState
+        XCTAssertEqual(state.observations.first { $0.label == "Download server set by a profile" }?.value, "None")
+        XCTAssertEqual(state.observations.first { $0.label == "RemoveMacAI marker" }?.value, "None")
+        state.downloadOverrides = ["FM_GenerativeModels"]; state.removeMacAIMarker = true
+        XCTAssertEqual(state.observations.first { $0.label == "Download server set by a profile" }?.value, "FM_GenerativeModels")
+        XCTAssertEqual(state.observations.first { $0.label == "RemoveMacAI marker" }?.value, "Found")
+    }
+
+    func testBuild11ProfileLabelIsRenamedNotChanged() throws {
+        let directory = temporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "exposure-baseline-v1", withExtension: "json", subdirectory: "Fixtures"))
+        try FileManager.default.copyItem(at: fixture, to: ExposureBaseline.fileURL(in: directory))
+        let loaded = try XCTUnwrap(try ExposureBaseline.load(from: directory))
+        XCTAssertTrue(loaded.rows.contains(.init(label: "Restricted by a configuration profile", value: "None")))
+        XCTAssertFalse(loaded.rows.contains { $0.label == "Blocked by a configuration profile" })
+    }
+
     func testBuildIsReadable() {
         XCTAssertFalse(SystemSettings.osBuild()?.isEmpty ?? true)
     }
@@ -489,7 +512,7 @@ final class ExposureMapTests: XCTestCase {
             ("Blocked by a configuration profile", .profileRestrictions), ("Outside AI providers", .providers),
             ("ChatGPT extension", .providers), ("ChatGPT can be used in", .providers), ("Siri", .siri),
             ("Siri actions installed for", .siriActions), ("Siri can act on", .siriActions),
-            ("Apps hidden from Siri suggestions", .hiddenFromSuggestions),
+            ("Apps hidden from Siri suggestions", .hiddenFromSuggestions), ("Restricted by a configuration profile", .profileRestrictions),
         ]
         for (label, reader) in v1 { XCTAssertEqual(ExposureReaderID.v1(label: label), reader, label) }
         XCTAssertNil(ExposureReaderID.v1(label: "Something new"))

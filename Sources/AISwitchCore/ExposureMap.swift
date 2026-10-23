@@ -31,15 +31,20 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public var siriDataSharing: Int?
     /// AI asset folders that can be listed on disk; nil when the folder can't be listed.
     public var assetFolderCount: Int?
+    /// Asset types whose download server a profile forces elsewhere, which stops them downloading.
+    public var downloadOverrides: [String]
+    /// RemoveMacAI's own forced marker. It names the tool's profile; it doesn't prove who installed it.
+    public var removeMacAIMarker: Bool
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
-                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolderCount: Int? = nil) {
+                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolderCount: Int? = nil,
+                downloadOverrides: [String] = [], removeMacAIMarker: Bool = false) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
         self.blockedByProfile = blockedByProfile; self.dictation = dictation; self.siriDataSharing = siriDataSharing
-        self.assetFolderCount = assetFolderCount
+        self.assetFolderCount = assetFolderCount; self.downloadOverrides = downloadOverrides; self.removeMacAIMarker = removeMacAIMarker
     }
 
     /// One group of the map: its rows, the caveat that qualifies them, and where to change them.
@@ -71,7 +76,10 @@ public struct ExposureState: Codable, Equatable, Sendable {
         let apple = [
             Row(readerID: .appleIntelligence, label: "Apple Intelligence", value: onOff(appleIntelligence), nested: false),
             Row(readerID: .siriAIBeta, label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
-            Row(readerID: .profileRestrictions, label: "Blocked by a configuration profile", value: blockedByProfile.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
+            Row(readerID: .profileRestrictions, label: "Restricted by a configuration profile", value: blockedByProfile.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
+            Row(readerID: .downloadOverrides, label: "Download server set by a profile",
+                value: downloadOverrides.isEmpty ? "None" : downloadOverrides.joined(separator: ", "), nested: false),
+            Row(readerID: .removeMacAIMarker, label: "RemoveMacAI marker", value: removeMacAIMarker ? "Found" : "None", nested: false),
         ]
         var outside = [Row(readerID: .providers, label: "Outside AI providers",
                            value: providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown", nested: false)]
@@ -127,7 +135,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
 /// change; a relabelled row keeps its ID. One reader can produce several rows, such as one per provider.
 public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
     case appleIntelligence, siriAIBeta, profileRestrictions, providers, siri, siriActions, hiddenFromSuggestions
-    case dictation, siriDataSharing, assetFolders
+    case dictation, siriDataSharing, assetFolders, downloadOverrides, removeMacAIMarker
     // Settings stored where AI Switch can't read them (app containers, Screen Time, Full Disk Access);
     // see docs/designs/ai-settings-coverage.md.
     case notificationSummaries, mailSummaries, safariSummaries, writingTools, imageCreation, intelligenceReport, appAccess
@@ -168,7 +176,7 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
         switch ExposureBaseline.renamedLabels[label] ?? label {
         case "Apple Intelligence": .appleIntelligence
         case "Siri AI (Beta)": .siriAIBeta
-        case "Blocked by a configuration profile": .profileRestrictions
+        case "Restricted by a configuration profile": .profileRestrictions
         case "Outside AI providers": .providers
         case let label where label.hasSuffix(" extension") || label.hasSuffix(" can be used in"): .providers
         case "Siri": .siri
@@ -201,6 +209,7 @@ public enum ExposureReader {
 
     public static func capture(siri: Bool?, appleIntelligence: Bool?) -> ExposureState {
         let installed = (try? FileManager.default.contentsOfDirectory(atPath: extensionsPath)) ?? []
+        let folders = assetFolders()
         return ExposureState(
             appleIntelligence: appleIntelligence, siri: siri,
             siriAIBeta: (value(siriAIFeatureKey, in: waitlistDomain) as? Data).flatMap { betaStatus(waitlist: $0) },
@@ -215,10 +224,33 @@ public enum ExposureReader {
             },
             dictation: boolean(value("Dictation Enabled", in: SystemSettings.siriDomain)),
             siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)),
-            assetFolderCount: assetFolders()?.count)
+            assetFolderCount: folders?.count,
+            downloadOverrides: downloadOverrides(assetFolders: folders ?? []) { key in
+                let id = mobileAssetDomain as CFString
+                CFPreferencesAppSynchronize(id)
+                return CFPreferencesAppValueIsForced(key as CFString, id)
+            },
+            removeMacAIMarker: {
+                let id = removeMacAIDomain as CFString
+                CFPreferencesAppSynchronize(id)
+                return CFPreferencesAppValueIsForced("installed" as CFString, id)
+                    && boolean(CFPreferencesCopyAppValue("installed" as CFString, id)) == true
+            }())
     }
 
     public static let restrictionsDomain = "com.apple.applicationaccess"
+    public static let mobileAssetDomain = "com.apple.MobileAsset"
+    public static let removeMacAIDomain = "io.github.omlahore.removemacai"
+
+    /// Asset types, by short name, whose `DownloadServerBaseURLOverride-<asset type>` key a profile forces.
+    /// Keys are derived from the folders on disk; only forced keys count, and their values are never read.
+    public static func downloadOverrides(assetFolders: [String], isForced: (String) -> Bool) -> [String] {
+        assetFolders.compactMap { folder in
+            let assetType = folder.replacingOccurrences(of: "_", with: ".")
+            guard isForced("DownloadServerBaseURLOverride-" + assetType) else { return nil }
+            return String(folder.dropFirst(assetFolderPrefix.count))
+        }
+    }
     /// Documented Restrictions payload keys for macOS (apple/device-management, checked 2026-10-15). All are
     /// deprecated since macOS 26.4 in favour of declarative Intelligence settings, which this reader cannot observe.
     public static let restrictionKeys: [(key: String, label: String)] = [
@@ -607,7 +639,8 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
     public static func fileURL(in directory: URL) -> URL { directory.appendingPathComponent("exposure-baseline.json") }
 
     /// Earlier labels mapped to current ones, so a relabelled row is not reported as a change.
-    public static let renamedLabels = ["Siri can act on": "Siri actions installed for"]
+    public static let renamedLabels = ["Siri can act on": "Siri actions installed for",
+                                       "Blocked by a configuration profile": "Restricted by a configuration profile"]
 
     private enum CodingKeys: String, CodingKey { case version, uid, reviewed, osVersion, osBuild, readers, rows }
 

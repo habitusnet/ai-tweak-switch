@@ -80,7 +80,7 @@ struct ExposureMapView: View {
         ReachConnection(.appleIntelligence(exposure, warning: model.warning), changed: changed.contains("Apple Intelligence"))
         ExposureRow(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(exposure.siriAIBeta, installed: exposure.siriAIAppInstalled),
                     changed: changed.contains("Siri AI (Beta)"))
-        let profile = "Blocked by a configuration profile"
+        let profile = "Restricted by a configuration profile"
         if let blocked = exposure.blockedByProfile, !blocked.isEmpty {
             // A profile is the source of a block, so it is drawn as one: joined to what it blocks.
             ReachConnection(source: .init(name: "Configuration profile", symbol: "lock.shield", state: "Blocks these features",
@@ -580,7 +580,7 @@ struct WhatChangedView: View {
     /// Labels whose values are comma-separated lists; other values (such as "Installed, not enabled")
     /// contain commas but are one reading.
     static func isList(_ label: String) -> Bool {
-        label.hasSuffix(" can be used in") || ["Siri actions installed for", "Blocked by a configuration profile",
+        label.hasSuffix(" can be used in") || ["Siri actions installed for", "Restricted by a configuration profile", "Download server set by a profile",
                                                 "Apps hidden from Siri suggestions", "Outside AI providers"].contains(label)
     }
 
