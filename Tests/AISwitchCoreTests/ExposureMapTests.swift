@@ -362,6 +362,57 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertTrue(added.contains(.init(kind: .added, label: "Example AI can be used in", before: nil, after: "Writing Tools")))
     }
 
+    func testAlertGateAnnouncesOnlyChangesThatHoldForTwoRefreshes() throws {
+        let a = [ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")]
+        let b = [ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "Unknown")]
+        var gate = ExposureAlertGate()
+        XCTAssertEqual(gate.step(aiOn: false, changes: a).changes, [], "Seen once")
+        XCTAssertEqual(gate.step(aiOn: false, changes: a).changes, a, "Held for two refreshes")
+        gate.didAnnounce(a)
+        XCTAssertEqual(gate.step(aiOn: false, changes: a).changes, [], "Announced once")
+        // A → B → A: B is announced once it holds; A is not announced again.
+        XCTAssertEqual(gate.step(aiOn: false, changes: b).changes, [])
+        XCTAssertEqual(gate.step(aiOn: false, changes: b).changes, b)
+        gate.didAnnounce(b)
+        XCTAssertEqual(gate.step(aiOn: false, changes: a).changes, [])
+        XCTAssertEqual(gate.step(aiOn: false, changes: a).changes, [])
+        // A one-refresh blip is never announced.
+        var blip = ExposureAlertGate()
+        XCTAssertEqual(blip.step(aiOn: false, changes: a).changes, [])
+        XCTAssertEqual(blip.step(aiOn: false, changes: []).changes, [])
+        XCTAssertEqual(blip.step(aiOn: false, changes: a).changes, [])
+        // Undelivered changes stay eligible on the next refresh.
+        var retry = ExposureAlertGate()
+        _ = retry.step(aiOn: false, changes: a)
+        XCTAssertEqual(retry.step(aiOn: false, changes: a).changes, a)
+        XCTAssertEqual(retry.step(aiOn: false, changes: a).changes, a)
+        // Mark as Reviewed clears what was announced; the announced set survives a relaunch.
+        let saved = try JSONDecoder().decode(ExposureAlertGate.self, from: JSONEncoder().encode(gate))
+        var relaunched = saved
+        _ = relaunched.step(aiOn: false, changes: a)
+        XCTAssertEqual(relaunched.step(aiOn: false, changes: a).changes, [], "Still announced after a relaunch")
+        relaunched.reviewed()
+        _ = relaunched.step(aiOn: false, changes: a)
+        XCTAssertEqual(relaunched.step(aiOn: false, changes: a).changes, a)
+    }
+
+    func testAlertGateWarnsAboutAIOnAfterTwoRefreshesWithoutABaselineChange() {
+        // First launch: the baseline records On, so there is no change, yet the warning applies.
+        var firstLaunch = ExposureAlertGate()
+        XCTAssertFalse(firstLaunch.step(aiOn: true, changes: []).warnAIOn)
+        XCTAssertTrue(firstLaunch.step(aiOn: true, changes: []).warnAIOn)
+        // Turning warnings on against an unchanged On baseline.
+        var enabled = ExposureAlertGate()
+        XCTAssertFalse(enabled.step(aiOn: false, changes: []).warnAIOn)
+        XCTAssertFalse(enabled.step(aiOn: true, changes: []).warnAIOn)
+        XCTAssertTrue(enabled.step(aiOn: true, changes: []).warnAIOn)
+        // A one-refresh On blip doesn't warn.
+        var blip = ExposureAlertGate()
+        XCTAssertFalse(blip.step(aiOn: true, changes: []).warnAIOn)
+        XCTAssertFalse(blip.step(aiOn: false, changes: []).warnAIOn)
+        XCTAssertFalse(blip.step(aiOn: true, changes: []).warnAIOn)
+    }
+
     func testBuildIsReadable() {
         XCTAssertFalse(SystemSettings.osBuild()?.isEmpty ?? true)
     }

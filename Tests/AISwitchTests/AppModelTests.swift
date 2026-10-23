@@ -6,6 +6,19 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testBuild11ChangeSignatureMovesIntoTheAlertGate() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = scratchDefaults()
+        defaults.set("Siri=On", forKey: "notifiedExposureChanges")
+        _ = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
+        XCTAssertNil(defaults.string(forKey: "notifiedExposureChanges"))
+        var gate = ExposureAlertGate(announced: ["Siri=On"])
+        let siri = [ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")]
+        _ = gate.step(aiOn: false, changes: siri)
+        XCTAssertEqual(gate.step(aiOn: false, changes: siri).changes, [], "A change build 11 announced is not announced again")
+    }
+
     func testModelCleanupStillWorksAfterResultJournalFailure() async throws {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

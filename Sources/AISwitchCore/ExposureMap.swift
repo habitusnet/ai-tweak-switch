@@ -390,6 +390,47 @@ public struct ExposureSummary: Equatable, Sendable {
     }
 }
 
+/// Holds alerts back until a reading has held for two refreshes, and remembers which sets of changes
+/// were announced until the next review, so a reading that flaps alerts at most once.
+///
+///     changes:  seen once ─▶ pending ─(same next refresh)─▶ announce ─▶ announced
+///                              └─(differs next refresh)─▶ dropped      └─(Mark as Reviewed)─▶ cleared
+///     AI on:    on for two refreshes in a row ─▶ warn (the caller keeps its once-per-OS rule)
+public struct ExposureAlertGate: Codable, Equatable, Sendable {
+    public struct Output: Equatable, Sendable {
+        /// Changes to announce now; empty when nothing new has held for two refreshes.
+        public let changes: [ExposureChange]
+        public let warnAIOn: Bool
+    }
+
+    private var pending: String?
+    private var aiOnStreak = 0
+    private var announced: Set<String> = []
+    private enum CodingKeys: String, CodingKey { case announced }
+
+    public init(announced: Set<String> = []) { self.announced = announced }
+
+    public static func signature(_ changes: [ExposureChange]) -> String {
+        changes.map { "\($0.label)=\($0.after ?? "-")" }.joined(separator: "|")
+    }
+
+    /// One refresh: whether the AI-On warning applies now, and the changes since the review.
+    public mutating func step(aiOn: Bool, changes: [ExposureChange]) -> Output {
+        aiOnStreak = aiOn ? min(aiOnStreak + 1, 2) : 0
+        let signature = changes.isEmpty ? nil : Self.signature(changes)
+        let held = signature != nil && signature == pending
+        pending = signature
+        let announce = held && !announced.contains(signature!) ? changes : []
+        return Output(changes: announce, warnAIOn: aiOnStreak == 2)
+    }
+
+    /// Records that these changes were delivered, so they are not announced again before the review.
+    public mutating func didAnnounce(_ changes: [ExposureChange]) { announced.insert(Self.signature(changes)) }
+
+    /// Mark as Reviewed starts over; the AI-On warning does not depend on the review.
+    public mutating func reviewed() { pending = nil; announced = [] }
+}
+
 /// One difference between the reviewed baseline and the current observation.
 public struct ExposureChange: Equatable, Sendable {
     public enum Kind: String, Sendable { case added, removed, changed }

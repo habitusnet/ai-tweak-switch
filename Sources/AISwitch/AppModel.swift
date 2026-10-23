@@ -168,6 +168,7 @@ final class AppModel: ObservableObject {
     private let journalDirectory: URL
     private var baselineLoaded = false
     private var exposureNotificationPending = false
+    private var alertGate = ExposureAlertGate()
     private var modelSessionID: UUID?
     private var runtimeContextFresh = true
     private var comparisonPrompt = ""
@@ -205,6 +206,12 @@ final class AppModel: ObservableObject {
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
+        if let data = defaults.data(forKey: "exposureAlertGate"), let gate = try? JSONDecoder().decode(ExposureAlertGate.self, from: data) {
+            alertGate = gate
+        } else if let signature = defaults.string(forKey: "notifiedExposureChanges") {
+            alertGate = ExposureAlertGate(announced: [signature])
+        }
+        defaults.removeObject(forKey: "notifiedExposureChanges")
         perspective = Perspective(rawValue: defaults.string(forKey: "perspective") ?? "") ?? .standard
         libraryRoot = defaults.url(forKey: "modelLibrary")
             ?? journalDirectory.appendingPathComponent("Models", isDirectory: true)
@@ -378,7 +385,7 @@ final class AppModel: ObservableObject {
             snapshot = next
             await observeExposure(next)
             refreshing = false
-            await checkNotification()
+            await runAlerts()
             if refreshQueued { refreshQueued = false; refreshIfNeeded() }
         }
     }
@@ -466,7 +473,6 @@ final class AppModel: ObservableObject {
                 exposureBaselineProblem = "The saved review could not be read, so changes cannot be listed. Mark as Reviewed starts a new baseline. \(error.localizedDescription)"
             }
         }
-        await notifyExposureChanges()
     }
 
     /// Saves the current observation as the reviewed baseline. Local app data, not an OS change.
@@ -485,7 +491,7 @@ final class AppModel: ObservableObject {
         do {
             try await Task.detached(priority: .utility) { try baseline.save(to: directory) }.value
             exposureBaseline = baseline; exposureBaselineProblem = nil
-            defaults.removeObject(forKey: "notifiedExposureChanges")
+            alertGate.reviewed(); saveAlertGate()
             if firstLaunch { baselineRecordedThisSession = true }
             else {
                 reviewedThisSession = true
@@ -497,22 +503,35 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// One notification per distinct set of changes, only when the warning preference is on.
-    private func notifyExposureChanges() async {
-        let changes = exposureChanges
-        guard keepOff, !changes.isEmpty, !exposureNotificationPending else { return }
-        let signature = changes.map { "\($0.label)=\($0.after ?? "-")" }.joined(separator: "|")
-        guard defaults.string(forKey: "notifiedExposureChanges") != signature else { return }
+    /// Both notifiers pass through one gate per refresh: each posts only after its reading holds for two
+    /// refreshes. When the AI-On warning posts, the change notification leaves out Apple Intelligence.
+    private func runAlerts() async {
+        let output = alertGate.step(aiOn: Guard.shouldWarn(keepOff: keepOff, optedIn: snapshot?.intelligence),
+                                    changes: keepOff ? exposureChanges : [])
+        let warned = output.warnAIOn ? await checkNotification() : false
+        guard !output.changes.isEmpty else { return }
+        let changes = warned ? output.changes.filter { $0.label != "Apple Intelligence" } : output.changes
+        let delivered = changes.isEmpty ? true : await notifyExposureChanges(changes)
+        if delivered { alertGate.didAnnounce(output.changes); saveAlertGate() }
+    }
+
+    private func saveAlertGate() {
+        if let data = try? JSONEncoder().encode(alertGate) { defaults.set(data, forKey: "exposureAlertGate") }
+    }
+
+    /// One notification per distinct set of changes, only when the warning preference is on; true once delivered.
+    private func notifyExposureChanges(_ changes: [ExposureChange]) async -> Bool {
+        guard keepOff, !changes.isEmpty, !exposureNotificationPending else { return false }
         exposureNotificationPending = true; defer { exposureNotificationPending = false }
         await readNotificationPermission()
-        guard automaticMonitoring, notificationPermission.canDeliver, notificationsEnabled else { return }
+        guard automaticMonitoring, notificationPermission.canDeliver, notificationsEnabled else { return false }
         let content = UNMutableNotificationContent()
         content.title = changes.count == 1 ? "1 AI change since your last review" : "\(changes.count) AI changes since your last review"
         content.body = ExposureChange.notificationBody(changes)
         do {
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "exposure-changes", content: content, trigger: nil))
-            defaults.set(signature, forKey: "notifiedExposureChanges")
-        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)" }
+            return true
+        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
 
     func refreshPermissions() {
@@ -561,9 +580,10 @@ final class AppModel: ObservableObject {
                 catch { pendingSeverity = .failure; message = "Could not request notifications. Review System Settings. \(error.localizedDescription)" }
                 await readNotificationPermission()
             }
+            // The warning itself comes from the alert gate once the reading holds for two refreshes.
             if !notificationPermission.canDeliver || !notificationsEnabled {
                 message = "In-app warnings are enabled. Notifications need permission or alert delivery in System Settings."
-            } else { await checkNotification() }
+            }
         }
     }
 
@@ -572,21 +592,23 @@ final class AppModel: ObservableObject {
         openSystemURL(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
     }
 
-    private func checkNotification() async {
+    /// The AI-On warning, once per macOS version; true once delivered.
+    private func checkNotification() async -> Bool {
         guard canWrite, !notificationPending,
               Guard.shouldNotify(keepOff: keepOff, optedIn: snapshot?.intelligence, os: os,
-                                 lastNotifiedOS: defaults.string(forKey: "notifiedOS")) else { return }
+                                 lastNotifiedOS: defaults.string(forKey: "notifiedOS")) else { return false }
         notificationPending = true; defer { notificationPending = false }
         let center = UNUserNotificationCenter.current()
         await readNotificationPermission()
-        guard notificationPermission.canDeliver, notificationsEnabled, keepOff else { return }
+        guard notificationPermission.canDeliver, notificationsEnabled, keepOff else { return false }
         let content = UNMutableNotificationContent()
         content.title = "Apple Intelligence preferences read as On"
         content.body = "Your warning preference is active. Review Apple Intelligence in System Settings."
         do {
             try await center.add(UNNotificationRequest(identifier: "ai-on-\(os)", content: content, trigger: nil))
             defaults.set(os, forKey: "notifiedOS")
-        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)" }
+            return true
+        } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
 
     private func begin(_ record: OperationRecord) async throws {
