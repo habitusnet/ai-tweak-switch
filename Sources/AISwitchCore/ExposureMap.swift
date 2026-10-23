@@ -29,14 +29,17 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public var dictation: Bool?
     /// Raw "Improve Siri & Dictation" opt-in status; what each number means is not documented.
     public var siriDataSharing: Int?
+    /// AI asset folders that can be listed on disk; nil when the folder can't be listed.
+    public var assetFolderCount: Int?
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
-                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil) {
+                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolderCount: Int? = nil) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
         self.blockedByProfile = blockedByProfile; self.dictation = dictation; self.siriDataSharing = siriDataSharing
+        self.assetFolderCount = assetFolderCount
     }
 
     /// One group of the map: its rows, the caveat that qualifies them, and where to change them.
@@ -50,6 +53,9 @@ public struct ExposureState: Codable, Equatable, Sendable {
             public let nested: Bool
             /// The reading, or part of it, could not be read.
             public var isUnknown: Bool { ExposureChange.isUnknown(value) }
+            /// Saved at review and compared afterwards. Settings AI Switch can't read never are, and an
+            /// asset-folder count that couldn't be taken isn't either (OV5).
+            public var isCompared: Bool { !readerID.needsUserCheck && !(readerID == .assetFolders && isUnknown) }
         }
         public let id: ID
         public let title: String
@@ -87,6 +93,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
             Row(readerID: .dictation, label: "Dictation", value: onOff(dictation), nested: false),
             Row(readerID: .siriDataSharing, label: "Improve Siri & Dictation",
                 value: siriDataSharing.map { "Observed status: \($0)" } ?? "Unknown", nested: false),
+            Row(readerID: .assetFolders, label: "AI asset folders", value: assetFolderCount.map(String.init) ?? "Unknown", nested: false),
         ]
         more += ExposureReaderID.allCases.filter(\.needsUserCheck).map {
             Row(readerID: $0, label: $0.label, value: ExposureSummary.needsChecking, nested: false)
@@ -108,7 +115,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
 
     /// Rows read from this Mac. Settings AI Switch can't read are left out, so they never enter the
     /// reviewed baseline or the change list.
-    public var observedRows: [Section.Row] { rows.filter { !$0.readerID.needsUserCheck } }
+    public var observedRows: [Section.Row] { rows.filter(\.isCompared) }
 
     /// Ordered label → value pairs; the same strings drive the map and the change list.
     public var observations: [(label: String, value: String)] {
@@ -120,7 +127,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
 /// change; a relabelled row keeps its ID. One reader can produce several rows, such as one per provider.
 public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
     case appleIntelligence, siriAIBeta, profileRestrictions, providers, siri, siriActions, hiddenFromSuggestions
-    case dictation, siriDataSharing
+    case dictation, siriDataSharing, assetFolders
     // Settings stored where AI Switch can't read them (app containers, Screen Time, Full Disk Access);
     // see docs/designs/ai-settings-coverage.md.
     case notificationSummaries, mailSummaries, safariSummaries, writingTools, imageCreation, intelligenceReport, appAccess
@@ -207,7 +214,8 @@ public enum ExposureReader {
                 return (CFPreferencesCopyAppValue(key as CFString, id), CFPreferencesAppValueIsForced(key as CFString, id))
             },
             dictation: boolean(value("Dictation Enabled", in: SystemSettings.siriDomain)),
-            siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)))
+            siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)),
+            assetFolderCount: assetFolders()?.count)
     }
 
     public static let restrictionsDomain = "com.apple.applicationaccess"
@@ -322,6 +330,36 @@ public enum ExposureReader {
         }
     }
 
+    public static let assetsRoot = URL(fileURLWithPath: "/System/Library/AssetsV2", isDirectory: true)
+    static let assetFolderPrefix = "com_apple_MobileAsset_UAF_"
+
+    /// Names of the AI asset folders that can be listed, sorted; nil when the root can't be listed.
+    /// A cheap listing, taken on every refresh.
+    public static func assetFolders(root: URL = assetsRoot) -> [String]? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return nil }
+        return names.filter { $0.hasPrefix(assetFolderPrefix) }.sorted()
+    }
+
+    /// Allocated size of each named folder, read from ordinary file metadata. A folder that can't be
+    /// walked completely has no size, so no total ever looks complete. Symlinks are not followed.
+    public static func measureAssetFolders(_ names: [String], root: URL = assetsRoot, at date: Date = Date()) -> AssetFolderSizes {
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isSymbolicLinkKey]
+        let sizes = names.map { name -> AssetFolderSizes.Folder in
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            var failed = (try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != false
+            var bytes: Int64 = 0
+            if !failed, let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [],
+                                                                  errorHandler: { _, _ in failed = true; return false }) {
+                for case let file as URL in walk {
+                    guard let values = try? file.resourceValues(forKeys: Set(keys)) else { failed = true; break }
+                    bytes += Int64(values.totalFileAllocatedSize ?? 0)
+                }
+            } else { failed = true }
+            return .init(name: name, bytes: failed ? nil : bytes)
+        }
+        return AssetFolderSizes(folders: sizes, measured: date)
+    }
+
     public static func dataReach(installedExtensions: Set<String>) -> [String] {
         siriExtensions.filter { installedExtensions.contains($0.file) }.map(\.label)
     }
@@ -337,6 +375,26 @@ public enum ExposureReader {
         guard let keys = CFPreferencesCopyKeyList(id, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String] else { return nil }
         return CFPreferencesCopyMultiple(keys as CFArray, id, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any]
     }
+}
+
+/// Sizes of the AI asset folders from one walk, kept with the folder list they measured, so a later
+/// listing that differs marks them as out of date rather than silently mixing two inventories.
+public struct AssetFolderSizes: Equatable, Sendable {
+    public struct Folder: Equatable, Sendable {
+        public let name: String
+        /// nil when the folder can't be measured.
+        public let bytes: Int64?
+        public init(name: String, bytes: Int64?) { self.name = name; self.bytes = bytes }
+    }
+    public let folders: [Folder]
+    public let measured: Date
+    public init(folders: [Folder], measured: Date) { self.folders = folders; self.measured = measured }
+
+    public var measuredBytes: Int64 { folders.compactMap(\.bytes).reduce(0, +) }
+    public var unmeasured: Int { folders.filter { $0.bytes == nil }.count }
+
+    /// True when the current listing differs from the one these sizes came from.
+    public func isStale(current names: [String]?) -> Bool { names.map { $0 != folders.map(\.name) } ?? true }
 }
 
 /// The count line under the map: how the pinned On/Off settings read, with provenance kept apart.
@@ -480,7 +538,8 @@ public struct ExposureChange: Equatable, Sendable {
     /// A parent that was Unknown at the review and can now be read is listed with its value, and its
     /// detail rows are not also listed as added. Against a known empty parent they are.
     public static func between(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> [ExposureChange] {
-        let compared = current.filter { baseline.readers.contains($0.readerID) && !$0.readerID.needsUserCheck }
+        let compared = current.filter { baseline.readers.contains($0.readerID) && $0.isCompared }
+        let skipped = Set(current.filter { !$0.isCompared }.map(\.label))
         let old = Dictionary(baseline.rows.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
         let parents = compared.filter { !$0.nested }
         let unreadable = Set(parents.filter(\.isUnknown).map(\.readerID))
@@ -488,7 +547,8 @@ public struct ExposureChange: Equatable, Sendable {
         let rows = compared.filter { !($0.nested && old[$0.label] == nil && recovered.contains($0.readerID)) }
         let parentLabels = Set(parents.map(\.label))
         return between(baseline: baseline.rows, current: rows.map { .init(label: $0.label, value: $0.value) }).filter { change in
-            guard change.kind == .removed, !parentLabels.contains(change.label),
+            guard change.kind == .removed, !skipped.contains(change.label) else { return change.kind != .removed }
+            guard !parentLabels.contains(change.label),
                   let reader = ExposureReaderID.v1(label: change.label) else { return true }
             return !unreadable.contains(reader)
         }
@@ -497,7 +557,7 @@ public struct ExposureChange: Equatable, Sendable {
     /// Readers with current rows that the review didn't observe, so their rows are not compared yet.
     /// Settings AI Switch can't read are never compared, so they are not counted.
     public static func uncompared(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> Set<ExposureReaderID> {
-        Set(current.map(\.readerID).filter { !$0.needsUserCheck }).subtracting(baseline.readers)
+        Set(current.filter(\.isCompared).map(\.readerID)).subtracting(baseline.readers)
     }
 
     public static func between(baseline: [ExposureBaseline.Row], current: [ExposureBaseline.Row]) -> [ExposureChange] {

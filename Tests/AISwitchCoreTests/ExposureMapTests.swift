@@ -71,6 +71,14 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertThrowsError(try ExposureBaseline.load(from: directory))
     }
 
+    func testLiveAssetWalkOnThisMac() throws {
+        let names = try XCTUnwrap(ExposureReader.assetFolders())
+        let start = Date()
+        let sizes = ExposureReader.measureAssetFolders(names)
+        print("ASSETS \(names.count) folders, \(sizes.measuredBytes) bytes measured, \(sizes.unmeasured) can't be measured, \(Date().timeIntervalSince(start)) s")
+        for folder in sizes.folders where folder.bytes == nil { print("ASSETS unmeasured \(folder.name)") }
+    }
+
     func testLiveCaptureOnThisMac() {
         let state = ExposureReader.capture(siri: SystemSettings.siriEnabled(), appleIntelligence: nil)
         for row in state.observations { print("EXPOSURE \(row.label): \(row.value)") }
@@ -117,7 +125,7 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(providers.map(\.nested), [false, true])
         XCTAssertEqual(providers[1].value, "Installed; enabled state Unknown")
         XCTAssertEqual(state.sections[2].rows.first?.label, "Siri", "Siri sits with what it can reach")
-        XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).filter { !$0.readerID.needsUserCheck }.map(\.label))
+        XCTAssertEqual(state.observations.map(\.label), state.sections.flatMap(\.rows).filter(\.isCompared).map(\.label))
     }
 
     func testMalformedReaderInputIsUnknownNotDropped() throws {
@@ -411,6 +419,63 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertFalse(blip.step(aiOn: true, changes: []).warnAIOn)
         XCTAssertFalse(blip.step(aiOn: false, changes: []).warnAIOn)
         XCTAssertFalse(blip.step(aiOn: true, changes: []).warnAIOn)
+    }
+
+    func testModelWalkReportsDeniedFoldersAsUnreadable() throws {
+        let root = temporaryDirectory()
+        let readable = root.appendingPathComponent("com_apple_MobileAsset_UAF_Readable")
+        let denied = root.appendingPathComponent("com_apple_MobileAsset_UAF_Denied")
+        let elsewhere = root.appendingPathComponent("elsewhere")
+        for folder in [readable, denied, elsewhere] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data(count: 10_000).write(to: readable.appendingPathComponent("weights.bin"))
+        try Data(count: 50_000).write(to: elsewhere.appendingPathComponent("big.bin"))
+        try FileManager.default.createSymbolicLink(at: readable.appendingPathComponent("link"), withDestinationURL: elsewhere)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("com_apple_MobileAsset_UAF_Link"), withDestinationURL: elsewhere)
+        try Data(count: 10).write(to: denied.appendingPathComponent("hidden.bin"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: denied.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: denied.path) }
+
+        let names = try XCTUnwrap(ExposureReader.assetFolders(root: root))
+        XCTAssertEqual(names, ["com_apple_MobileAsset_UAF_Denied", "com_apple_MobileAsset_UAF_Link", "com_apple_MobileAsset_UAF_Readable"])
+        let sizes = ExposureReader.measureAssetFolders(names, root: root, at: Date(timeIntervalSince1970: 0))
+        XCTAssertNil(sizes.folders[0].bytes, "A folder that can't be walked has no size")
+        XCTAssertNil(sizes.folders[1].bytes, "A symlinked folder is not followed")
+        let measured = try XCTUnwrap(sizes.folders[2].bytes)
+        XCTAssertGreaterThanOrEqual(measured, 10_000)
+        XCTAssertLessThan(measured, 50_000, "The symlink inside is not followed")
+        XCTAssertEqual(sizes.unmeasured, 2)
+        XCTAssertEqual(sizes.measuredBytes, measured)
+    }
+
+    func testZeroModelFoldersIsZeroNotUnknown() throws {
+        let root = temporaryDirectory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        XCTAssertEqual(ExposureReader.assetFolders(root: root), [])
+        XCTAssertNil(ExposureReader.assetFolders(root: root.appendingPathComponent("missing")))
+        var state = fixtureState
+        state.assetFolderCount = 0
+        XCTAssertEqual(state.observations.first { $0.label == "AI asset folders" }?.value, "0")
+    }
+
+    func testAnAssetCountThatCouldntBeTakenIsNeverSavedOrCompared() {
+        var state = fixtureState
+        state.assetFolderCount = 28
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
+        XCTAssertTrue(baseline.readers.contains(.assetFolders))
+        state.assetFolderCount = nil
+        XCTAssertEqual(ExposureChange.between(baseline, current: state.rows), [], "A failed listing is not a change")
+        XCTAssertFalse(ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state).readers.contains(.assetFolders))
+        state.assetFolderCount = 30
+        XCTAssertEqual(ExposureChange.between(baseline, current: state.rows),
+                       [.init(kind: .changed, label: "AI asset folders", before: "28", after: "30")])
+    }
+
+    func testAssetSizesKnowWhichInventoryTheyMeasured() {
+        let sizes = AssetFolderSizes(folders: [.init(name: "a", bytes: 5), .init(name: "b", bytes: nil)], measured: Date(timeIntervalSince1970: 0))
+        XCTAssertFalse(sizes.isStale(current: ["a", "b"]))
+        XCTAssertTrue(sizes.isStale(current: ["a", "b", "c"]))
+        XCTAssertTrue(sizes.isStale(current: ["a"]))
+        XCTAssertTrue(sizes.isStale(current: nil), "A listing that failed can't confirm the sizes")
     }
 
     func testBuildIsReadable() {
