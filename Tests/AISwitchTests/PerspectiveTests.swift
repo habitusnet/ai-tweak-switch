@@ -8,7 +8,7 @@ final class PerspectiveTests: XCTestCase {
     func testStandardIsDefaultHidesAdvancedSectionsAndIsRemembered() {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let defaults = scratchDefaults()
         let model = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         XCTAssertEqual(model.perspective, .standard)
         XCTAssertEqual(model.visibleSections, [.overview, .privacy, .history])
@@ -32,7 +32,7 @@ final class PerspectiveTests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let provider = Locked<[ExposureState.Provider]?>([])
-        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
                              automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
         try await wait { model.canWrite }
 
@@ -56,7 +56,7 @@ final class PerspectiveTests: XCTestCase {
         try await wait { model.exposureChanges.isEmpty }
         XCTAssertTrue(model.reviewedThisSession)
         XCTAssertEqual(model.nextStep, .reviewPrivacy)
-        let relaunched = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+        let relaunched = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
                                   automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
         // The first model still owns the writer lock; reading the saved review does not need it.
         await relaunched.observeExposure(Self.snapshot)
@@ -68,7 +68,7 @@ final class PerspectiveTests: XCTestCase {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let provider = Locked<[ExposureState.Provider]?>([])
-        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
                              automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
         try await wait { model.canWrite }
         await model.observeExposure(Self.snapshot)
@@ -111,7 +111,7 @@ final class PerspectiveTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("not json".utf8).write(to: ExposureBaseline.fileURL(in: directory))
-        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
                              automaticMonitoring: false, captureExposure: { _ in Self.state(providers: []) })
         try await wait { model.canWrite }
         await model.observeExposure(Self.snapshot)

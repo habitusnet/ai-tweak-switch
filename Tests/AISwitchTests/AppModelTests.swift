@@ -11,7 +11,7 @@ final class AppModelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let fixture = try makeModel(in: directory)
         let runtime = TestRuntime(failingJournal: directory)
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let defaults = scratchDefaults()
         let model = AppModel(runtime: runtime, journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: fixture)
@@ -53,7 +53,7 @@ final class AppModelTests: XCTestCase {
         let fixture = try makeModel(in: directory)
         let runtime = TestRuntime(failingJournal: nil)
         let model = AppModel(runtime: runtime, journalDirectory: directory,
-                             defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+                             defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: fixture); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
@@ -82,7 +82,7 @@ final class AppModelTests: XCTestCase {
         let fixture = try makeModel(in: directory)
         let runtime = TestRuntime(failingJournal: nil)
         let model = AppModel(runtime: runtime, journalDirectory: directory,
-                             defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+                             defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: fixture); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
@@ -103,7 +103,7 @@ final class AppModelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = TestRuntime(failingJournal: nil)
         let model = AppModel(runtime: runtime, journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false,
+            defaults: scratchDefaults(), automaticMonitoring: false,
             captureResources: { ResourceObservation(pressure: .normal, appFootprint: 1024) })
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
@@ -134,7 +134,7 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(runtime: TestRuntime(failingJournal: nil), journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+            defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
@@ -152,7 +152,7 @@ final class AppModelTests: XCTestCase {
     func testSavedPresetsRoundTripWithoutConversationData() async throws {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let defaults = scratchDefaults()
         let model = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         try await wait { model.canWrite }
         model.prompt = "Private text stays outside presets"
@@ -170,7 +170,7 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(runtime: TestRuntime(failingJournal: nil), journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false,
+            defaults: scratchDefaults(), automaticMonitoring: false,
             captureResources: { ResourceObservation(pressure: .normal, appFootprint: nil) })
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
@@ -191,7 +191,7 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(runtime: PromptEchoFailureRuntime(), journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+            defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
