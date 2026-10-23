@@ -29,8 +29,9 @@ public struct ExposureState: Codable, Equatable, Sendable {
     public var dictation: Bool?
     /// Raw "Improve Siri & Dictation" opt-in status; what each number means is not documented.
     public var siriDataSharing: Int?
-    /// AI asset folders that can be listed on disk; nil when the folder can't be listed.
-    public var assetFolderCount: Int?
+    /// Names of the AI asset folders that can be listed on disk; nil when the folder can't be listed.
+    public var assetFolders: [String]?
+    public var assetFolderCount: Int? { assetFolders?.count }
     /// Asset types whose download server a profile forces elsewhere, which stops them downloading.
     public var downloadOverrides: [String]
     /// RemoveMacAI's own forced marker. It names the tool's profile; it doesn't prove who installed it.
@@ -38,13 +39,13 @@ public struct ExposureState: Codable, Equatable, Sendable {
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
-                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolderCount: Int? = nil,
+                blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolders: [String]? = nil,
                 downloadOverrides: [String] = [], removeMacAIMarker: Bool = false) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
         self.blockedByProfile = blockedByProfile; self.dictation = dictation; self.siriDataSharing = siriDataSharing
-        self.assetFolderCount = assetFolderCount; self.downloadOverrides = downloadOverrides; self.removeMacAIMarker = removeMacAIMarker
+        self.assetFolders = assetFolders; self.downloadOverrides = downloadOverrides; self.removeMacAIMarker = removeMacAIMarker
     }
 
     /// One group of the map: its rows, the caveat that qualifies them, and where to change them.
@@ -156,6 +157,42 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Where the setting is changed. The asset-folder count has no settings pane.
+    public var pane: SettingsPane? {
+        switch self {
+        case .appleIntelligence, .siriAIBeta, .siri, .siriActions, .providers, .hiddenFromSuggestions, .appAccess: .intelligenceAndSiri
+        case .writingTools, .imageCreation: .screenTime
+        case .dictation: .keyboard
+        case .notificationSummaries: .notifications
+        case .siriDataSharing: .analytics
+        case .intelligenceReport: .privacy
+        case .mailSummaries: .mail
+        case .safariSummaries: .safari
+        case .profileRestrictions, .downloadOverrides, .removeMacAIMarker: .deviceManagement
+        case .assetFolders: nil
+        }
+    }
+
+    /// The preference or file the reading comes from, for the raw-source disclosure; nil when AI Switch
+    /// can't read the setting.
+    public var source: String? {
+        switch self {
+        case .appleIntelligence: "com.apple.CloudSubscriptionFeatures.optIn › numeric feature keys"
+        case .siriAIBeta: "com.apple.CloudSubscriptionFeatures.waitlist › waitlistResults (ai.enhanced-siri)"
+        case .siri: "com.apple.assistant.support › Assistant Enabled"
+        case .siriActions: "/System/Library/ExtensionKit/Extensions › Siri App Intents extensions"
+        case .providers: "com.apple.generativepartnerservicesettings › externalProviders, siriExtensionProvidersMetricsSnapshot"
+        case .hiddenFromSuggestions: "com.apple.suggestions › AppCanShowSiriSuggestionsBlacklist"
+        case .dictation: "com.apple.assistant.support › Dictation Enabled"
+        case .siriDataSharing: "com.apple.assistant.support › Siri Data Sharing Opt-In Status"
+        case .assetFolders: "/System/Library/AssetsV2/com_apple_MobileAsset_UAF_*"
+        case .profileRestrictions: "com.apple.applicationaccess › 12 restriction keys, forced values only"
+        case .downloadOverrides: "com.apple.MobileAsset › DownloadServerBaseURLOverride-<asset type>, forced only"
+        case .removeMacAIMarker: "io.github.omlahore.removemacai › installed, forced only"
+        default: nil
+        }
+    }
+
     /// Row label for a reader with a single row; readers with several rows label them in `sections`.
     var label: String {
         switch self {
@@ -185,6 +222,46 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
         default: nil
         }
     }
+}
+
+/// A place where AI settings are changed. Only a verified link opens its pane; any other opens System
+/// Settings, and the path names the pane (decision 2A), because opening an unknown pane fails silently.
+public enum SettingsPane: String, CaseIterable, Sendable {
+    case intelligenceAndSiri, screenTime, keyboard, notifications, analytics, privacy, mail, safari, deviceManagement
+
+    public var title: String {
+        switch self {
+        case .intelligenceAndSiri: "Apple Intelligence & Siri"
+        case .screenTime: "Screen Time"
+        case .keyboard: "Keyboard"
+        case .notifications: "Notifications"
+        case .analytics: "Analytics & Improvements"
+        case .privacy: "Privacy & Security"
+        case .mail: "Mail"
+        case .safari: "Safari"
+        case .deviceManagement: "Device Management"
+        }
+    }
+
+    public var path: String {
+        switch self {
+        case .intelligenceAndSiri: "System Settings › Apple Intelligence & Siri"
+        case .screenTime: "System Settings › Screen Time › Content & Privacy › Intelligence & Siri"
+        case .keyboard: "System Settings › Keyboard › Dictation"
+        case .notifications: "System Settings › Notifications"
+        case .analytics: "System Settings › Privacy & Security › Analytics & Improvements"
+        case .privacy: "System Settings › Privacy & Security › Apple Intelligence Report"
+        case .mail: "Mail › Settings"
+        case .safari: "Safari › Settings"
+        case .deviceManagement: "System Settings › General › Device Management"
+        }
+    }
+
+    /// Settings kept in an app's own Settings window, which AI Switch doesn't open.
+    public var inSystemSettings: Bool { self != .mail && self != .safari }
+
+    /// Verified on macOS 27.0.1; every other pane opens System Settings at its default page.
+    public var url: URL? { self == .intelligenceAndSiri ? SystemSettings.settingsURL : nil }
 }
 
 public enum ExposureReader {
@@ -224,7 +301,7 @@ public enum ExposureReader {
             },
             dictation: boolean(value("Dictation Enabled", in: SystemSettings.siriDomain)),
             siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)),
-            assetFolderCount: folders?.count,
+            assetFolders: folders,
             downloadOverrides: downloadOverrides(assetFolders: folders ?? []) { key in
                 let id = mobileAssetDomain as CFString
                 CFPreferencesAppSynchronize(id)
@@ -248,7 +325,7 @@ public enum ExposureReader {
         assetFolders.compactMap { folder in
             let assetType = folder.replacingOccurrences(of: "_", with: ".")
             guard isForced("DownloadServerBaseURLOverride-" + assetType) else { return nil }
-            return String(folder.dropFirst(assetFolderPrefix.count))
+            return assetShortName(folder)
         }
     }
     /// Documented Restrictions payload keys for macOS (apple/device-management, checked 2026-10-15). All are
@@ -360,6 +437,38 @@ public enum ExposureReader {
         case "shortcuts": return "Shortcuts"
         default: return feature
         }
+    }
+
+    /// macOS major.minor versions on which every reader was checked (decision 10A). Recheck after OS
+    /// updates, like Catalog.swift.
+    public static let verifiedVersions: Set<String> = ["27.0"]
+
+    /// The major.minor part of a version such as `27.0.1`.
+    public static func minorVersion(_ version: String) -> String { version.split(separator: ".").prefix(2).joined(separator: ".") }
+
+    public static func isVerified(osVersion: String) -> Bool { verifiedVersions.contains(minorVersion(osVersion)) }
+
+    /// Display names for asset folders seen on macOS 27.0.1, pinned like Catalog.swift. They spell out
+    /// the folder name and claim no more about what a folder is for; any other folder shows its raw name.
+    public static let assetFolderNames: [String: String] = [
+        "DeviceCheck": "Device check", "FM_CodeLM": "Foundation model, code", "FM_GenerativeModels": "Foundation models",
+        "FM_Overrides": "Foundation model overrides", "FM_Visual": "Foundation model, visual",
+        "Handwriting_Synthesis": "Handwriting synthesis", "IF_Planner": "IF planner",
+        "IF_PlannerOverrides": "IF planner overrides", "LinguisticData": "Linguistic data",
+        "Photos_MagicCleanup": "Photos Clean Up", "Photos_SpatialPhotosRelive": "Photos spatial photos",
+        "SearchQueryUnderstanding": "Search query understanding", "SearchQueryUnderstandingOverrides": "Search query overrides",
+        "Shortcuts_Generator": "Shortcuts generator", "Siri_AnswerSynthesis": "Siri answer synthesis",
+        "Siri_DialogAssets": "Siri dialog assets", "Siri_FindMyConfigurationFiles": "Siri Find My configuration",
+        "Siri_PlatformAssets": "Siri platform assets", "Siri_TextToSpeech": "Siri text to speech", "Siri_Understanding": "Siri understanding",
+        "Siri_UnderstandingASRHammer": "Siri understanding, ASR", "Siri_UnderstandingNLOverrides": "Siri understanding overrides",
+        "Speech_AutomaticSpeechRecognition": "Speech recognition", "SummarizationKitConfiguration": "Summarization configuration",
+        "TKModelMessages": "TK model, Messages", "Translation_Assets": "Translation", "Translation_MMAssets": "Translation, multimodal",
+        "Unilog": "Unilog",
+    ]
+
+    /// A folder's short name without the common prefix, such as `FM_GenerativeModels`.
+    public static func assetShortName(_ folder: String) -> String {
+        folder.hasPrefix(assetFolderPrefix) ? String(folder.dropFirst(assetFolderPrefix.count)) : folder
     }
 
     public static let assetsRoot = URL(fileURLWithPath: "/System/Library/AssetsV2", isDirectory: true)

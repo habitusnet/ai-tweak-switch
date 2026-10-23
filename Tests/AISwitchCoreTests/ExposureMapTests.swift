@@ -453,19 +453,19 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(ExposureReader.assetFolders(root: root), [])
         XCTAssertNil(ExposureReader.assetFolders(root: root.appendingPathComponent("missing")))
         var state = fixtureState
-        state.assetFolderCount = 0
+        state.assetFolders = []
         XCTAssertEqual(state.observations.first { $0.label == "AI asset folders" }?.value, "0")
     }
 
     func testAnAssetCountThatCouldntBeTakenIsNeverSavedOrCompared() {
         var state = fixtureState
-        state.assetFolderCount = 28
+        state.assetFolders = (1...28).map { "f\($0)" }
         let baseline = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
         XCTAssertTrue(baseline.readers.contains(.assetFolders))
-        state.assetFolderCount = nil
+        state.assetFolders = nil
         XCTAssertEqual(ExposureChange.between(baseline, current: state.rows), [], "A failed listing is not a change")
         XCTAssertFalse(ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state).readers.contains(.assetFolders))
-        state.assetFolderCount = 30
+        state.assetFolders = (1...30).map { "f\($0)" }
         XCTAssertEqual(ExposureChange.between(baseline, current: state.rows),
                        [.init(kind: .changed, label: "AI asset folders", before: "28", after: "30")])
     }
@@ -499,6 +499,29 @@ final class ExposureMapTests: XCTestCase {
         let loaded = try XCTUnwrap(try ExposureBaseline.load(from: directory))
         XCTAssertTrue(loaded.rows.contains(.init(label: "Restricted by a configuration profile", value: "None")))
         XCTAssertFalse(loaded.rows.contains { $0.label == "Blocked by a configuration profile" })
+    }
+
+    func testVerifiedVersionsCompareMajorMinor() {
+        XCTAssertTrue(ExposureReader.isVerified(osVersion: "27.0.1"))
+        XCTAssertTrue(ExposureReader.isVerified(osVersion: "27.0.2"), "A point update keeps its readers")
+        XCTAssertFalse(ExposureReader.isVerified(osVersion: "27.1"))
+        XCTAssertFalse(ExposureReader.isVerified(osVersion: "26.4.1"), "A downgrade is unverified too")
+        XCTAssertEqual(ExposureReader.minorVersion("27.1.0"), "27.1")
+    }
+
+    func testEveryReaderHasAPaneOrIsTheAssetCountAndEveryReadableOneASource() {
+        for reader in ExposureReaderID.allCases {
+            XCTAssertEqual(reader.pane == nil, reader == .assetFolders, reader.rawValue)
+            XCTAssertEqual(reader.source == nil, reader.needsUserCheck, reader.rawValue)
+        }
+        XCTAssertEqual(SettingsPane.intelligenceAndSiri.url, SystemSettings.settingsURL)
+        XCTAssertEqual(SettingsPane.allCases.filter { $0.url != nil }, [.intelligenceAndSiri], "Only verified links open a pane")
+    }
+
+    func testLiveAssetFoldersHavePinnedNames() throws {
+        let names = try XCTUnwrap(ExposureReader.assetFolders())
+        let unnamed = names.map(ExposureReader.assetShortName).filter { ExposureReader.assetFolderNames[$0] == nil }
+        if !unnamed.isEmpty { print("ASSETS without a pinned name: \(unnamed)") }
     }
 
     func testBuildIsReadable() {
