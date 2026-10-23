@@ -143,8 +143,7 @@ struct WorkspaceView: View {
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
             // Pending changes lead; otherwise the map leads and the review status follows it.
-            let pending = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil
-            let lead = pending || changesLead
+            let lead = model.exposureReviewPending || changesLead
             if lead { WhatChangedView(model: model) }
             ExposureMapView(model: model)
             if !lead { WhatChangedView(model: model) }
@@ -152,9 +151,12 @@ struct WorkspaceView: View {
             if model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
             if model.perspective == .advanced { advancedOverview }
         }
-        .onAppear { changesLead = !model.exposureChanges.isEmpty || model.exposureBaselineProblem != nil }
-        .onChange(of: model.exposureChanges.isEmpty && model.exposureBaselineProblem == nil) { _, settled in
-            if !settled { changesLead = true }
+        .onAppear { changesLead = model.takeChangesRequest() || model.exposureReviewPending }
+        .onChange(of: model.exposureReviewPending) { _, pending in
+            if pending { changesLead = true }
+        }
+        .onChange(of: model.changesRequested) { _, requested in
+            if requested, model.takeChangesRequest() { changesLead = true }
         }
     }
 

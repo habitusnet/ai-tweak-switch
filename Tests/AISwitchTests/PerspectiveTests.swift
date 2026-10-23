@@ -64,6 +64,74 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(relaunched.exposureChanges, [])
     }
 
+    func testReviewIsPendingForChangesABaselineProblemOrNewReadings() async throws {
+        // Changes.
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = Locked<[ExposureState.Provider]?>([])
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
+                             automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertFalse(model.exposureReviewPending)
+        provider.value = nil
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.exposureReviewPending)
+        XCTAssertEqual(model.nextStep, .reviewChanges)
+
+        // A baseline that can't be read.
+        let corrupt = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: corrupt) }
+        try FileManager.default.createDirectory(at: corrupt, withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: ExposureBaseline.fileURL(in: corrupt))
+        let problem = AppModel(journalDirectory: corrupt, defaults: scratchDefaults(),
+                               automaticMonitoring: false, captureExposure: { _ in Self.state(providers: []) })
+        try await wait { problem.canWrite }
+        await problem.observeExposure(Self.snapshot)
+        XCTAssertTrue(problem.exposureChanges.isEmpty)
+        XCTAssertTrue(problem.exposureReviewPending)
+
+        // New readings only: a build 11 review, with nothing else changed.
+        let upgraded = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: upgraded) }
+        try FileManager.default.createDirectory(at: upgraded, withIntermediateDirectories: true)
+        let rows = Self.state(providers: []).rows.filter { ExposureReaderID.v1(label: $0.label) != nil }
+            .map { ["label": $0.label, "value": $0.value] }
+        let v1: [String: Any] = ["version": 1, "reviewed": "2026-10-16T00:30:37Z", "osVersion": "27.0.1", "rows": rows]
+        try JSONSerialization.data(withJSONObject: v1).write(to: ExposureBaseline.fileURL(in: upgraded))
+        let enrolling = AppModel(journalDirectory: upgraded, defaults: scratchDefaults(),
+                                 automaticMonitoring: false, captureExposure: { _ in Self.state(providers: []) })
+        try await wait { enrolling.canWrite }
+        await enrolling.observeExposure(Self.snapshot)
+        XCTAssertEqual(enrolling.exposureChanges, [], "The upgrade reports no changes")
+        XCTAssertFalse(enrolling.uncomparedReaders.isEmpty)
+        XCTAssertTrue(enrolling.exposureReviewPending)
+        XCTAssertEqual(enrolling.nextStep, .reviewChanges)
+        enrolling.markExposureReviewed()
+        try await wait { enrolling.exposureBaseline?.version == 2 }
+        XCTAssertTrue(enrolling.uncomparedReaders.isEmpty)
+        XCTAssertFalse(enrolling.exposureReviewPending)
+    }
+
+    func testNotificationClickBeforeTheWindowExistsLeadsWithChangesAndReviewsNothing() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
+                             automaticMonitoring: false, captureExposure: { _ in Self.state(providers: []) })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        let saved = try Data(contentsOf: ExposureBaseline.fileURL(in: directory))
+        model.section = .privacy
+        XCTAssertNil(model.openWorkspace, "No window has appeared yet")
+        model.requestChangesOnOverview()
+        XCTAssertEqual(model.section, .overview)
+        XCTAssertTrue(model.changesRequested)
+        XCTAssertTrue(model.takeChangesRequest(), "The workspace takes the request when it appears")
+        XCTAssertFalse(model.takeChangesRequest(), "Once")
+        XCTAssertFalse(model.reviewedThisSession)
+        XCTAssertEqual(try Data(contentsOf: ExposureBaseline.fileURL(in: directory)), saved, "Taking the request reviews nothing")
+    }
+
     func testUnreadableSourceIsReportedAsUnknownChangeNotOff() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

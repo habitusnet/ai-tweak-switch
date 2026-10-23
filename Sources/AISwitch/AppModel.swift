@@ -308,7 +308,7 @@ final class AppModel: ObservableObject {
         if !recoveryRecords.isEmpty { return .reviewRecovery }
         if inferencePhase.isWorking { return .activeWork }
         // What changed owns this step's action, so Overview shows no competing next step.
-        if !exposureChanges.isEmpty || exposureBaselineProblem != nil { return .reviewChanges }
+        if exposureReviewPending { return .reviewChanges }
         if loadedName != nil { return .continueLocal }
         return .reviewPrivacy
     }
@@ -425,6 +425,29 @@ final class AppModel: ObservableObject {
     func readingSummary(_ feature: Feature) -> String {
         let value = reading(feature)
         return snapshot?.systemFootprints == false && value.unavailable > 0 ? "Measuring…" : value.summary
+    }
+
+    /// Readers whose rows the saved review didn't include, so they aren't compared until the next review.
+    var uncomparedReaders: Set<ExposureReaderID> {
+        guard let exposure, let exposureBaseline else { return [] }
+        return ExposureChange.uncompared(exposureBaseline, current: exposure.rows)
+    }
+
+    /// What changed has something for the user: changes, a baseline that can't be read, or new readings.
+    var exposureReviewPending: Bool { !exposureChanges.isEmpty || exposureBaselineProblem != nil || !uncomparedReaders.isEmpty }
+
+    /// Set when a notification is clicked: Overview with What changed leading. The workspace takes it when it
+    /// appears, or at once when it is already open. Taking it never marks anything reviewed.
+    @Published private(set) var changesRequested = false
+
+    func requestChangesOnOverview() {
+        section = .overview; changesRequested = true
+        openWorkspace?()
+    }
+
+    func takeChangesRequest() -> Bool {
+        defer { changesRequested = false }
+        return changesRequested
     }
 
     /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
