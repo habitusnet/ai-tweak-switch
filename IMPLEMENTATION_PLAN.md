@@ -214,7 +214,20 @@ Evidence: 34 passing tests, successful local packaging/strict signature verifica
 
 Build 11 (Developer ID–signed, notarized, and stapled) carries everything after build 10: `top` sampling only while Advanced is on screen, occlusion-based on-screen checks, What changed staying in place after review, and state-feedback motion; see VALIDATION.md. The open-window and menu-panel sampling paths were checked on build 11 (15 s while shown, none when hidden). The map now draws each AI source connected to what it reaches, with active reach solid and inactive reach dashed, and list changes show added or removed chips. It was checked in offscreen light captures at 1060 and 840 points; dark mode was later checked on screen (see VALIDATION.md). Advanced Overview's memory is now a memory map: the AI helpers' share of this Mac as a bar zoomed into the helpers that make it up, merged copies (three `TGOnDeviceInferenceProviderService` copies held 283 MB of 541 MB on the owner's Mac on 2026-10-17), and insight lines. Memory in use comes from `host_statistics64` (app, wired, and compressed pages). That approximates Activity Monitor's Memory Used by inference from the formula, not by comparison with Activity Monitor; `top` reported a higher figure (22 GB against 18.6 GB) because it counts cached pages.
 
-Follow-ups from the [RemoveMacAI](https://github.com/omlahore/RemoveMacAI) comparison (read-only). Both are planned for build 12 in the 2026-10-18 CEO review plan, but neither is implemented yet:
+### AI-settings map — build 12 (in progress on `build-12-settings-map`)
+
+[docs/designs/ai-settings-map.md](docs/designs/ai-settings-map.md) is the reviewed plan; [docs/designs/ai-settings-coverage.md](docs/designs/ai-settings-coverage.md) is the owner-approved coverage table (2026-10-23). Implemented so far, with unit tests:
+- **Core:** reader IDs, fail-closed readers, `AppDataFile`, baseline v2 with v1 loading, new readers (Dictation, Improve Siri & Dictation, asset-folder count, download-server override, RemoveMacAI marker), seven Needs checking rows kept out of the baseline, summary buckets, Unknown transition wording, the notification body, `ExposureAlertGate`, asset-folder sizes with staleness, panes and sources per reader, and `verifiedVersions`.
+- **App:** one review-pending predicate; notification clicks routed through a pending request; the Privacy settings map, asset-folder block, Overview count line, version notices, enrollment state, and profile wording.
+
+Remaining before build 12 ships:
+- Packaged-app checks of the new Privacy and Overview layouts (light, dark, 840 points, VoiceOver, keyboard), and recording them in VALIDATION.md (T12). The screen was locked when the views were built, so none of them has been seen yet.
+- Checking each pane path on screen, and each link that could be verified (T4).
+- The Siri AI enabled candidate (`com.apple.siri.generativeassistantsettings` `isEnabled`), which ships only after the owner flips the toggle and the value follows it.
+- Loading the owner's real baseline by hand before notarizing; a copy loaded cleanly on 2026-10-23 with no false changes.
+- `make-dmg.sh` (E7, release gate).
+
+Follow-ups from the [RemoveMacAI](https://github.com/omlahore/RemoveMacAI) comparison (read-only). Both are implemented in build 12 (above):
 
 - **AI models on disk.** An approximate reading from `/System/Library/AssetsV2/com_apple_MobileAsset_UAF_*` folders (28 present on the owner's Mac). Needs a spike on how to size them without the private UnifiedAssetFramework, whose reset call deletes models and must not be used.
 - **Third-party AI-blocking profiles.** Say when RemoveMacAI or pared has a profile in force (forced marker `io.github.omlahore.removemacai`, forced `com.apple.MobileAsset` download-server overrides), so the map and those tools do not silently contradict each other. Both signals are undocumented.

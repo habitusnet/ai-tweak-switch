@@ -11,7 +11,7 @@ Operate surface with two perspectives:
 
 ## Outcome and proof
 
-In Standard, Overview answers on one screen: what AI is active, what it can reach, and what changed since the last review. Every item is labelled observed, keeps Unknown as Unknown, and opens Apple's exact settings pane. Changes stay listed until the user chooses **Mark as Reviewed**.
+In Standard, Overview answers on one screen: what AI is active, what it can reach, and what changed since the last review. Every item is labelled observed, keeps Unknown as Unknown, and names the pane where it changes. Only verified links open a pane directly (on macOS 27.0.1, Apple Intelligence & Siri); any other opens System Settings and its path text names the pane, because opening an unknown pane fails silently (amended 2026-10-23 for build 12, plan decision 2A). Changes stay listed until the user chooses **Mark as Reviewed**.
 
 ## Direction
 
