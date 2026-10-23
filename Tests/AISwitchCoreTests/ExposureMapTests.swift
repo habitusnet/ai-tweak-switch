@@ -92,6 +92,10 @@ final class ExposureMapTests: XCTestCase {
         let state = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                   providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: blocked)
         XCTAssertEqual(state.observations.first { $0.label == "Blocked by a configuration profile" }?.value, "Siri, Writing Tools")
+        // No forced restriction is stored as "None"; the display wording is the view's.
+        let none = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
+                                 providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: [])
+        XCTAssertEqual(ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: none).rows.first { $0.label == "Blocked by a configuration profile" }?.value, "None")
     }
 
     func testRowsFirstObservedAsNoneAreNotChanges() {
@@ -302,6 +306,60 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertTrue(counted.isDisjoint(with: [.providers, .profileRestrictions, .hiddenFromSuggestions, .siriActions, .siriAIBeta, .siriDataSharing]))
         let onlyUnreadable = ExposureSummary.buckets(rows: state.rows.filter(\.readerID.needsUserCheck))
         XCTAssertEqual(onlyUnreadable.text, "7 need checking")
+    }
+
+    func testUnknownTransitionsUseReadableWording() {
+        let lost = ExposureChange(kind: .changed, label: "Siri", before: "On", after: "Unknown")
+        let back = ExposureChange(kind: .changed, label: "Dictation", before: "Unknown", after: "Off")
+        let partly = ExposureChange(kind: .changed, label: "ChatGPT extension", before: "Enabled", after: "Installed; enabled state Unknown")
+        let plain = ExposureChange(kind: .changed, label: "Apple Intelligence", before: "Off", after: "On")
+        XCTAssertEqual(lost.transition, .couldNoLongerBeRead)
+        XCTAssertEqual(back.transition, .canNowBeRead)
+        XCTAssertEqual(partly.transition, .couldNoLongerBeRead)
+        XCTAssertEqual(plain.transition, .value)
+        XCTAssertEqual(lost.sentence, "Siri could no longer be read")
+        XCTAssertEqual(back.sentence, "Dictation can now be read: Off")
+        XCTAssertEqual(plain.sentence, "Apple Intelligence reads as On")
+        XCTAssertEqual(ExposureChange(kind: .added, label: "Example AI extension", before: nil, after: "Enabled").sentence, "Example AI extension reads as Enabled")
+        XCTAssertEqual(ExposureChange(kind: .added, label: "Example AI can be used in", before: nil, after: "Unknown").sentence, "Example AI can be used in could not be read")
+        XCTAssertEqual(ExposureChange(kind: .removed, label: "Example AI extension", before: "Enabled", after: nil).sentence, "Example AI extension is no longer observed")
+    }
+
+    func testNotificationBodyNamesTwoReadingsThenCounts() {
+        let siri = ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")
+        let dictation = ExposureChange(kind: .changed, label: "Dictation", before: "Unknown", after: "Off")
+        let more = (1...3).map { ExposureChange(kind: .added, label: "Provider \($0) extension", before: nil, after: "Enabled") }
+        XCTAssertEqual(ExposureChange.notificationBody([siri]), "Siri reads as On.")
+        XCTAssertEqual(ExposureChange.notificationBody([siri, dictation]), "Siri reads as On; Dictation can now be read: Off.")
+        XCTAssertEqual(ExposureChange.notificationBody([siri, dictation] + more), "Siri reads as On; Dictation can now be read: Off; and 3 more.")
+        XCTAssertEqual(ExposureChange.notificationBody([ExposureChange(kind: .changed, label: "Siri", before: "On", after: "Unknown")]), "Siri could no longer be read.")
+    }
+
+    func testParentTurningUnknownDoesNotListItsDetailAsRemoved() {
+        var state = fixtureState
+        state.providers = [.init(name: "Example AI", appBundleID: nil, features: ["writingTools"], enabled: true)]
+        let baseline = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
+        state.providers = nil
+        XCTAssertEqual(ExposureChange.between(baseline, current: state.rows),
+                       [.init(kind: .changed, label: "Outside AI providers", before: "Example AI", after: "Unknown")])
+    }
+
+    func testDetailOfARecoveredParentIsNotListedAsAdded() {
+        var state = fixtureState
+        state.providers = nil
+        let unknownAtReview = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: state)
+        state.providers = [.init(name: "Example AI", appBundleID: nil, features: ["writingTools"], enabled: true)]
+        let recovered = ExposureChange.between(unknownAtReview, current: state.rows)
+        XCTAssertEqual(recovered, [.init(kind: .changed, label: "Outside AI providers", before: "Unknown", after: "Example AI")])
+        XCTAssertEqual(recovered.first?.transition, .canNowBeRead)
+
+        // Against a known empty list, a new provider's rows are additions.
+        var empty = fixtureState
+        empty.providers = []
+        let knownEmpty = ExposureBaseline(reviewed: Date(), osVersion: "27.0.1", state: empty)
+        let added = ExposureChange.between(knownEmpty, current: state.rows)
+        XCTAssertTrue(added.contains(.init(kind: .added, label: "Example AI extension", before: nil, after: "Enabled")))
+        XCTAssertTrue(added.contains(.init(kind: .added, label: "Example AI can be used in", before: nil, after: "Writing Tools")))
     }
 
     func testBuildIsReadable() {

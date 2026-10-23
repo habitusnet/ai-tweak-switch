@@ -48,6 +48,8 @@ public struct ExposureState: Codable, Equatable, Sendable {
             public let value: String
             /// Detail of the row above it, such as one provider's extension state.
             public let nested: Bool
+            /// The reading, or part of it, could not be read.
+            public var isUnknown: Bool { ExposureChange.isUnknown(value) }
         }
         public let id: ID
         public let title: String
@@ -391,6 +393,8 @@ public struct ExposureSummary: Equatable, Sendable {
 /// One difference between the reviewed baseline and the current observation.
 public struct ExposureChange: Equatable, Sendable {
     public enum Kind: String, Sendable { case added, removed, changed }
+    /// How a change reads: a new value, or a move between a value and Unknown, which never reads as On or Off.
+    public enum Transition: Sendable { case value, couldNoLongerBeRead, canNowBeRead }
     public let kind: Kind
     public let label: String
     public let before: String?
@@ -399,12 +403,54 @@ public struct ExposureChange: Equatable, Sendable {
         self.kind = kind; self.label = label; self.before = before; self.after = after
     }
 
+    /// A reading that is Unknown, or that has an Unknown part such as "Installed; enabled state Unknown".
+    public static func isUnknown(_ value: String) -> Bool { value == "Unknown" || value.hasSuffix(" Unknown") }
+
+    public var transition: Transition {
+        guard kind == .changed, let before, let after else { return .value }
+        switch (Self.isUnknown(before), Self.isUnknown(after)) {
+        case (false, true): return .couldNoLongerBeRead
+        case (true, false): return .canNowBeRead
+        default: return .value
+        }
+    }
+
+    /// One plain sentence, as used in notifications. It states the reading, never an effect.
+    public var sentence: String {
+        switch (kind, transition) {
+        case (.changed, .couldNoLongerBeRead): return "\(label) could no longer be read"
+        case (.changed, .canNowBeRead): return "\(label) can now be read: \(after ?? "")"
+        case (.removed, _): return "\(label) is no longer observed"
+        default: return Self.isUnknown(after ?? "") ? "\(label) could not be read" : "\(label) reads as \(after ?? "")"
+        }
+    }
+
+    /// Notification body: up to two readings, then how many more.
+    public static func notificationBody(_ changes: [ExposureChange]) -> String {
+        let named = changes.prefix(2).map(\.sentence)
+        let more = changes.count - named.count
+        return (named + (more > 0 ? ["and \(more) more"] : [])).joined(separator: "; ") + "."
+    }
+
     /// Changes since the review, leaving out rows from readers the review didn't observe (OV1): those are
     /// new to the app, not new on this Mac.
+    ///
+    /// A parent row that turns Unknown is listed alone: its detail rows are not also listed as removed.
+    /// A parent that was Unknown at the review and can now be read is listed with its value, and its
+    /// detail rows are not also listed as added. Against a known empty parent they are.
     public static func between(_ baseline: ExposureBaseline, current: [ExposureState.Section.Row]) -> [ExposureChange] {
-        between(baseline: baseline.rows,
-                current: current.filter { baseline.readers.contains($0.readerID) && !$0.readerID.needsUserCheck }
-                    .map { .init(label: $0.label, value: $0.value) })
+        let compared = current.filter { baseline.readers.contains($0.readerID) && !$0.readerID.needsUserCheck }
+        let old = Dictionary(baseline.rows.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
+        let parents = compared.filter { !$0.nested }
+        let unreadable = Set(parents.filter(\.isUnknown).map(\.readerID))
+        let recovered = Set(parents.filter { !$0.isUnknown && old[$0.label].map(isUnknown) == true }.map(\.readerID))
+        let rows = compared.filter { !($0.nested && old[$0.label] == nil && recovered.contains($0.readerID)) }
+        let parentLabels = Set(parents.map(\.label))
+        return between(baseline: baseline.rows, current: rows.map { .init(label: $0.label, value: $0.value) }).filter { change in
+            guard change.kind == .removed, !parentLabels.contains(change.label),
+                  let reader = ExposureReaderID.v1(label: change.label) else { return true }
+            return !unreadable.contains(reader)
+        }
     }
 
     /// Readers with current rows that the review didn't observe, so their rows are not compared yet.

@@ -508,7 +508,7 @@ final class AppModel: ObservableObject {
         guard automaticMonitoring, notificationPermission.canDeliver, notificationsEnabled else { return }
         let content = UNMutableNotificationContent()
         content.title = changes.count == 1 ? "1 AI change since your last review" : "\(changes.count) AI changes since your last review"
-        content.body = changes.prefix(2).map(\.label).joined(separator: ", ") + ". Open AI Switch to review."
+        content.body = ExposureChange.notificationBody(changes)
         do {
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "exposure-changes", content: content, trigger: nil))
             defaults.set(signature, forKey: "notifiedExposureChanges")

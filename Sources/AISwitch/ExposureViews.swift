@@ -539,15 +539,20 @@ struct WhatChangedView: View {
     private func row(_ change: ExposureChange, group: String) -> some View {
         let symbol = switch change.kind { case .added: "plus.circle"; case .removed: "minus.circle"; case .changed: "arrow.triangle.2.circlepath" }
         let before = change.before ?? "", after = change.after ?? ""
-        let detail: Text = switch change.kind {
-        case .added: Text("New: \(after)")
-        case .removed: Text("No longer observed (was \(before))")
-        case .changed: Text("\(before) \(Image(systemName: "arrow.right")) \(after)")
+        // A move to or from Unknown is worded as readability, never as On or Off.
+        let detail: Text = switch (change.kind, change.transition) {
+        case (.changed, .couldNoLongerBeRead): Text("Could no longer be read (was \(before))")
+        case (.changed, .canNowBeRead): Text("Can now be read: \(after)")
+        case (.added, _): Text("New: \(after)")
+        case (.removed, _): Text("No longer observed (was \(before))")
+        case (.changed, _): Text("\(before) \(Image(systemName: "arrow.right")) \(after)")
         }
-        let spoken = switch change.kind {
-        case .added: "new, \(after)"
-        case .removed: "no longer observed, was \(before)"
-        case .changed: "changed from \(before) to \(after)"
+        let spoken = switch (change.kind, change.transition) {
+        case (.changed, .couldNoLongerBeRead): "could no longer be read, was \(before)"
+        case (.changed, .canNowBeRead): "can now be read, \(after)"
+        case (.added, _): "new, \(after)"
+        case (.removed, _): "no longer observed, was \(before)"
+        case (.changed, _): "changed from \(before) to \(after)"
         }
         let delta = Self.listDelta(change)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
