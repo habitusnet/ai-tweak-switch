@@ -209,6 +209,8 @@ final class AppModel: ObservableObject {
     private let saveConfirmedSettings: @Sendable (ConfirmedSettings, URL) throws -> Void
     /// When set, status announcements go here even with monitoring off (tests); otherwise VoiceOver posts.
     private let announcementSink: ((String, MessageSeverity) -> Void)?
+    private let readSiriPreference: @Sendable () -> Bool?
+    private let writeSiriPreference: @Sendable (Bool) throws -> Void
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -251,13 +253,16 @@ final class AppModel: ObservableObject {
              ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) },
          osBuild: @escaping @Sendable () -> String? = { SystemSettings.osBuild() },
          saveConfirmedSettings: @escaping @Sendable (ConfirmedSettings, URL) throws -> Void = { try $0.save(to: $1) },
-         announcementSink: ((String, MessageSeverity) -> Void)? = nil) {
+         announcementSink: ((String, MessageSeverity) -> Void)? = nil,
+         readSiriPreference: @escaping @Sendable () -> Bool? = { SystemSettings.siriEnabled() },
+         writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.registerLoginItem = registerLoginItem
         self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
         self.osBuild = osBuild
         self.saveConfirmedSettings = saveConfirmedSettings; self.announcementSink = announcementSink
+        self.readSiriPreference = readSiriPreference; self.writeSiriPreference = writeSiriPreference
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
@@ -961,16 +966,17 @@ final class AppModel: ObservableObject {
     func setSiri(_ value: Bool) {
         guard canAct, recoveryRecords.isEmpty else { return }
         busy = true; message = "Checking and recording the original Siri preference…"
+        let read = readSiriPreference, write = writeSiriPreference
         task = Task {
-            let original = await Task.detached { SystemSettings.siriEnabled() }.value
+            let original = await Task.detached { read() }.value
             guard let original else { pendingSeverity = .warning; message = "Siri is Unknown. Open System Settings; no preference was written."; busy = false; return }
             guard original != value else { message = "The preference already matches."; busy = false; refresh(); return }
             let record = OperationRecord(capability: "siri.preference", title: "Siri preference \(value ? "On" : "Off")", original: original, intended: value)
             do {
                 try await begin(record)
                 try await Task.detached {
-                    guard SystemSettings.siriEnabled() == original else { throw ControlError.message("Siri changed since the preview. Refresh before trying again.") }
-                    try SystemSettings.setSiri(value)
+                    guard read() == original else { throw ControlError.message("Siri changed since the preview. Refresh before trying again.") }
+                    try write(value)
                 }.value
                 pendingSeverity = .success; message = "Siri preference readback verified. Functional behavior is not independently verified. Restore is available in History."
                 await finish(record, state: .applied, detail: message)
@@ -985,12 +991,13 @@ final class AppModel: ObservableObject {
     func restore(_ record: OperationRecord) {
         guard canAct, record.capability == "siri.preference", record.state.needsRecovery else { return }
         busy = true; message = "Checking the current value before restoring…"
+        let read = readSiriPreference, write = writeSiriPreference
         task = Task {
             do {
                 let result = try await Task.detached {
                     let decision = RestorationDecision.evaluate(original: record.original, applied: record.intended,
-                                                                 current: SystemSettings.siriEnabled())
-                    if case .restore(let value) = decision { try SystemSettings.setSiri(value) }
+                                                                 current: read())
+                    if case .restore(let value) = decision { try write(value) }
                     return decision
                 }.value
                 switch result {
