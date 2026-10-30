@@ -115,10 +115,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var enrolledThisSession = 0
     /// The user's answers for the settings AI Switch can't read; nil when none exist or the file can't be trusted.
     @Published private(set) var confirmedSettings: ConfirmedSettings?
-    /// Set when saved answers exist but cannot be read; the settings stay Needs checking until answered again.
+    /// Set when saved answers exist but cannot be read or a new answer cannot be saved; a successful save clears it.
     @Published private(set) var confirmedSettingsProblem: String?
     /// True once the startup load finished, successfully or not; no answer applies before that.
     @Published private(set) var confirmedSettingsLoaded = false
+    /// True while an answer save is being written; only one save runs at a time.
+    @Published private(set) var confirmedSettingsSaving = false
     /// AI asset folder sizes from the last walk; measured once per launch when Privacy is first shown, and on Refresh.
     @Published private(set) var assetSizes: AssetFolderSizes?
     @Published private(set) var measuringAssets = false
@@ -634,6 +636,61 @@ final class AppModel: ObservableObject {
                 confirmedSettingsProblem = "Your saved answers could not be read, so the settings they cover still need checking. Answering again replaces the unreadable answers. \(error.localizedDescription)"
             }
             confirmedSettingsLoaded = true
+        }
+    }
+
+    /// Confirms the user's answer for a setting AI Switch can't read. Answers are app data, not operation
+    /// records: no journal entry, and `busy` stays false, so Stop, Unload, and Clear Conversation remain
+    /// available. The answer publishes only after a successful save; a failed save changes nothing.
+    func confirm(_ reader: ExposureReaderID, value: Bool) { confirm(reader, value: value, completion: nil) }
+
+    /// Removes a saved answer, leaving the setting Needs checking. Like confirm, the removal publishes
+    /// only after it is saved, and never touches the journal or `busy`.
+    func withdraw(_ reader: ExposureReaderID) { withdraw(reader, completion: nil) }
+
+    /// Task 6 save-completion plumbing: the completion runs once, with true only after a successful save
+    /// has published, so the guided review advances only then. A blocked or failed attempt reports false.
+    /// An answer is refused before the initial load settles (a late load must not overwrite it), while
+    /// another save runs, for a reader AI Switch can observe, without a readable build, or when storage
+    /// is read-only.
+    private func confirm(_ reader: ExposureReaderID, value: Bool, completion: ((Bool) -> Void)?) {
+        guard confirmedSettingsLoaded, !confirmedSettingsSaving, reader.needsUserCheck, canWrite,
+              let build = osBuild() else { completion?(false); return }
+        // An unreadable saved file left confirmedSettings nil: the fresh save holds only the answers this
+        // session produced; content that could not be read is never merged.
+        var next = confirmedSettings ?? ConfirmedSettings()
+        next.set(reader, value: value, answered: Date(), osBuild: build)
+        saveConfirmedAnswers(next, success: "Answer saved. It applies on this macOS build; after an update the setting needs checking again.",
+                             completion: completion)
+    }
+
+    private func withdraw(_ reader: ExposureReaderID, completion: ((Bool) -> Void)?) {
+        guard confirmedSettingsLoaded, !confirmedSettingsSaving, reader.needsUserCheck, canWrite, osBuild() != nil,
+              var next = confirmedSettings, next.answer(for: reader) != nil else { completion?(false); return }
+        next.withdraw(reader)
+        saveConfirmedAnswers(next, success: "Answer removed. The setting needs checking again.", completion: completion)
+    }
+
+    /// Writes the mutated copy off the main actor and publishes it only when the write succeeds. A failure
+    /// leaves the published answers, the review position, and the file that could not be written untouched.
+    private func saveConfirmedAnswers(_ next: ConfirmedSettings, success: String, completion: ((Bool) -> Void)?) {
+        confirmedSettingsSaving = true
+        let directory = journalDirectory
+        Task {
+            let saved = await Task.detached(priority: .utility) { Result { try next.save(to: directory) } }.value
+            switch saved {
+            case .success:
+                confirmedSettings = next
+                confirmedSettingsProblem = nil
+                confirmedSettingsSaving = false
+                pendingSeverity = .success; message = success
+                completion?(true)
+            case .failure(let error):
+                confirmedSettingsSaving = false
+                confirmedSettingsProblem = "The answer could not be saved. Your previous answers are unchanged. \(error.localizedDescription)"
+                pendingSeverity = .failure; message = confirmedSettingsProblem ?? ""
+                completion?(false)
+            }
         }
     }
 

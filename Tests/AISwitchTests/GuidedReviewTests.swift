@@ -102,6 +102,226 @@ final class GuidedReviewTests: XCTestCase {
         XCTAssertNil(model.expiredConfirmationDate, "Unreadable is not expired; no expiry callout")
     }
 
+    func testConfirmAndWithdrawPublishOnlyAfterSuccessfulSave() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.confirmedSettingsLoaded)
+        XCTAssertTrue(model.records.isEmpty)
+
+        model.confirm(.mailSummaries, value: true)
+        XCTAssertTrue(model.confirmedSettingsSaving, "The save is in flight as soon as confirm returns")
+        try await wait { model.confirmedSettings?.answer(for: .mailSummaries) != nil && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .mailSummaries)?.value, true)
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .mailSummaries)?.osBuild, "26A434")
+        XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries])
+        XCTAssertEqual(model.exposureSummary?.confirmed, 1)
+        XCTAssertEqual(model.exposureSummary?.needsChecking, 6)
+        XCTAssertNil(model.confirmedSettingsProblem)
+        XCTAssertEqual(model.messageSeverity, .success, "A saved answer announces success")
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canRelease)
+        XCTAssertTrue(model.records.isEmpty, "Confirming an answer never creates an operation record")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: confirmedURL.path))
+        var reloaded = try XCTUnwrap(ConfirmedSettings.load(from: directory))
+        XCTAssertEqual(reloaded.answers.count, 1)
+        XCTAssertEqual(reloaded.answer(for: .mailSummaries)?.value, true)
+        XCTAssertEqual(reloaded.answer(for: .mailSummaries)?.osBuild, "26A434")
+
+        model.confirm(.appAccess, value: false)
+        try await wait { model.confirmedSettings?.answer(for: .appAccess) != nil && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries, .appAccess], "A No/Off answer counts as confirmed")
+
+        model.withdraw(.appAccess)
+        try await wait { model.confirmedSettings != nil && model.confirmedSettings?.answer(for: .appAccess) == nil && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries], "The withdrawn answer stops applying")
+        XCTAssertEqual(model.exposureSummary?.confirmed, 1)
+        reloaded = try XCTUnwrap(ConfirmedSettings.load(from: directory))
+        XCTAssertEqual(reloaded.answers.count, 1, "The withdrawal reached disk")
+        XCTAssertNil(reloaded.answer(for: .appAccess))
+        XCTAssertEqual(model.messageSeverity, .success)
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canRelease)
+        XCTAssertTrue(model.records.isEmpty, "Withdrawing an answer never creates an operation record")
+    }
+
+    func testConfirmIsBlockedUntilConfirmedSettingsFinishLoading() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        XCTAssertFalse(model.confirmedSettingsLoaded, "The answer load only finishes with the first observation")
+        model.confirm(.mailSummaries, value: true)
+        model.withdraw(.mailSummaries)
+        XCTAssertFalse(model.confirmedSettingsSaving, "A pre-load attempt starts no save")
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.confirmedSettingsLoaded)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path),
+                       "Blocked attempts never reach disk, so the settling load has nothing newer to overwrite")
+        XCTAssertNil(model.confirmedSettings?.answer(for: .mailSummaries))
+        model.confirm(.mailSummaries, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .mailSummaries) != nil && !model.confirmedSettingsSaving }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: confirmedURL.path),
+                      "The same confirm succeeds once the load has settled")
+    }
+
+    func testUnreadableBuildBlocksNewAnswers() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        let unreadable: String? = nil
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { unreadable })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.confirmedSettingsLoaded)
+        model.confirm(.mailSummaries, value: true)
+        model.withdraw(.mailSummaries)
+        XCTAssertFalse(model.confirmedSettingsSaving, "An unreadable build starts no save")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path))
+        XCTAssertNil(model.confirmedSettings)
+        XCTAssertEqual(model.confirmedReaderSet, [])
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canRelease)
+        XCTAssertTrue(model.records.isEmpty)
+    }
+
+    func testFailedConfirmSavePublishesNothing() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        // A directory where the answers file belongs makes every save fail.
+        try FileManager.default.createDirectory(at: confirmedURL, withIntermediateDirectories: false)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.confirmedSettingsLoaded)
+        XCTAssertNotNil(model.confirmedSettingsProblem, "The unreadable path is already a load problem")
+        model.confirm(.mailSummaries, value: true)
+        XCTAssertTrue(model.confirmedSettingsSaving)
+        try await wait { !model.confirmedSettingsSaving }
+        XCTAssertNil(model.confirmedSettings?.answer(for: .mailSummaries), "A failed save does not publish")
+        XCTAssertNil(model.confirmedSettings, "Prior state, here the unreadable-file nil, is unchanged")
+        XCTAssertEqual(model.confirmedReaderSet, [])
+        XCTAssertEqual(model.exposureSummary?.confirmed, 0)
+        XCTAssertEqual(model.messageSeverity, .failure)
+        XCTAssertTrue(model.confirmedSettingsProblem?.contains("could not be saved") ?? false)
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canRelease)
+        XCTAssertTrue(model.records.isEmpty)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: confirmedURL.path, isDirectory: &isDirectory) && isDirectory.boolValue,
+                      "The failed save leaves the unreadable path untouched")
+    }
+
+    func testFailedWithdrawPreservesTheSavedAnswer() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        model.confirm(.writingTools, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .writingTools) != nil && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.writingTools])
+        // The next save fails: the answers path is no longer a regular file.
+        try FileManager.default.removeItem(at: confirmedURL)
+        try FileManager.default.createDirectory(at: confirmedURL, withIntermediateDirectories: false)
+        model.withdraw(.writingTools)
+        try await wait { !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.writingTools], "A failed withdraw preserves the answer")
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .writingTools)?.value, true)
+        XCTAssertEqual(model.messageSeverity, .failure)
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canRelease)
+        XCTAssertTrue(model.records.isEmpty)
+    }
+
+    func testUnreadableConfirmedSettingsFileIsReplacedByNextSuccessfulAnswer() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        try Data("not json".utf8).write(to: confirmedURL)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertTrue(model.confirmedSettingsLoaded)
+        XCTAssertNil(model.confirmedSettings)
+        XCTAssertNotNil(model.confirmedSettingsProblem)
+        model.confirm(.writingTools, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .writingTools) != nil && !model.confirmedSettingsSaving }
+        XCTAssertNil(model.confirmedSettingsProblem, "A successful save clears the unreadable-file problem")
+        XCTAssertEqual(model.confirmedReaderSet, [.writingTools])
+        let reloaded = try XCTUnwrap(ConfirmedSettings.load(from: directory))
+        XCTAssertEqual(reloaded.answers.count, 1,
+                       "The replacement holds only this session's answers; nothing was merged from the unreadable file")
+        XCTAssertEqual(reloaded.answer(for: .writingTools)?.value, true)
+        XCTAssertEqual(reloaded.answer(for: .writingTools)?.osBuild, "26A434")
+        XCTAssertEqual(model.messageSeverity, .success)
+    }
+
+    func testConfirmRequiresAReviewableReaderAndWritableStorage() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        model.confirm(.siri, value: true)
+        model.withdraw(.siri)
+        XCTAssertFalse(model.confirmedSettingsSaving, "An observable reader never starts an answer save")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path))
+        XCTAssertNil(model.confirmedSettings)
+
+        // A second instance owns no writer lock, so it cannot save answers either.
+        let locked = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                              captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        await locked.observeExposure(Self.snapshot)
+        XCTAssertFalse(locked.canWrite, "The first instance owns the writer lock")
+        locked.confirm(.mailSummaries, value: true)
+        XCTAssertFalse(locked.confirmedSettingsSaving)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path))
+        XCTAssertNil(locked.confirmedSettings)
+    }
+
+    func testOverlappingConfirmIsDroppedWhileASaveRuns() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        model.confirm(.mailSummaries, value: true)
+        XCTAssertTrue(model.confirmedSettingsSaving, "The first save is in flight")
+        model.confirm(.writingTools, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .mailSummaries) != nil && !model.confirmedSettingsSaving }
+        XCTAssertNil(model.confirmedSettings?.answer(for: .writingTools), "The overlapping confirm was dropped, not queued")
+        let reloaded = try XCTUnwrap(ConfirmedSettings.load(from: directory))
+        XCTAssertEqual(reloaded.answers.count, 1)
+        // The flag releases: a later confirm proceeds.
+        model.confirm(.writingTools, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .writingTools) != nil && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries, .writingTools])
+    }
+
     private static let snapshot = SystemSnapshot(date: Date(), processes: [], siri: true, intelligence: false,
                                                  pressure: .normal, physicalMemory: 0, appFootprint: nil)
 
