@@ -17,6 +17,19 @@ Requires Swift 6.3+ with Swift 5 language mode and the Metal toolchain (`xcodebu
 - `./build.sh` — same, then installs to `~/Applications`; refuses installation while AISwitch is running. Quit it before installing.
 - `./scripts/smoke.sh [--quality] [--download]` — opt-in real-model lifecycle check (prepare/load/generate/clear/cancel/unload/reload) using the `AISwitchSmoke` executable and models under `.build/smoke-models`. Needs `./build.sh --no-install` first. `--download` fetches ~148 MB (~880 MB with `--quality`).
 - `SIGNING_IDENTITY=… ./build.sh --no-install` and `NOTARY_PROFILE=… ./scripts/notarize.sh` — Developer ID signing / notarization (release gates only).
+- `SIGNING_IDENTITY='Developer ID Application: …' NOTARY_PROFILE=… ./scripts/make-dmg.sh` — package the already stapled app as `build/AI Switch-<CFBundleShortVersionString>.dmg`, with an `/Applications` symlink, UDZO compression, timestamped signing, waited notarization, ticket stapling/validation, and a final SHA-256 (release gates only).
+
+`make-dmg.sh` checks that the app exists, runs `xcrun stapler validate`, and checks both credentials in that order before any staging, `hdiutil`, signing, or network operation. Credential-free checks are:
+
+```sh
+bash -n scripts/make-dmg.sh
+./scripts/make-dmg.sh --help                 # exit 0
+./scripts/make-dmg.sh --bogus                # exit 2
+env -u SIGNING_IDENTITY -u NOTARY_PROFILE ./scripts/make-dmg.sh  # exit 1: unstapled refusal
+SIGNING_IDENTITY=x NOTARY_PROFILE=y ./scripts/make-dmg.sh        # same refusal, no staging/artifact/network
+```
+
+Use the existing ad-hoc package for both refusals and never sign a fixture for these checks. Credentialed execution remains behind the explicit owner-approval gates in `docs/superpowers/plans/2026-10-30-preview-qualification.md`.
 
 No linter or formatter is configured. `.github/workflows/test.yml` runs `swift test` on pull requests (and manually) on GitHub's `xcode-27` runner; it does not package, sign, or run the model smoke check. Record user-facing changes in `CHANGELOG.md`. `CoreTests.testSnapshotSeesLiveCataloguedProcesses` probes live processes and may skip.
 

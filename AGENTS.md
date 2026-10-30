@@ -130,9 +130,19 @@ Development packaging is ad-hoc signed. A Developer ID release requires an exist
 ```sh
 SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install
 NOTARY_PROFILE=<existing-keychain-profile> ./scripts/notarize.sh
+SIGNING_IDENTITY='Developer ID Application: …' NOTARY_PROFILE=<existing-keychain-profile> ./scripts/make-dmg.sh
 ```
 
-The signing path enables the hardened runtime and needs no entitlements. The notarization script requires a Developer ID-signed bundle, creates a zip, submits it to Apple's notary service, staples and validates the ticket, and runs Gatekeeper assessment. These are credentialed, externally visible release actions, not ordinary validation commands.
+The signing path enables the hardened runtime and needs no entitlements. The notarization script requires a Developer ID-signed bundle, creates a zip, submits it to Apple's notary service, staples and validates the ticket, and runs Gatekeeper assessment. The DMG script accepts only that stapled app, validates it before checking credentials, derives the output name from its `CFBundleShortVersionString`, stages the app and an `/Applications` symlink, creates a UDZO image, signs it with a timestamp, waits for notarization, staples and validates the DMG, and prints its SHA-256 last.
+
+Credential-free DMG checks are `bash -n scripts/make-dmg.sh`, `./scripts/make-dmg.sh --help` (exit 0), `./scripts/make-dmg.sh --bogus` (exit 2), and these two ad-hoc-package refusals (both exit 1 at stapler validation):
+
+```sh
+env -u SIGNING_IDENTITY -u NOTARY_PROFILE ./scripts/make-dmg.sh
+SIGNING_IDENTITY=x NOTARY_PROFILE=y ./scripts/make-dmg.sh
+```
+
+Neither refusal may leave `build/dmg-staging` or `build/*.dmg`, and neither may reach signing or network activity. The credentialed release flow remains subject to the explicit owner-approval gates in `docs/superpowers/plans/2026-10-30-preview-qualification.md`; signing, notarization, and DMG creation are not ordinary validation commands.
 
 Distribution is direct with manual signed updates; there is no automatic updater. Notarized local output still requires downloaded/quarantined-copy launch validation before public distribution. Broader OS/hardware, permission failure, accessibility, lifecycle, and performance qualification remain explicit release gates. Consult `README.md`, `IMPLEMENTATION_PLAN.md`, and `VALIDATION.md` rather than treating a successful build or smoke run as public-release approval.
 
