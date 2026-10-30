@@ -442,18 +442,21 @@ final class GuidedReviewTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         let confirmed = try XCTUnwrap(json["confirmedSettings"] as? [String: Any],
                                       "Saved answers join the diagnostic preview")
-        XCTAssertNil(confirmed["uid"], "The storage UID never exports")
+        XCTAssertEqual(Set(confirmed.keys), ["answers"],
+                       "Only the answers export: no version or storage-UID envelope")
         let answers = try XCTUnwrap(confirmed["answers"] as? [String: [String: Any]])
         XCTAssertEqual(Set(answers.keys), [ExposureReaderID.writingTools.rawValue, ExposureReaderID.appAccess.rawValue],
                        "Answers are keyed by their reader IDs")
         let answer = try XCTUnwrap(answers[ExposureReaderID.writingTools.rawValue])
         XCTAssertEqual(answer["value"] as? Bool, true)
         XCTAssertEqual(answer["osBuild"] as? String, "26A434")
-        XCTAssertNotNil(answer["answered"])
+        XCTAssertEqual(answer["answered"] as? String, "2027-01-15T08:00:00Z",
+                       "The whole-second saved date encodes as this exact ISO-8601 string")
         XCTAssertEqual(Set(answer.keys), ["value", "answered", "osBuild"],
                        "Only the approved answer data exports")
         XCTAssertEqual(answers[ExposureReaderID.appAccess.rawValue]?["value"] as? Bool, false,
                        "A No/Off answer exports too")
+        XCTAssertEqual(answers[ExposureReaderID.appAccess.rawValue]?["answered"] as? String, "2027-01-15T08:00:00Z")
         XCTAssertFalse(text.contains(model.prompt))
         XCTAssertFalse(text.contains(directory.path))
 
