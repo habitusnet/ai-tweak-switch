@@ -4,6 +4,8 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+## 0.5.0 build 12 — 2026-10-30 (ad-hoc internal checkpoint)
+
 - Packaged builds now require macOS 27.0 or later on Apple silicon to launch. Development and CI still compile with a macOS 14 floor; this is the launch requirement for preview artifacts, not a final qualification claim.
 - `./scripts/smoke.sh`, `./build.sh`, and `./scripts/notarize.sh` answer `-h`/`--help` and reject unknown options. Before, `smoke.sh --help` started a full model run.
 - An offline smoke run without prepared models names the `--download` command to run first instead of crashing.
