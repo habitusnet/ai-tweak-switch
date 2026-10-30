@@ -1,6 +1,6 @@
 # Mac Control Platform — Implementation Plan
 
-Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates.
+Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates. Scope update 2026-10-30: the owner accepted the Evidence-Bound Technical Preview (`DECISIONS.md` amendment of the same date); section 7 classifies the remaining gates as preview or post-preview.
 
 Baseline: source at `fbec305`, inspected on 2026-10-13. `swift test` built the app and passed all six XCTest cases, including the live snapshot check, with no skips. The first sandboxed attempt failed on compiler-cache permissions; the permitted rerun passed. These tests establish the existing baseline, not expanded-platform readiness.
 
@@ -77,7 +77,7 @@ Upstream's current `mlx-swift-lm` main manifest requires Swift tools 6.2, while 
 
 The current `build.sh` only copies the executable. Upstream warns that command-line SwiftPM does not build its Metal shaders and describes Xcode-based builds. The spike must prove the selected version's resource/Metal build path, and run inference from the packaged `.app` outside the checkout before accepting the packaging approach. Preserve a convenient build entry even if its internals need `xcodebuild`. [MLX Swift build guidance](https://github.com/ml-explore/mlx-swift#swiftpm).
 
-Do not raise the deployment target or assume Intel support solely because a development machine succeeds. Record the tested OS/architecture/toolchain matrix. General monitoring remains available wherever its own adapters are supported; compile-time dependencies and runtime availability are tested separately.
+Do not raise the `Package.swift` macOS 14 compilation floor or assume Intel support solely because a development machine succeeds, and do not conflate that compilation floor with the packaged launch floor (`LSMinimumSystemVersion` in `build.sh`, 27.0 for the technical preview). Record the tested OS/architecture/toolchain matrix. General monitoring remains available wherever its own adapters are supported; compile-time dependencies and runtime availability are tested separately.
 
 ## 4. Dependency-Ordered Work Items
 
@@ -168,6 +168,14 @@ Six passing baseline tests do not exercise nonzero process exits, real restorati
 | Process/user ownership | Single-writer coordination, crash recovery and setting scope/acting identity | T23 and persistent mutation |
 | Model/runtime trust | Pinned sources/revisions, validation method, import boundaries and custom-code policy | T25/T15 production preparation |
 | Update/removal recovery | Active-session reconciliation, compatible migrations, manual recovery and selected update mechanism | T26 and public/update delivery |
+
+### Preview scope classification — 2026-10-30
+
+The owner accepted the Evidence-Bound Technical Preview on 2026-10-30 (`DECISIONS.md` amendment of the same date; [specification](docs/superpowers/specs/2026-10-30-evidence-bound-technical-preview-design.md)). Feature scope freezes after build 13; subsequent changes address release-blocking defects or qualification findings. For this preview, the open gates are the ones in [docs/superpowers/plans/2026-10-30-preview-qualification.md](docs/superpowers/plans/2026-10-30-preview-qualification.md): packaged-app accessibility, keyboard, and appearance acceptance; supervised Siri mutation/recovery and permission qualification; final-model smoke and sustained inference checks; numerical operating budgets; the Developer ID–signed, notarized DMG and its genuine Safari-downloaded installation and upgrade validation; and the owner's support, privacy, and download destinations.
+
+The following are **post-preview** work, not preview blockers: general multi-action dependency planning (T06), elevated or privileged reclamation (the T10 privileged-execution boundary), broader OS capability coverage and additional privacy controls beyond the bounded catalog (further T11/T13 entries), and older-OS/Intel qualification. Where dated entries in section 9 or in `VALIDATION.md` list these among remaining gates, they record their date's state and stay historical.
+
+The two floors are intentional and distinct: `Package.swift` keeps the macOS 14 **compilation floor** so development and CI keep building there, while packaged preview artifacts carry the **launch floor** `LSMinimumSystemVersion` 27.0 from `build.sh` and advertise macOS 27.0 or later on Apple silicon. Compiling at the macOS 14 floor does not qualify launching on macOS 14, and the 27.0 launch floor does not raise the compilation floor; a later cleanup must not silently align or widen either.
 
 These gates do not block unrelated core contracts, parser fixes, observation work, or runtime research. Core observation, restoration, and inference stay independently testable.
 
