@@ -4,16 +4,16 @@
 
 AI Switch is a native SwiftUI/AppKit macOS workbench for observing Siri and Apple Intelligence activity, inspecting AI-related exposure settings, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha, not a qualified public release. There is no application server or always-on privileged helper.
 
-The declared deployment target is macOS 14. The package uses Swift tools 6.3 with Swift 5 language mode. Current qualification evidence is for Xcode 27 / Swift 6.4 on Apple silicon; older macOS versions and Intel monitoring builds remain unqualified. Local MLX inference requires Apple silicon and a Metal device. The app bundle identifier is `ch.habitusnet.aiswitch`; `build.sh` is the source of truth for the generated version and build number.
+The package compiles with a macOS 14 floor for development and CI; packaged preview artifacts require macOS 27.0 or later on Apple silicon, set by `LSMinimumSystemVersion` in `build.sh`. The package uses Swift tools 6.3 with Swift 5 language mode. Current qualification evidence is for Xcode 27 / Swift 6.4 on Apple silicon; older macOS versions and Intel monitoring builds remain unqualified. Local MLX inference requires Apple silicon and a Metal device. The app bundle identifier is `ch.habitusnet.aiswitch`; `build.sh` is the source of truth for the generated version and build number.
 
 This guide describes the current working tree, which can contain uncommitted behavior. Check `git status` before assuming a fact is committed or reproducible from a branch. Keep facts shared with `CLAUDE.md` consistent when updating either file.
 
 ## Key Configuration and Dependencies
 
-- `Package.swift` is the build and dependency manifest. It declares the source and test targets, macOS 14, Swift 5 language mode, and exact direct dependency versions: `mlx-swift-lm` 3.32.3, `mlx-swift` 0.32.3, and `swift-transformers` 1.3.0.
+- `Package.swift` is the build and dependency manifest. It declares the source and test targets, the macOS 14 compilation floor, Swift 5 language mode, and exact direct dependency versions: `mlx-swift-lm` 3.32.3, `mlx-swift` 0.32.3, and `swift-transformers` 1.3.0.
 - `Package.resolved` locks the complete transitive dependency graph. Preserve immutable dependency and model revisions unless an intentional update is being made.
 - `Sources/AISwitchCore/Resources/Models.json` is the SwiftPM-processed model catalog. Each model has a pinned revision, file sizes, and SHA-256 or Git blob hashes.
-- `build.sh` creates the release app bundle and its `Info.plist`, including version, bundle identifier, minimum OS, icon, and agent-app settings.
+- `build.sh` creates the release app bundle and its `Info.plist`, including version, bundle identifier, the macOS 27.0 packaged launch floor, icon, and agent-app settings.
 - `.github/workflows/test.yml` is the only CI workflow. It runs tests; it is not a release pipeline.
 - `scripts/smoke.sh` and `scripts/notarize.sh` handle opt-in real-model lifecycle checks and release notarization respectively.
 - `Icon/AppIcon.svg` is the icon source and `Icon/AppIcon.icns` is generated output. Regenerate with `swift scripts/make-icon.swift` and keep both in sync.

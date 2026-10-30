@@ -6,7 +6,7 @@
 
 macos
 
-Native macOS utility with a menu-bar entry point, built with SwiftUI and AppKit using Swift Package Manager. A detailed six-section workspace is the accepted main interface. The current minimum deployment target is macOS 14; new capabilities require their own compatibility checks. This platform is recorded explicitly because Impeccable's web/iOS/Android/adaptive categories do not describe this macOS-only app.
+Native macOS utility with a menu-bar entry point, built with SwiftUI and AppKit using Swift Package Manager. A detailed six-section workspace is the accepted main interface. The package compiles with a macOS 14 floor for development and CI, while packaged preview artifacts require macOS 27.0 or later on Apple silicon; new capabilities require their own compatibility checks. This platform is recorded explicitly because Impeccable's web/iOS/Android/adaptive categories do not describe this macOS-only app.
 
 ## Users
 

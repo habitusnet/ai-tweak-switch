@@ -20,7 +20,7 @@ Publisher: **Habitusnet Consulting AG** (Apple team `B5A5D69S46`). The private r
 
 ## Build and run
 
-The pinned dependency graph requires Swift 6.3 or newer; this implementation is being qualified with **Xcode 27 / Swift 6.4 on Apple silicon**. The declared deployment target remains macOS 14, but older OS versions and Intel monitoring builds are not yet qualified. MLX inference requires Apple silicon and Metal.
+The pinned dependency graph requires Swift 6.3 or newer; this implementation is being qualified with **Xcode 27 / Swift 6.4 on Apple silicon**. Development and CI compile with a macOS 14 floor, while packaged preview artifacts require **macOS 27.0 or later on Apple silicon**; older OS versions and Intel monitoring builds are not yet qualified. MLX inference requires Apple silicon and Metal.
 
 ```sh
 # If the Metal compiler is missing:

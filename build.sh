@@ -36,6 +36,8 @@ if [[ ! -f "$STAGED/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/
   exit 1
 fi
 cp Icon/AppIcon.icns "$STAGED/Contents/Resources/AppIcon.icns"
+# Packaged preview artifacts require macOS 27.0 at launch, an intentional split from the
+# macOS 14 compilation floor in Package.swift: development and CI still compile for 14.
 cat > "$STAGED/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,7 +49,7 @@ cat > "$STAGED/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>0.4.0</string>
   <key>CFBundleVersion</key><string>11</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>27.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
