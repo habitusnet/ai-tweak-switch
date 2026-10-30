@@ -41,7 +41,7 @@ struct AISwitchApp: App {
         }
         Settings {
             AppSettingsView(model: model)
-                .onAppear { delegate.model = model; model.refreshPermissions() }
+                .onAppear { delegate.model = model }
         }
         MenuBarExtra {
             MenuSummary(model: model)

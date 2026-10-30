@@ -181,7 +181,7 @@ final class PerspectiveTests: XCTestCase {
 
     func testReachCaveatIsSpokenAndCountsCarryAUnit() {
         let siri = ReachSource.siri(Self.state(providers: []))
-        XCTAssertTrue(ReachConnection(siri).spoken.hasSuffix("Installed does not mean Siri has used it."),
+        XCTAssertTrue(ReachConnection(siri).spoken.contains("Installed does not mean Siri has used it."),
                       "The caveat the chips show on hover reaches VoiceOver")
         XCTAssertEqual(siri.reachCount(1), "1 area")
         let provider = ReachSource.providers(Self.state(providers: [.init(name: "P", appBundleID: nil, features: [], enabled: true)]))[0]

@@ -92,9 +92,13 @@ struct ChatLine: Identifiable {
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var section: WorkspaceSection = .overview
+    @Published var section: WorkspaceSection = .overview {
+        didSet { if oldValue != section { focusedTarget = nil } }
+    }
+    @Published private(set) var focusedTarget: WorkspaceFocus?
     @Published var perspective: Perspective = .standard {
         didSet {
+            focusedTarget = nil
             defaults.set(perspective.rawValue, forKey: "perspective")
             if !perspective.sections.contains(section) { section = .overview }
             refreshIfNeeded()
@@ -114,9 +118,23 @@ final class AppModel: ObservableObject {
     @Published private(set) var measuringAssets = false
     /// Navigates to a section, switching to Advanced first when Standard hides it.
     func show(_ destination: WorkspaceSection) {
+        focusedTarget = nil
         if !perspective.sections.contains(destination) { perspective = .advanced }
         section = destination
     }
+
+    func reveal(_ target: WorkspaceFocus) {
+        if target.requiresAdvanced, perspective != .advanced { perspective = .advanced }
+        show(target.section)
+        focusedTarget = target
+    }
+
+    func openCapability(_ capability: Capability) {
+        if let target = capability.workspaceFocus { reveal(target) }
+        else { show(WorkspaceSection(rawValue: capability.destination) ?? .overview) }
+    }
+
+    func showFullSection() { focusedTarget = nil }
     @Published private(set) var snapshot: SystemSnapshot?
     @Published private(set) var refreshing = false
     private var refreshQueued = false
@@ -167,11 +185,14 @@ final class AppModel: ObservableObject {
     private let journal: JournalService
     private let defaults: UserDefaults
     private let automaticMonitoring: Bool
+    private let registerLoginItem: @Sendable (Bool) async throws -> Void
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
     private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
     private let journalDirectory: URL
     private var baselineLoaded = false
+    /// Initial observations wait for the ownership decision before trying to create a baseline.
+    private var journalOpening: Task<Void, Never>?
     private var exposureNotificationPending = false
     private var alertGate = ExposureAlertGate()
     private var modelSessionID: UUID?
@@ -201,12 +222,16 @@ final class AppModel: ObservableObject {
     init(runtime: any InferenceRuntime = NativeRuntime(),
          journalDirectory: URL = OperationJournal.defaultDirectory,
          defaults: UserDefaults = .standard, legacyDefaults: UserDefaults? = nil, automaticMonitoring: Bool = true,
+         registerLoginItem: @escaping @Sendable (Bool) async throws -> Void = { value in
+             if value { try SMAppService.mainApp.register() } else { try await SMAppService.mainApp.unregister() }
+         },
          captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() },
          captureSnapshot: @escaping @Sendable (Bool) -> SystemSnapshot = { SystemSnapshot.capture(systemFootprints: $0) },
          captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
              ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
+        self.registerLoginItem = registerLoginItem
         self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
@@ -232,7 +257,7 @@ final class AppModel: ObservableObject {
                 savedPresets = checked
             } catch { pendingSeverity = .warning; message = "Saved presets could not be read. Built-in settings remain available. \(error.localizedDescription)" }
         }
-        Task {
+        journalOpening = Task {
             do {
                 applyJournal(try await journal.open())
                 lastPruned = Date()
@@ -317,6 +342,8 @@ final class AppModel: ObservableObject {
         if loadedName != nil { return .continueLocal }
         return .reviewPrivacy
     }
+
+    var nextStepLeads: Bool { nextStep == .reviewRecovery || nextStep == .activeWork }
     var selectedModel: ModelDescriptor? { ModelDescriptor.catalog.first { $0.id == selectedModelID } }
     var modelLibrary: ModelLibrary { ModelLibrary(root: libraryRoot) }
     var hasAwakeAssertion: Bool { assertion.isActive }
@@ -328,6 +355,42 @@ final class AppModel: ObservableObject {
         notificationPermission.canDeliver && !notificationsEnabled ? "Allowed; delivery is disabled" : notificationPermission.label
     }
     var canGenerate: Bool { canAct && inferencePhase == .ready && loadedName != nil && NativeRuntime.readiness == nil }
+    /// Match the action gates so help doesn't send a user to an unrelated prerequisite.
+    var mutationDisabledReason: String? {
+        if quitting { return "AI Switch is stopping work before quitting." }
+        if !canWrite { return "Recovery storage cannot record new changes. Review Data and recovery in Settings." }
+        if busy { return "Wait for active work to finish, or use Stop Work when available." }
+        return nil
+    }
+    var permissionDisabledReason: String? {
+        permissionsBusy ? "Wait for the permission request to finish." : mutationDisabledReason
+    }
+    var loginDisabledReason: String? {
+        permissionDisabledReason ?? (loginItemState.canRequest ? nil : loginItemState.explanation)
+    }
+    var libraryDisabledReason: String? {
+        mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before changing the library location." : nil)
+    }
+    var modelSelectionDisabledReason: String? {
+        mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before selecting or importing another model." : nil)
+    }
+    var modelRemovalDisabledReason: String? {
+        mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before removing its files."
+            : importedName != nil ? "Imported folders are user-owned and cannot be removed here." : nil)
+    }
+    var generationDisabledReason: String? {
+        if let reason = mutationDisabledReason { return reason }
+        if let reason = NativeRuntime.readiness { return reason }
+        if loadedName == nil { return "Load a model first." }
+        if inferencePhase != .ready { return "Wait until the model is ready for generation." }
+        return nil
+    }
+    var repeatPromptDisabledReason: String? {
+        generationDisabledReason ?? (hasLastPrompt ? nil : "Generate once to set the prompt to repeat.")
+    }
+    var repeatConditionsDisabledReason: String? {
+        generationDisabledReason ?? (canRepeatConditions ? nil : "Complete a run with the loaded model first; the reference must come from this session.")
+    }
     var canLoad: Bool {
         guard canAct, loadedName == nil, NativeRuntime.readiness == nil,
               let folder = selectedDirectory ?? selectedModel.map({ modelLibrary.directory(for: $0) }) else { return false }
@@ -471,7 +534,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var changesRequested = false
 
     func requestChangesOnOverview() {
-        section = .overview; changesRequested = true
+        show(.overview); changesRequested = true
         openWorkspace?()
     }
 
@@ -516,6 +579,8 @@ final class AppModel: ObservableObject {
         let capture = captureExposure
         exposure = await Task.detached(priority: .utility) { capture(snapshot) }.value
         if !baselineLoaded {
+            // A fast reader can finish before journal.open; startup is not a storage failure.
+            await journalOpening?.value
             let directory = journalDirectory
             let loaded = await Task.detached(priority: .utility) { Result { try ExposureBaseline.load(from: directory) } }.value
             baselineLoaded = true
@@ -588,6 +653,12 @@ final class AppModel: ObservableObject {
         } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
 
+    /// View lifecycle refreshes respect isolated test mode; an explicit Refresh Status still probes.
+    func refreshPermissionsOnAppearance() {
+        guard automaticMonitoring else { return }
+        refreshPermissions()
+    }
+
     func refreshPermissions() {
         guard !permissionRefresh else { return }
         permissionRefresh = true
@@ -631,7 +702,11 @@ final class AppModel: ObservableObject {
             await readNotificationPermission()
             if notificationPermission == .notRequested {
                 do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) }
-                catch { pendingSeverity = .failure; message = "Could not request notifications. Review System Settings. \(error.localizedDescription)" }
+                catch {
+                    pendingSeverity = .failure; message = "Could not request notifications. Review System Settings. \(error.localizedDescription)"
+                    await readNotificationPermission()
+                    return
+                }
                 await readNotificationPermission()
             }
             // The warning itself comes from the alert gate once the reading holds for two refreshes.
@@ -998,11 +1073,12 @@ final class AppModel: ObservableObject {
     func setLaunchAtLogin(_ value: Bool) {
         guard canAct, !permissionsBusy else { return }
         permissionsBusy = true; busy = true
+        let register = registerLoginItem
         task = Task {
             do {
                 // Registration and unregistration can contact a system service.
                 try await Task.detached {
-                    if value { try SMAppService.mainApp.register() } else { try await SMAppService.mainApp.unregister() }
+                    try await register(value)
                 }.value
             } catch { pendingSeverity = .failure; message = "Could not change launch at login. Review Login Items in System Settings. \(error.localizedDescription)" }
             updateLoginStatus(); permissionsBusy = false; busy = false

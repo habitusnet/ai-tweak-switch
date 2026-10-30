@@ -142,11 +142,12 @@ struct WorkloadResultsView: View {
                 Button(model.comparisonReference?.freshContext == false ? "Start Fresh Reference" : "Repeat Same Conditions") {
                     model.repeatSameConditions()
                 }.disabled(!model.canRepeatConditions)
-                    .disabledReason(model.canRepeatConditions ? nil : "Complete a run with the loaded model first; the reference must come from this session.")
+                    .disabledReason(model.repeatConditionsDisabledReason)
                 Button("Repeat Prompt with Current Settings") { model.generate(repeatLast: true) }
                     .disabled(!model.canGenerate || !model.hasLastPrompt)
-                    .disabledReason(!model.canGenerate ? "Load a model first." : model.hasLastPrompt ? nil : "Generate once to set the prompt to repeat.")
+                    .disabledReason(model.repeatPromptDisabledReason)
             }
+            if let reason = model.generationDisabledReason { Text(reason).font(.callout) }
             Text("Same Conditions uses recorded settings and the idle-sleep option with fresh context; your draft is kept. Current Settings explores a change. Earlier output remains available for inspecting answer quality.")
                 .font(.caption).foregroundStyle(.secondary)
             if model.comparisonReference?.freshContext == false {

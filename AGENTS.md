@@ -1,56 +1,146 @@
-# Repository Guidelines
+# AI Switch — Agent Guide
 
-## Project Structure & Module Organization
+## Project Overview
 
-AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelligence activity, making recorded Siri preference changes, and running local MLX text inference. It is an owner alpha, targeting macOS 14 or later with Swift tools 6.3 and Swift 5 language mode. Local inference requires Apple silicon and Metal; the runtime keeps monitoring available on other architectures, but broader hardware/OS support remains unqualified.
+AI Switch is a native SwiftUI/AppKit macOS workbench for observing Siri and Apple Intelligence activity, inspecting AI-related exposure settings, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha, not a qualified public release. There is no application server or always-on privileged helper.
 
-This file and `CLAUDE.md` describe the current working-tree implementation. Check `git status` when assessing committed or reproducible behavior: documentation can describe local changes that have not yet been committed. Keep shared facts consistent between both files.
+The declared deployment target is macOS 14. The package uses Swift tools 6.3 with Swift 5 language mode. Current qualification evidence is for Xcode 27 / Swift 6.4 on Apple silicon; older macOS versions and Intel monitoring builds remain unqualified. Local MLX inference requires Apple silicon and a Metal device. The app bundle identifier is `ch.habitusnet.aiswitch`; `build.sh` is the source of truth for the generated version and build number.
 
-- `Sources/AISwitch/`: five-section SwiftUI workspace with Standard and Advanced perspectives, the exposure map and What changed, Settings, menu-bar companion, `@MainActor AppModel`, workload value types, notifications, and login-item integration.
-- `Sources/AISwitchCore/`: process catalog, memory probes, system preferences, permissions, recovery journal, model library, workload assertions, and read-only exposure readers with the reviewed baseline. `Resources/Models.json` is the pinned model catalog processed by SwiftPM.
-- `Sources/AISwitchInference/`: actor-based MLX runtime behind the injectable `InferenceRuntime` protocol; one model/session at a time.
-- `Sources/AISwitchSmoke/`: opt-in real-model lifecycle executable; does not access system preferences or the user's journal.
-- `Tests/AISwitchCoreTests/`: `CoreTests`, `SafetyTests`, `HardeningTests`, and `ExposureMapTests`.
-- `Tests/AISwitchTests/`: `AppModelTests`, `WorkloadTests`, `PerspectiveTests`, `PreferenceMigrationTests`, and workspace suites in `WorkspaceLayoutTests.swift`, including injected runtime tests.
-- `build.sh`: release build, bundle resources/licenses and `Icon/AppIcon.icns`, generated `Info.plist` version, signing, and signature verification.
-- `Icon/`: `AppIcon.svg` source and the generated `AppIcon.icns`; regenerate with `swift scripts/make-icon.swift`.
-- `scripts/smoke.sh` and `scripts/notarize.sh`: packaged inference checks and optional release notarization.
-- `.build/` and `build/`: generated outputs; keep these out of commits.
+This guide describes the current working tree, which can contain uncommitted behavior. Check `git status` before assuming a fact is committed or reproducible from a branch. Keep facts shared with `CLAUDE.md` consistent when updating either file.
 
-## Build, Test, and Development Commands
+## Key Configuration and Dependencies
 
-Run commands from the repository root on macOS with Swift 6.3+ and the Metal toolchain. `VALIDATION.md` records qualification runs on Xcode 27 / Swift 6.4; this is not a claim of complete platform qualification. If `xcrun metal` is missing, install the component with `xcodebuild -downloadComponent MetalToolchain`.
+- `Package.swift` is the build and dependency manifest. It declares the source and test targets, macOS 14, Swift 5 language mode, and exact direct dependency versions: `mlx-swift-lm` 3.32.3, `mlx-swift` 0.32.3, and `swift-transformers` 1.3.0.
+- `Package.resolved` locks the complete transitive dependency graph. Preserve immutable dependency and model revisions unless an intentional update is being made.
+- `Sources/AISwitchCore/Resources/Models.json` is the SwiftPM-processed model catalog. Each model has a pinned revision, file sizes, and SHA-256 or Git blob hashes.
+- `build.sh` creates the release app bundle and its `Info.plist`, including version, bundle identifier, minimum OS, icon, and agent-app settings.
+- `.github/workflows/test.yml` is the only CI workflow. It runs tests; it is not a release pipeline.
+- `scripts/smoke.sh` and `scripts/notarize.sh` handle opt-in real-model lifecycle checks and release notarization respectively.
+- `Icon/AppIcon.svg` is the icon source and `Icon/AppIcon.icns` is generated output. Regenerate with `swift scripts/make-icon.swift` and keep both in sync.
 
-- `swift build`: compile the development targets.
-- `swift test`: run both XCTest targets, including live process probes.
-- `swift test --filter CoreTests.testTopOutputParses`: run a focused test.
-- `./build.sh --no-install`: release build with `--build-system swiftbuild`, package `build/AI Switch.app`, copy resource bundles/licenses, ad-hoc sign by default, and verify. Refuses to package without `default.metallib`.
-- `./build.sh`: build and package, then replace the app in `~/Applications`; refuses installation while AISwitch is running. Quit it before installing.
-- `open "build/AI Switch.app"`: launch the packaged app for manual checks.
-- `./scripts/smoke.sh [--quality] [--download]`: opt-in real-model lifecycle check using `.build/smoke-models`; requires the packaged build first. Explicit `--download` fetches about 148 MB, or 880 MB with `--quality`.
-- `SIGNING_IDENTITY=… ./build.sh --no-install`: sign with a configured Developer ID identity.
-- `NOTARY_PROFILE=… ./scripts/notarize.sh`: submit and staple a Developer ID-signed build using an existing notary profile; public release qualification remains a separate gate.
+## Code Organization and Runtime Architecture
 
-## Coding Style & Naming Conventions
+SwiftPM defines two libraries, two executables, and two test targets:
 
-Match existing Swift style: four-space indentation, same-line opening braces, `UpperCamelCase` types, and `lowerCamelCase` functions and properties. Use descriptive Swift filenames such as `ProcessProbe.swift`. Keep reusable system logic in `AISwitchCore`, inference in `AISwitchInference`, and shared UI state in `@MainActor AppModel`. Document platform assumptions and non-obvious behavior with `///` comments. No formatter, linter, or CI is configured.
+- `Sources/AISwitchCore/` contains reusable, UI-free platform logic:
+  - `Catalog`, `ProcessProbe`, `SystemSnapshot`, `MemoryComposition`, and `ResourceObservation` implement catalogued process observation, memory readings, identity checks, and allowlisted SIGTERM reclamation.
+  - `Settings` reads CFPreferences and exposes the only writable OS preference, Siri. `PermissionState` represents login-item and notification states without collapsing approval or denial into Off.
+  - `CommandRunner` is the app runtime's bounded subprocess path, with output limits and timeouts. Never invoke it on the main actor.
+  - `OperationJournal` and the serial `JournalService` actor provide durable operation intent, outcomes, single-writer coordination, pruning, restoration decisions, and redacted exports.
+  - `ModelLibrary` validates pinned downloads and flat data-only imports, verifies artifact integrity, and enforces app-ownership receipts for cleanup.
+  - `ExposureMap` contains read-only exposure readers, stable reader IDs, configuration-profile readings, settings-pane metadata, change detection, notification gating, and the reviewed baseline.
+  - `Capabilities` describes Observation / Control / Guidance entries; `WorkloadAssertion` owns the process-scoped IOKit idle-sleep assertion.
+- `Sources/AISwitchInference/` contains the actor protocol `InferenceRuntime` and `NativeRuntime`. The native implementation uses MLXLLM/MLXLMCommon, MLX, Metal, and Tokenizers. It owns one model and one chat session at a time, streams `InferenceEvent.text` and `.metrics`, validates bounded generation settings, resets cancelled context, and releases model/cache state on unload.
+- `Sources/AISwitch/` is the executable SwiftUI app. `AISwitchApp` declares a `Window`, native `Settings`, and a window-style `MenuBarExtra`, all sharing one `@MainActor AppModel`. The five sections are Overview, Discover, Privacy, Local AI, and History. Standard shows Overview, Privacy, and History; Advanced shows all five plus process and workload detail. `WorkspaceNavigation.swift` handles ephemeral task focus. `WorkloadSession.swift` contains inference phases, run/comparison values, and presets; views remain in the other workspace files.
+- `Sources/AISwitchSmoke/` is a separate executable for explicit real-model checks. It uses an isolated model library and does not access system preferences or the user's recovery journal.
 
-## Testing Guidelines
+`AppModel` orchestrates shared state and injects the runtime, journal directory, defaults, snapshot/exposure capture, resource capture, and login registration for tests. Blocking system calls run off the main actor, commonly with `Task.detached`; journal and runtime operations use actors/asynchronous APIs. UI state belongs on `@MainActor`; reusable system behavior belongs in Core, and inference-specific behavior belongs in Inference.
 
-Add XCTest methods named `test<Behavior>` for changed behavior, especially catalog boundaries, preference parsing, memory parsing, journal recovery, model validation, and workload lifecycle. Inject runtimes and isolated journal directories for app-model tests. No numeric coverage threshold is configured. `CoreTests.testSnapshotSeesLiveCataloguedProcesses` may skip when no catalogued processes run. Run `swift test` before submitting; manually verify UI changes in the packaged app. Keep unit-test results distinct from opt-in real-model smoke checks and public release qualification.
+Monitoring normally refreshes every 5 seconds while visible, every 15 seconds when Advanced helper memory invokes the relatively expensive `top` fallback, and every 30 seconds while hidden for warnings. Missing, partial, unmeasured, and unavailable readings must remain distinct.
 
-## Commit & Pull Request Guidelines
+## Build and Run
 
-Use concise, descriptive commit subjects; no stricter convention is established. PRs should explain the change, include validation commands and results, link related issues when available, and provide screenshots for UI changes. Review tracked and untracked files so implementation and documentation are included together when committing a feature.
+Run from the repository root on macOS with Swift 6.3 or newer and Apple's Metal toolchain. If `xcrun metal --version` fails, install the component with `xcodebuild -downloadComponent MetalToolchain`.
 
-## System Integration Boundaries
+```sh
+swift package resolve       # fetch the locked dependency graph when needed
+swift build                 # development compilation
+./build.sh --no-install     # release compile, package, ad-hoc sign, and verify
+open "build/AI Switch.app"  # launch the packaged app
+```
 
-Keep undocumented Apple Intelligence opt-in preferences and every exposure-map source read-only, and preserve `nil` as Unknown. Profile blocks count only when a restriction key is forced to `false`. The exposure baseline is app data next to the journal, not an operation record; rename map labels through `ExposureBaseline.renamedLabels`. Siri is the only writable OS preference exposed by `SystemSettings`; app preferences and login registration are separate controls.
+`./build.sh --no-install` uses `swift build -c release --build-system swiftbuild`, which is required for the current MLX Metal resource packaging. It stages `build/AI Switch.app`, copies SwiftPM resource bundles, the model catalog, dependency lockfile, license notices, and `Icon/AppIcon.icns`, and refuses to package without `default.metallib`. It ad-hoc signs by default and runs strict signature verification. It leaves any installed app untouched.
 
-Limit reclamation to `Catalog.reclaimable`, same-user processes, and SIGTERM after fresh PID/name/start-time/UID checks. No elevated execution path exists. `adminKillCommand` remains compiled into the core module but is called only by tests; it accepts only positive numeric PIDs and must not be treated as an authorized administrator execution path. Do not delete SIP-protected model assets or add an arbitrary shell executor. `Catalog.swift` records process names from macOS 27.0.1; recheck after OS updates.
+`./build.sh` performs the same build and then replaces `~/Applications/AI Switch.app`. It refuses installation while AISwitch is running. Quit the app and allow active work to settle before using this installing form.
 
-Siri changes, reclamation, model downloads/loads, and generation persist operation intent before starting work. Restoration checks the current value against the recorded applied value and updates the existing record. Login registration, model removal, and app preference changes currently do not create operation records; do not claim every mutation is journaled. Journal failure blocks new changes while Stop and, once active work settles, Unload and Clear Conversation remain available. Keep prompts/transcripts out of operation history and diagnostic exports. Imported model originals remain user-owned; cleanup requires an app ownership receipt.
+`.build/` and `build/` are generated, ignored output directories. Do not commit their binaries, logs, smoke models, or review copies.
+
+## Tests and CI
+
+Run the complete suite before submitting code changes:
+
+```sh
+swift test
+swift test --filter CoreTests.testTopOutputParses  # example focused test
+```
+
+- `Tests/AISwitchCoreTests/` contains `CoreTests`, `SafetyTests`, `HardeningTests`, and `ExposureMapTests`, with a baseline fixture under `Fixtures/`.
+- `Tests/AISwitchTests/` covers app-model lifecycle, workloads, perspectives, preference migration, menu/workspace layout and presentation, interface feedback, and accessibility text. Its files include `AppModelTests.swift`, `WorkloadTests.swift`, `PerspectiveTests.swift`, `PreferenceMigrationTests.swift`, `WorkspaceLayoutTests.swift`, `WorkspacePresentationTests.swift`, `MenuLayoutTests.swift`, and `InterfaceFeedbackTests.swift`.
+- Add XCTest methods named `test<Behavior>` for changed behavior, particularly parsing, fail-closed boundaries, journal recovery, model validation, exposure changes, and workload lifecycle. There is no numeric coverage threshold.
+- Use temporary journal/model directories, `scratchDefaults()`, injected capture functions and runtimes, and `automaticMonitoring: false`. Do not turn ordinary tests into live Siri writes, helper termination, permission changes, or real model downloads.
+- The normal suite includes read-only live process, memory, exposure, and asset-folder probes. `CoreTests.testSnapshotSeesLiveCataloguedProcesses` skips when no catalogued process is running. `ExposureMapTests.testRealBaselineLoads` skips unless `AISWITCH_BASELINE_DIR` is explicitly set; run that release check with `AISWITCH_BASELINE_DIR=<dir> swift test --filter testRealBaselineLoads`.
+- Native SwiftUI fixtures and accessibility-string assertions are useful regression evidence, but they do not replace packaged-app checks of keyboard traversal, VoiceOver speech, menu behavior, appearance variants, or long-running inference. Manually verify UI changes in the packaged app.
+
+GitHub Actions runs `swift test` on pull requests and manual dispatches using the Apple-silicon `xcode-27` runner. The workflow checks the Swift version, installs/waits for Metal if needed, resolves dependencies, and tests. It does not package, sign, notarize, or run real-model smoke checks. No formatter or linter is configured.
+
+### Opt-in real-model smoke check
+
+Build the release package first, then use:
+
+```sh
+./scripts/smoke.sh --download             # small model, approximately 148 MB
+./scripts/smoke.sh --quality --download   # larger model, approximately 880 MB
+./scripts/smoke.sh                       # repeat with prepared files, offline
+```
+
+The runner packages `AISwitchSmoke` with the release app's exact resources and checks prepare/validate/load/generate/clear/cancel/unload/reload under `.build/smoke-models`. Downloads are explicit and verified against pinned hashes; integrity does not establish publisher trust. Keep smoke evidence separate from unit-test and public-release qualification claims.
+
+## Coding and Contribution Conventions
+
+- Match existing Swift style: four-space indentation, same-line opening braces, `UpperCamelCase` types, `lowerCamelCase` members, and descriptive filenames such as `ProcessProbe.swift`.
+- Preserve actor isolation and `Sendable` boundaries. Keep shared UI state in `AppModel`; do not move blocking file, process, or preference work onto the UI actor.
+- Use `///` documentation for platform assumptions and non-obvious behavior. Avoid comments that merely restate code.
+- Follow the existing native SwiftUI controls, semantic state text, and accessibility patterns in `DESIGN.md`. Do not replace Unknown with Off, a requested signal with a proven exit, or a preference readback with a functional/performance guarantee.
+- Record user-facing changes in `CHANGELOG.md`. Update implementation status and remaining evidence gates in `IMPLEMENTATION_PLAN.md`; do not reopen choices already accepted in `DECISIONS.md`.
+- Use concise, descriptive commit subjects. Pull requests should explain the change, list validation commands and results, link relevant issues, and include screenshots for UI changes. Review tracked and untracked files so source, tests, and documentation land together.
+
+## System Integration, Security, and Data Boundaries
+
+### Read-only observation and OS changes
+
+- Keep every exposure-map source and the undocumented Apple Intelligence opt-in domain read-only. Preserve `nil` as Unknown; malformed reader input also becomes Unknown rather than a silently incomplete result. Settings marked Needs checking are guidance, not observed values, and never enter the comparison baseline.
+- A configuration-profile block counts only when its restriction key is forced to `false`. Download-server overrides and the RemoveMacAI marker are observations only. Never install/change/remove profiles, invoke private asset-reset APIs, or delete SIP-protected model assets.
+- Open a direct settings-pane link only when `SettingsPane.url` marks it verified; otherwise open System Settings and show the path as text.
+- Siri is the only writable OS preference exposed by `SystemSettings`. Its write uses `/usr/bin/defaults`, restarts the Siri agent, and verifies stored-value readback. Readback does not prove Siri behavior. App preferences and login registration are separate controls.
+
+### Processes and recovery
+
+- Limit reclamation to `Catalog.reclaimable`, same-UID processes, and SIGTERM after fresh PID/name/start-time/UID checks. Helpers can restart and termination can interrupt work; success means requested, not proven memory reclamation.
+- There is no elevated execution path. `adminKillCommand` remains compiled for validation tests only, accepts positive numeric PIDs, and must not become an administrator executor. Do not add an arbitrary shell executor.
+- `Catalog.swift` records process names from macOS 27.0.1, and `ExposureReader.verifiedVersions` currently identifies macOS 27.0 as reviewed. Recheck both after OS updates.
+- Siri changes, reclamation, model downloads/loads, and generation must persist an `OperationRecord` through `JournalService` before starting work, then update that record with the outcome. Restoration writes only when the current value still equals the recorded applied value and updates the existing record.
+- Login registration, model import/removal, app preference changes, Unload, and Clear Conversation do not create new operation records. Do not claim every mutation is journaled.
+- Recovery data defaults to `~/Library/Application Support/AI Switch/`: directory mode 0700, journal/baseline mode 0600, symlink rejection, version/UID checks, and an `flock`-based single writer per journal directory. Corrupt or incompatible data fails closed and is not overwritten as empty history.
+- Automatic pruning expires resolved records after 30 days; unresolved recovery records survive pruning and Clear Resolved History. Journal failure blocks new changes while Stop and, after active work settles, Unload and Clear Conversation remain available through the resource-release path.
+
+### Exposure baseline, models, and private content
+
+- `exposure-baseline.json` is separate app data next to the journal, not an operation record. Version 2 stores reviewed values, reader IDs, owner, and OS build; version 1 remains readable. It is written on initial observation and Mark as Reviewed only when storage is writable. An unreadable baseline is reported and left untouched until the user reviews again. When renaming a persisted map label, add an `ExposureBaseline.renamedLabels` mapping.
+- Accept only safe, flat, data-only Llama/SmolLM2 and Qwen2 model layouts. Reject symlinks, missing/unsafe shards, malformed weights, executables, and custom-code layouts. The runtime also applies a conservative half-of-physical-RAM weight check.
+- Imported originals remain user-owned and are never removed by app cleanup. Delete only exact catalog-owned download/staging paths with a matching app ownership receipt.
+- Prompts, responses, transcript text, and in-memory prompt fingerprints must never enter operation history or diagnostic exports. Conversations and up to 20 workload summaries are ephemeral unless the user explicitly saves a conversation. Diagnostic export is previewed and redacted; it can include operation outcomes and reviewed exposure values/identifiers, but not prompts, responses, paths, or detailed errors.
+- No remote analytics or automatic diagnostic upload is configured. App network access for models occurs only through explicit downloads. Idle-sleep prevention uses a process-scoped assertion and never writes persistent `pmset` settings.
+
+## Release and Deployment
+
+Development packaging is ad-hoc signed. A Developer ID release requires an existing signing identity:
+
+```sh
+SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install
+NOTARY_PROFILE=<existing-keychain-profile> ./scripts/notarize.sh
+```
+
+The signing path enables the hardened runtime and needs no entitlements. The notarization script requires a Developer ID-signed bundle, creates a zip, submits it to Apple's notary service, staples and validates the ticket, and runs Gatekeeper assessment. These are credentialed, externally visible release actions, not ordinary validation commands.
+
+Distribution is direct with manual signed updates; there is no automatic updater. Notarized local output still requires downloaded/quarantined-copy launch validation before public distribution. Broader OS/hardware, permission failure, accessibility, lifecycle, and performance qualification remain explicit release gates. Consult `README.md`, `IMPLEMENTATION_PLAN.md`, and `VALIDATION.md` rather than treating a successful build or smoke run as public-release approval.
 
 ## Project Documents
 
-`DECISIONS.md` records accepted product decisions and supersedes conflicting planning proposals. Track implemented behavior and remaining gates in `IMPLEMENTATION_PLAN.md`. `VALIDATION.md`, `HARDENING.md`, and `POLISH.md` contain historical verification evidence; `DESIGN.md` describes the native design system; `EXPOSURE_MAP.md` is the exposure-map brief and evidence. The AGENTS hash in earlier validation entries identifies the version preserved during those runs, not a permanent prohibition on updating this guidance.
+- `README.md`: product behavior, setup, data/recovery semantics, and release status.
+- `DECISIONS.md`: accepted product decisions; supersedes conflicting proposals in `PRD.md` and other planning documents.
+- `IMPLEMENTATION_PLAN.md`: implemented behavior, current work, and remaining evidence gates.
+- `CHANGELOG.md`: user-facing changes by version.
+- `VALIDATION.md`: chronological verification evidence and unverified areas. `HARDENING.md` and `POLISH.md` contain earlier hardening evidence.
+- `DESIGN.md`: native interface system; `EXPOSURE_MAP.md` and `docs/designs/` contain exposure/settings-map direction and evidence.
+
+Historical validation entries may name an AGENTS hash to identify the guidance preserved during that run; it is not a prohibition on updating this file.
