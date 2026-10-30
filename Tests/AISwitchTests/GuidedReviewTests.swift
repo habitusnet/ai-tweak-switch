@@ -711,6 +711,82 @@ final class GuidedReviewTests: XCTestCase {
         XCTAssertNil(model.guidedReviewDisabledReason)
     }
 
+    func testSettingRowShowsConfirmedProvenanceAndKeepsObservedPrimaryOnConflict() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434",
+                                        answers: [(.writingTools, true, "26A434"), (.appAccess, false, "26A434")])
+
+        let confirmedRow = SettingsMapView.settingRow(for: observedRow("Needs checking"), in: model, changed: false)
+        XCTAssertEqual(confirmedRow.value, "On")
+        XCTAssertEqual(confirmedRow.provenance, .confirmed)
+        XCTAssertEqual(confirmedRow.confirmationDate, Self.answered)
+        XCTAssertTrue(confirmedRow.spoken.contains("you confirmed"))
+        XCTAssertTrue(confirmedRow.spoken.contains(Self.answered.formatted(date: .abbreviated, time: .shortened)))
+
+        let appAccess = ExposureState.Section.Row(readerID: .appAccess, label: "Siri app learning",
+                                                  value: "Needs checking", nested: false)
+        let falseAnswerRow = SettingsMapView.settingRow(for: appAccess, in: model, changed: false)
+        XCTAssertEqual(falseAnswerRow.value, "No", "A false answer uses the reader's No label, not On/Off or a missing value")
+        XCTAssertEqual(falseAnswerRow.provenance, .confirmed)
+        XCTAssertTrue(falseAnswerRow.spoken.hasPrefix("Siri app learning: No"))
+        XCTAssertTrue(falseAnswerRow.spoken.contains("you confirmed"))
+
+        let conflictRow = SettingsMapView.settingRow(for: observedRow("Off"), in: model, changed: false)
+        XCTAssertEqual(conflictRow.value, "Off")
+        XCTAssertEqual(conflictRow.provenance, .observed)
+        XCTAssertEqual(conflictRow.conflictDate, Self.answered)
+        XCTAssertNil(conflictRow.confirmationDate)
+        XCTAssertTrue(conflictRow.spoken.hasPrefix("Writing Tools: Off"))
+        XCTAssertTrue(conflictRow.spoken.contains("differs from your answer"))
+        XCTAssertFalse(conflictRow.spoken.contains("can't read"))
+
+        let equalRow = SettingsMapView.settingRow(for: observedRow("On"), in: model, changed: false)
+        XCTAssertEqual(equalRow.value, "On")
+        XCTAssertEqual(equalRow.provenance, .observed)
+        XCTAssertNil(equalRow.confirmationDate)
+        XCTAssertNil(equalRow.conflictDate)
+        XCTAssertFalse(equalRow.spoken.contains("Needs checking"))
+        XCTAssertFalse(equalRow.spoken.contains("can't read"))
+
+        let expiredDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: expiredDirectory) }
+        let expired = try await makeModel(directory: expiredDirectory, currentBuild: "26A434",
+                                          answers: [(.writingTools, true, "26B999")])
+        let expiredRow = SettingsMapView.settingRow(for: observedRow("On"), in: expired, changed: false)
+        XCTAssertEqual(expiredRow.value, "On", "An observation supersedes answer expiry")
+        XCTAssertEqual(expiredRow.provenance, .observed)
+        XCTAssertNil(expiredRow.confirmationDate)
+        XCTAssertNil(expiredRow.conflictDate)
+
+        let unreadableDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: unreadableDirectory) }
+        let unreadable = try await makeModel(directory: unreadableDirectory, currentBuild: nil,
+                                             answers: [(.writingTools, true, "26A434")])
+        let unreadableRow = SettingsMapView.settingRow(for: observedRow("On"), in: unreadable, changed: false)
+        XCTAssertEqual(unreadableRow.value, "On", "An observation supersedes an unreadable answer build")
+        XCTAssertEqual(unreadableRow.provenance, .observed)
+        XCTAssertNil(unreadableRow.confirmationDate)
+        XCTAssertNil(unreadableRow.conflictDate)
+    }
+
+    func testReviewTopicsExcludeConfirmedReaders() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434",
+                                        answers: [(.writingTools, false, "26A434"), (.appAccess, false, "26A434")])
+        let exposure = try XCTUnwrap(model.exposure)
+        let allSeven: Set<ExposureReaderID> = [.notificationSummaries, .mailSummaries, .safariSummaries,
+                                               .writingTools, .imageCreation, .intelligenceReport, .appAccess]
+
+        XCTAssertEqual(model.confirmedReaderSet, [.writingTools, .appAccess], "False answers still exclude resolved checks")
+        let topics = PrivacyReviewTopic.pending(in: exposure, excluding: model.confirmedReaderSet)
+        XCTAssertEqual(topics.map(\.id), [.screenTime, .notifications, .mail, .safari, .privacy])
+        XCTAssertEqual(topics.map { $0.count(in: exposure, excluding: model.confirmedReaderSet) }, [1, 1, 1, 1, 1])
+        XCTAssertTrue(PrivacyReviewTopic.pending(in: exposure, excluding: allSeven).isEmpty)
+        XCTAssertTrue(PrivacyReviewTopic.pending(in: exposure).allSatisfy { $0.count(in: exposure, excluding: allSeven) == 0 })
+    }
+
     func testGuidedReviewObservedConflictKeepsObservedValuePrimary() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -24,7 +24,7 @@ struct ExposureMapView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Self.summary(exposure)).font(.title3).fixedSize(horizontal: false, vertical: true)
                     if model.perspective == .standard {
-                        PrivacyReviewTopics(exposure: exposure) { model.reveal(.settingsPane($0)) }
+                        PrivacyReviewTopics(exposure: exposure, excluding: model.confirmedReaderSet) { model.reveal(.settingsPane($0)) }
                     } else if let summary = model.exposureSummary, !summary.text.isEmpty {
                         Text(summary.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel(summary.spoken)
@@ -240,11 +240,12 @@ struct ProfileRestrictions: View {
 
 /// Where a reading comes from (8A). Words carry it; the symbol only reinforces it.
 enum Provenance: Equatable {
-    case observed, profile, needsChecking, unknown
+    case observed, confirmed, profile, needsChecking, unknown
 
     var symbol: String {
         switch self {
         case .observed: "eye"
+        case .confirmed: "checkmark.circle"
         case .profile: "lock.shield"
         case .needsChecking: "magnifyingglass"
         case .unknown: "questionmark.circle"
@@ -253,6 +254,7 @@ enum Provenance: Equatable {
     var word: String {
         switch self {
         case .observed: "Observed"
+        case .confirmed: "You confirmed"
         case .profile: "Set by a profile"
         case .needsChecking: "Needs checking"
         case .unknown: "Unknown"
@@ -723,20 +725,21 @@ struct WhatChangedView: View {
 /// Familiar review topics are actions; their explanations identify why the setting may matter.
 struct PrivacyReviewTopics: View {
     let exposure: ExposureState
+    var excluding: Set<ExposureReaderID> = []
     let reveal: (SettingsPane) -> Void
 
     var body: some View {
-        let topics = PrivacyReviewTopic.pending(in: exposure)
+        let topics = PrivacyReviewTopic.pending(in: exposure, excluding: excluding)
         if !topics.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                let count = topics.reduce(0) { $0 + $1.count(in: exposure) }
+                let count = topics.reduce(0) { $0 + $1.count(in: exposure, excluding: excluding) }
                 Text("\(count) settings need checking").font(.callout.weight(.medium))
                 Text("AI Switch can't read these settings. Choose a topic for guidance in Apple's controls.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .leading)], alignment: .leading, spacing: 12) {
                     ForEach(topics) { topic in
                         VStack(alignment: .leading, spacing: 4) {
-                            let count = topic.count(in: exposure)
+                            let count = topic.count(in: exposure, excluding: excluding)
                             Button { reveal(topic.pane) } label: {
                                 Label(count > 1 ? "\(topic.title) (\(count))" : topic.title, systemImage: topic.symbol)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -777,7 +780,7 @@ struct SettingsMapView: View {
             if focusedPane == nil, model.perspective == .standard, let exposure = model.exposure {
                 Text(Self.observedPreferences(exposure)).font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
-                PrivacyReviewTopics(exposure: exposure) { model.reveal(.settingsPane($0)) }
+                PrivacyReviewTopics(exposure: exposure, excluding: model.confirmedReaderSet) { model.reveal(.settingsPane($0)) }
             } else if focusedPane == nil, let summary = model.exposureSummary, !summary.text.isEmpty {
                 Text(summary.text).font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -816,6 +819,39 @@ struct SettingsMapView: View {
     static func observedPreferences(_ exposure: ExposureState) -> String {
         exposure.rows.filter { $0.readerID.countsInSummary && !$0.readerID.needsUserCheck }
             .map { "\($0.label): \($0.value)" }.joined(separator: " · ")
+    }
+
+    static func settingRow(for row: ExposureState.Section.Row, in model: AppModel, changed: Bool,
+                           showsLimitation: Bool = true) -> SettingRow {
+        let observed = observedValue(for: row)
+        let resolution = model.confirmation(for: row.readerID, observed: observed)
+        let directlyObservedManualSetting = row.readerID.needsUserCheck && observed != nil
+        let provenance: Provenance
+        if resolution.confirmedValue != nil {
+            provenance = .confirmed
+        } else if directlyObservedManualSetting {
+            provenance = .observed
+        } else {
+            provenance = Provenance.of(row)
+        }
+        var confirmationDate: Date?
+        if case .confirmed(_, let answered) = resolution { confirmationDate = answered }
+        var conflictDate: Date?
+        if case .conflict(let answered) = resolution { conflictDate = answered }
+        return SettingRow(label: row.label,
+                          value: resolution.confirmedValue.map { $0 ? row.readerID.answerLabels.yes : row.readerID.answerLabels.no } ?? row.value,
+                          provenance: provenance, changed: changed,
+                          limitation: directlyObservedManualSetting ? nil : limitation(row.readerID),
+                          showsLimitation: showsLimitation, detailValue: isListReading(row),
+                          confirmationDate: confirmationDate, conflictDate: conflictDate)
+    }
+
+    private static func observedValue(for row: ExposureState.Section.Row) -> Bool? {
+        switch row.value {
+        case row.readerID.answerLabels.yes: true
+        case row.readerID.answerLabels.no: false
+        default: nil
+        }
     }
 
     private func paneGroups(_ exposure: ExposureState, changed: Set<String>, excludingPrimary: Bool) -> some View {
@@ -906,10 +942,8 @@ struct SettingsMapView: View {
                 }
             } else {
                 ForEach(rows, id: \.label) { row in
-                    SettingRow(label: row.label, value: row.value, provenance: Provenance.of(row), changed: changed.contains(row.label),
-                               limitation: Self.limitation(row.readerID),
-                               showsLimitation: row.readerID != .providers || row.label == rows.first(where: { $0.readerID == .providers })?.label,
-                               detailValue: Self.isListReading(row))
+                    Self.settingRow(for: row, in: model, changed: changed.contains(row.label),
+                                    showsLimitation: row.readerID != .providers || row.label == rows.first(where: { $0.readerID == .providers })?.label)
                         .padding(.leading, row.nested ? 18 : 0)
                         .padding(.top, (row.readerID == .providers && !row.nested) || row.readerID == .siri ? 8 : 0)
                 }
@@ -1014,14 +1048,29 @@ struct SettingRow: View {
     /// Repeated reader limitations remain in each row's accessibility description.
     var showsLimitation = true
     var detailValue = false
+    var confirmationDate: Date? = nil
+    var conflictDate: Date? = nil
 
     var spoken: String {
-        "\(label): \(value)\(provenanceWord.map { ", \($0.lowercased())" } ?? "")\(limitation.map { ". \($0)" } ?? "")\(changed ? ", changed since your last review" : "")"
+        "\(label): \(value)\(provenanceSpoken.map { ", \($0)" } ?? "")\(conflictCaption.map { ". \($0)" } ?? "")\(limitation.map { ". \($0)" } ?? "")\(changed ? ", changed since your last review" : "")"
     }
 
     private var provenanceWord: String? {
         guard let provenance, value != provenance.word else { return nil }
+        if provenance == .confirmed, let confirmationDate {
+            return "\(provenance.word) on \(Self.answerDate(confirmationDate))"
+        }
         return provenance.word
+    }
+
+    private var provenanceSpoken: String? {
+        provenanceWord.map { String($0.prefix(1)).lowercased() + String($0.dropFirst()) }
+    }
+
+    private var conflictCaption: String? {
+        conflictDate.map {
+            "Observed reading differs from your answer saved on \(Self.answerDate($0)). The observed reading stays primary."
+        }
     }
 
     var body: some View {
@@ -1039,18 +1088,22 @@ struct SettingRow: View {
                 }
             }
             let visibleLimitation = showsLimitation ? limitation : nil
-            let caption = [provenanceWord, visibleLimitation].compactMap { $0 }.joined(separator: " · ")
+            let caption = [conflictCaption ?? provenanceWord, visibleLimitation].compactMap { $0 }.joined(separator: " · ")
             if !caption.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if let provenance { Image(systemName: provenance.symbol).imageScale(.small) }
                     Text(caption).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(visibleLimitation == nil ? .caption : .callout)
-                .foregroundStyle(visibleLimitation == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .font(visibleLimitation == nil && conflictCaption == nil ? .caption : .callout)
+                .foregroundStyle(visibleLimitation == nil && conflictCaption == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+    }
+
+    private static func answerDate(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private var stackedReading: some View {
