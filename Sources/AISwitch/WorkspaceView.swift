@@ -111,7 +111,7 @@ struct WorkspaceView: View {
         .sheet(isPresented: Binding(get: { model.exportPreview != nil }, set: { if !$0 { model.exportPreview = nil } })) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Preview diagnostic export").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text("Includes redacted operation dates, capability IDs, and outcomes. When available, also includes your reviewed AI setting values, provider and app identifiers, local user ID, and macOS version/build. Excludes prompts, responses, file paths, and detailed errors. Review the JSON before sharing.")
+                Text("Includes redacted operation dates, capability IDs, and outcomes. When available, also includes your reviewed AI setting values, provider and app identifiers, local user ID, and macOS version/build. Settings you confirmed in the guided review are included with their answer, answer date, and the macOS build you answered on. Excludes prompts, responses, file paths, and detailed errors. Review the JSON before sharing.")
                 ScrollView { Text(model.exportPreview ?? "").font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 HStack {
                     Button("Cancel") { model.exportPreview = nil }

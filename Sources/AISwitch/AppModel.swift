@@ -1308,9 +1308,15 @@ final class AppModel: ObservableObject {
             do {
                 // Operation outcomes plus the reviewed exposure baseline (setting values and identifiers only).
                 var export: [String: Any] = ["operations": try JSONSerialization.jsonObject(with: try await journal.redactedExport())]
+                let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
                 if let exposureBaseline {
-                    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
                     export["exposureBaseline"] = try JSONSerialization.jsonObject(with: try encoder.encode(exposureBaseline))
+                }
+                if let confirmedSettings, !confirmedSettings.answers.isEmpty {
+                    // Only the approved answer data: reader IDs, values, answered dates, and the macOS
+                    // build each answer was given on. The version envelope and storage UID never export.
+                    let answers = Dictionary(uniqueKeysWithValues: confirmedSettings.answers.map { ($0.key.rawValue, $0.value) })
+                    export["confirmedSettings"] = try JSONSerialization.jsonObject(with: try encoder.encode(["answers": answers]))
                 }
                 exportPreview = String(decoding: try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
             }

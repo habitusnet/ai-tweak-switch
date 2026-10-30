@@ -430,6 +430,44 @@ final class GuidedReviewTests: XCTestCase {
                        "Every saved change announces exactly once")
     }
 
+    func testDiagnosticExportIncludesConfirmedSettingsWithoutPrivateContent() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434",
+                                        answers: [(.writingTools, true, "26A434"), (.appAccess, false, "26A434")])
+        model.prompt = "Private draft \(UUID().uuidString)"
+        model.previewExport()
+        try await wait { model.exportPreview != nil }
+        let text = try XCTUnwrap(model.exportPreview)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let confirmed = try XCTUnwrap(json["confirmedSettings"] as? [String: Any],
+                                      "Saved answers join the diagnostic preview")
+        XCTAssertNil(confirmed["uid"], "The storage UID never exports")
+        let answers = try XCTUnwrap(confirmed["answers"] as? [String: [String: Any]])
+        XCTAssertEqual(Set(answers.keys), [ExposureReaderID.writingTools.rawValue, ExposureReaderID.appAccess.rawValue],
+                       "Answers are keyed by their reader IDs")
+        let answer = try XCTUnwrap(answers[ExposureReaderID.writingTools.rawValue])
+        XCTAssertEqual(answer["value"] as? Bool, true)
+        XCTAssertEqual(answer["osBuild"] as? String, "26A434")
+        XCTAssertNotNil(answer["answered"])
+        XCTAssertEqual(Set(answer.keys), ["value", "answered", "osBuild"],
+                       "Only the approved answer data exports")
+        XCTAssertEqual(answers[ExposureReaderID.appAccess.rawValue]?["value"] as? Bool, false,
+                       "A No/Off answer exports too")
+        XCTAssertFalse(text.contains(model.prompt))
+        XCTAssertFalse(text.contains(directory.path))
+
+        // Without saved answers the export carries no confirmed-settings block at all.
+        let emptyDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: emptyDirectory) }
+        let unanswered = try await makeModel(directory: emptyDirectory, currentBuild: "26A434")
+        unanswered.previewExport()
+        try await wait { unanswered.exportPreview != nil }
+        let emptyText = try XCTUnwrap(unanswered.exportPreview)
+        let emptyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(emptyText.utf8)) as? [String: Any])
+        XCTAssertNil(emptyJSON["confirmedSettings"], "No saved answers, no confirmed-settings block")
+    }
+
     func testReviewStepsMatchTheSevenManualCheckReadersInMapOrder() {
         XCTAssertEqual(GuidedReviewSession.steps, ExposureReaderID.allCases.filter(\.needsUserCheck))
         XCTAssertEqual(GuidedReviewSession.steps,
