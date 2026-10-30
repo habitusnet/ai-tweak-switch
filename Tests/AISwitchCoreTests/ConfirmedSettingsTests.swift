@@ -106,6 +106,89 @@ final class ConfirmedSettingsTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: symlinkTarget), originalTargetData, "The link target is untouched")
     }
 
+    func testConfirmedAnswersExpireOnBuildChangeAndLoseToObserved() {
+        var settings = ConfirmedSettings()
+        settings.set(.writingTools, value: true, answered: answered, osBuild: "26A434")
+
+        // No answer: nothing to confirm, whatever is observed or readable.
+        XCTAssertEqual(settings.resolve(.mailSummaries, observed: nil, currentBuild: "26A434"), .none)
+        XCTAssertEqual(settings.resolve(.mailSummaries, observed: true, currentBuild: nil), .none)
+
+        // Same build and no observation: the answer stands.
+        XCTAssertEqual(settings.resolve(.writingTools, observed: nil, currentBuild: "26A434"), .confirmed(value: true, answered: answered))
+        // A different build expires the answer without erasing it.
+        XCTAssertEqual(settings.resolve(.writingTools, observed: nil, currentBuild: "26B999"), .expired(answered: answered))
+        XCTAssertEqual(settings.answer(for: .writingTools),
+                       ConfirmedSettings.Answer(value: true, answered: answered, osBuild: "26A434"),
+                       "An expired answer is retained on disk")
+        // A build that can't be read makes every answer unusable.
+        XCTAssertEqual(settings.resolve(.writingTools, observed: nil, currentBuild: nil), .unreadableBuild(answered: answered))
+
+        // An observed reading always wins: an equal one needs no answer, a different one conflicts.
+        XCTAssertEqual(settings.resolve(.writingTools, observed: true, currentBuild: "26A434"), .none)
+        XCTAssertEqual(settings.resolve(.writingTools, observed: true, currentBuild: "26B999"), .none,
+                       "Observed stays primary even over a stale-build answer")
+        XCTAssertEqual(settings.resolve(.writingTools, observed: true, currentBuild: nil), .none,
+                       "Observed stays primary even when the build is unreadable")
+        XCTAssertEqual(settings.resolve(.writingTools, observed: false, currentBuild: "26B999"), .conflict(answered: answered))
+        XCTAssertEqual(settings.resolve(.writingTools, observed: false, currentBuild: nil), .conflict(answered: answered))
+        XCTAssertEqual(settings.resolve(.writingTools, observed: false, currentBuild: "26A434"), .conflict(answered: answered))
+
+        // Only a live confirmation carries a value; every resolved answer carries its date.
+        XCTAssertNil(ConfirmedResolution.none.confirmedValue)
+        XCTAssertNil(ConfirmedResolution.none.answeredDate)
+        XCTAssertEqual(ConfirmedResolution.confirmed(value: true, answered: answered).confirmedValue, true)
+        XCTAssertEqual(ConfirmedResolution.confirmed(value: true, answered: answered).answeredDate, answered)
+        XCTAssertNil(ConfirmedResolution.expired(answered: answered).confirmedValue)
+        XCTAssertEqual(ConfirmedResolution.expired(answered: answered).answeredDate, answered)
+        XCTAssertNil(ConfirmedResolution.unreadableBuild(answered: answered).confirmedValue)
+        XCTAssertEqual(ConfirmedResolution.unreadableBuild(answered: answered).answeredDate, answered)
+        XCTAssertNil(ConfirmedResolution.conflict(answered: answered).confirmedValue)
+        XCTAssertEqual(ConfirmedResolution.conflict(answered: answered).answeredDate, answered)
+    }
+
+    func testEveryManualCheckReaderHasAReviewInstruction() {
+        let manualCheck = ExposureReaderID.allCases.filter(\.needsUserCheck)
+        XCTAssertEqual(manualCheck.count, 7)
+        XCTAssertEqual(Set(manualCheck),
+                       [.notificationSummaries, .mailSummaries, .safariSummaries, .writingTools,
+                        .imageCreation, .intelligenceReport, .appAccess],
+                       "The review steps are exactly the seven settings AI Switch can't read")
+        for reader in ExposureReaderID.allCases {
+            if reader.needsUserCheck {
+                XCTAssertFalse(reader.reviewInstruction?.isEmpty ?? true, "\(reader) needs a review instruction")
+            } else {
+                XCTAssertNil(reader.reviewInstruction, "\(reader) is observed and gets no manual instruction")
+            }
+        }
+    }
+
+    func testAppAccessAnswersMapYesNoToTrueFalseForStorageOnly() throws {
+        // App Access is answered per app, so its answers read Yes/No; the on/off settings read On/Off.
+        XCTAssertEqual(ExposureReaderID.appAccess.answerLabels.yes, "Yes")
+        XCTAssertEqual(ExposureReaderID.appAccess.answerLabels.no, "No")
+        XCTAssertEqual(ExposureReaderID.writingTools.answerLabels.yes, "On")
+        XCTAssertEqual(ExposureReaderID.writingTools.answerLabels.no, "Off")
+        for reader in ExposureReaderID.allCases where reader != .appAccess {
+            XCTAssertEqual(reader.answerLabels.yes, "On", "\(reader)")
+            XCTAssertEqual(reader.answerLabels.no, "Off", "\(reader)")
+        }
+
+        // The label is presentation only: Yes stores true, No stores false, and the file keeps Booleans.
+        let directory = temporaryDirectory()
+        var settings = ConfirmedSettings()
+        settings.set(.appAccess, value: true, answered: answered, osBuild: "26A434")
+        XCTAssertEqual(settings.answer(for: .appAccess)?.value, true)
+        settings.set(.appAccess, value: false, answered: answered, osBuild: "26A434")
+        XCTAssertEqual(settings.answer(for: .appAccess)?.value, false)
+        try settings.save(to: directory)
+        let data = try Data(contentsOf: ConfirmedSettings.fileURL(in: directory))
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let answers = try XCTUnwrap(json["answers"] as? [String: Any])
+        let appAccess = try XCTUnwrap(answers["appAccess"] as? [String: Any])
+        XCTAssertEqual(appAccess["value"] as? Bool, false, "Yes/No never enters storage; the value stays a JSON Boolean")
+    }
+
     private func temporaryDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }

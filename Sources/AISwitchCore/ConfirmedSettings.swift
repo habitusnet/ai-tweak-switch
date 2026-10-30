@@ -70,3 +70,46 @@ public struct ConfirmedSettings: Codable, Equatable, Sendable {
         try AppDataFile.save(try encoder.encode(self), to: Self.fileURL(in: directory))
     }
 }
+
+/// What a stored answer means for the current read. An answer applies only when nothing was observed,
+/// the current macOS build could be read, and it matches the build the answer was given on; an observed
+/// reading always stays primary over an answer.
+public enum ConfirmedResolution: Equatable, Sendable {
+    /// No answer, or an observed reading that already shows the setting as-is.
+    case none
+    /// The answer applies: same macOS build and no observation.
+    case confirmed(value: Bool, answered: Date)
+    /// The answer was given on another macOS build; it stays on disk but no longer applies.
+    case expired(answered: Date)
+    /// The current build can't be read, so no answer can be known to apply.
+    case unreadableBuild(answered: Date)
+    /// An observed reading differs from the answer; the observed reading stays primary.
+    case conflict(answered: Date)
+
+    /// The confirmed value when the answer applies; nil for every other resolution.
+    public var confirmedValue: Bool? {
+        guard case .confirmed(let value, _) = self else { return nil }
+        return value
+    }
+
+    /// When the answer behind the resolution was given; nil when there is no answer.
+    public var answeredDate: Date? {
+        switch self {
+        case .none: nil
+        case .confirmed(_, let answered), .expired(let answered), .unreadableBuild(let answered), .conflict(let answered): answered
+        }
+    }
+}
+
+extension ConfirmedSettings {
+    /// The standing of the answer for a reader against the current observation and macOS build:
+    /// observed equal needs no answer, observed different is a conflict, an unreadable build makes the
+    /// answer unusable, a different answer build expires it, and only then does the answer apply.
+    public func resolve(_ reader: ExposureReaderID, observed: Bool?, currentBuild: String?) -> ConfirmedResolution {
+        guard let answer = answers[reader] else { return .none }
+        if let observed { return observed == answer.value ? .none : .conflict(answered: answer.answered) }
+        guard let currentBuild else { return .unreadableBuild(answered: answer.answered) }
+        guard answer.osBuild == currentBuild else { return .expired(answered: answer.answered) }
+        return .confirmed(value: answer.value, answered: answer.answered)
+    }
+}
