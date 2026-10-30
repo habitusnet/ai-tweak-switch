@@ -125,6 +125,9 @@ struct WorkspaceView: View {
             }.padding(24).frame(width: 640, height: 460)
                 .accessibilityAction(.escape) { model.exportPreview = nil }
         }
+        .sheet(isPresented: Binding(get: { model.guidedReview != nil }, set: { if !$0 { model.closeGuidedReview() } })) {
+            GuidedReviewSheet(model: model)
+        }
     }
 
     private var heading: some View {
@@ -285,6 +288,7 @@ struct WorkspaceView: View {
     private var allPrivacy: some View {
         VStack(alignment: .leading, spacing: 28) {
             SettingsMapView(model: model)
+            GuidedReviewEntry(model: model)
             AssetFoldersView(model: model)
             siriControl
             privacyPermissions

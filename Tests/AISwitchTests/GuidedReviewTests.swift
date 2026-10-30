@@ -696,6 +696,21 @@ final class GuidedReviewTests: XCTestCase {
         XCTAssertNil(locked.guidedReview)
     }
 
+    func testGuidedReviewEntryCopyAndAvailability() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+
+        XCTAssertEqual(GuidedReviewEntry.summary(confirmed: 1, remaining: 6),
+                       "1 of 7 settings confirmed · 6 still need checking")
+        XCTAssertTrue(GuidedReviewEntry.expiryCallout(latest: Self.answered).contains("expired"))
+        XCTAssertNil(model.guidedReviewDisabledReason)
+    }
+
     private static let snapshot = SystemSnapshot(date: Date(), processes: [], siri: true, intelligence: false,
                                                  pressure: .normal, physicalMemory: 0, appFootprint: nil)
 
