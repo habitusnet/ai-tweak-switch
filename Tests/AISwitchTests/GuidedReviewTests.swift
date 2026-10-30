@@ -711,6 +711,114 @@ final class GuidedReviewTests: XCTestCase {
         XCTAssertNil(model.guidedReviewDisabledReason)
     }
 
+    func testGuidedReviewObservedConflictKeepsObservedValuePrimary() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434",
+                                        answers: [(.writingTools, true, "26A434")])
+        let row = observedRow("Off")
+
+        let resolution = GuidedReviewSheet.confirmation(for: .writingTools, row: row, in: model)
+        XCTAssertEqual(resolution, .conflict(answered: Self.answered))
+        XCTAssertEqual(GuidedReviewEntry.conflictCount(in: model, rows: [row]), 1)
+        XCTAssertEqual(GuidedReviewSheet.stateValue(.writingTools, row: row, resolution: resolution), "Off")
+        XCTAssertTrue(GuidedReviewSheet.stateDetail(.writingTools, row: row, resolution: resolution,
+                                                    hasSavedAnswer: true).contains("observed reading stays primary"))
+    }
+
+    func testGuidedReviewObservedEqualShowsObservedNormally() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434",
+                                        answers: [(.writingTools, true, "26A434")])
+        let row = observedRow("On")
+
+        let resolution = GuidedReviewSheet.confirmation(for: .writingTools, row: row, in: model)
+        XCTAssertEqual(resolution, .none)
+        XCTAssertEqual(GuidedReviewSheet.stateValue(.writingTools, row: row, resolution: resolution), "On")
+        let detail = GuidedReviewSheet.stateDetail(.writingTools, row: row, resolution: resolution, hasSavedAnswer: true)
+        XCTAssertTrue(detail.contains("matches your saved answer"))
+        XCTAssertFalse(detail.contains("Needs checking"))
+    }
+
+    func testGuidedReviewObservedWithoutAnswerNeverSaysSettingCannotBeRead() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434")
+        let row = observedRow("On")
+
+        let resolution = GuidedReviewSheet.confirmation(for: .writingTools, row: row, in: model)
+        XCTAssertEqual(resolution, .none)
+        XCTAssertEqual(GuidedReviewSheet.stateValue(.writingTools, row: row, resolution: resolution), "On")
+        let detail = GuidedReviewSheet.stateDetail(.writingTools, row: row, resolution: resolution, hasSavedAnswer: false)
+        XCTAssertFalse(detail.contains("can't read"))
+        XCTAssertTrue(detail.contains("Observed directly"))
+    }
+
+    func testGuidedReviewNilObservationRetainsNeedsChecking() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: "26A434")
+        let row = observedRow("Needs checking")
+
+        let resolution = GuidedReviewSheet.confirmation(for: .writingTools, row: row, in: model)
+        XCTAssertEqual(resolution, .none)
+        XCTAssertEqual(GuidedReviewSheet.stateValue(.writingTools, row: row, resolution: resolution), "Needs checking")
+        XCTAssertTrue(GuidedReviewSheet.stateDetail(.writingTools, row: row, resolution: resolution,
+                                                    hasSavedAnswer: false).contains("can't read"))
+    }
+
+    func testGuidedReviewObservationSupersedesExpiryAndUnreadableBuild() async throws {
+        let expiredDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: expiredDirectory) }
+        let expired = try await makeModel(directory: expiredDirectory, currentBuild: "26A434",
+                                          answers: [(.writingTools, true, "26B999")])
+        let row = observedRow("On")
+        let expiredResolution = GuidedReviewSheet.confirmation(for: .writingTools, row: row, in: expired)
+        XCTAssertEqual(expiredResolution, .none)
+        XCTAssertEqual(GuidedReviewSheet.stateValue(.writingTools, row: row, resolution: expiredResolution), "On")
+        XCTAssertNil(GuidedReviewEntry.expiryDate(in: expired, rows: [row]))
+        XCTAssertEqual(GuidedReviewEntry.expiryDate(in: expired, rows: [observedRow("Needs checking")]), Self.answered)
+
+        let unreadableDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: unreadableDirectory) }
+        let unreadable = try await makeModel(directory: unreadableDirectory, currentBuild: nil,
+                                             answers: [(.writingTools, true, "26A434")])
+        let unreadableResolution = GuidedReviewSheet.confirmation(for: .writingTools, row: row, in: unreadable)
+        XCTAssertEqual(unreadableResolution, .none)
+        XCTAssertEqual(GuidedReviewSheet.stateValue(.writingTools, row: row, resolution: unreadableResolution), "On")
+    }
+
+    func testGuidedReviewEntryPresentsDisabledReason() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = try await makeModel(directory: directory, currentBuild: nil)
+        let entry = GuidedReviewEntry(model: model)
+
+        XCTAssertEqual(entry.disabledReasonText, "The macOS build could not be read, so answers cannot be saved.")
+    }
+
+    private func makeModel(directory: URL, currentBuild: String?,
+                           answers: [(reader: ExposureReaderID, value: Bool, build: String)] = []) async throws -> AppModel {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if !answers.isEmpty {
+            var settings = ConfirmedSettings()
+            for answer in answers {
+                settings.set(answer.reader, value: answer.value, answered: Self.answered, osBuild: answer.build)
+            }
+            try settings.save(to: directory)
+        }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { currentBuild })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        return model
+    }
+
+    private func observedRow(_ value: String) -> ExposureState.Section.Row {
+        ExposureState.Section.Row(readerID: .writingTools, label: "Writing Tools", value: value, nested: false)
+    }
+
     private static let snapshot = SystemSnapshot(date: Date(), processes: [], siri: true, intelligence: false,
                                                  pressure: .normal, physicalMemory: 0, appFootprint: nil)
 

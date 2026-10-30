@@ -6,7 +6,7 @@ struct GuidedReviewEntry: View {
 
     var body: some View {
         let counts = model.confirmedReviewCounts
-        let disabledReason = model.guidedReviewDisabledReason
+        let disabledReason = disabledReasonText
         VStack(alignment: .leading, spacing: 12) {
             Text("Review settings AI Switch can't read")
                 .font(.title3.weight(.semibold))
@@ -18,7 +18,7 @@ struct GuidedReviewEntry: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let latest = model.expiredConfirmationDate {
+            if let latest = Self.expiryDate(in: model, rows: model.exposure?.rows ?? []) {
                 Label(Self.expiryCallout(latest: latest), systemImage: "exclamationmark.circle")
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -59,11 +59,26 @@ struct GuidedReviewEntry: View {
         "Saved answers expired after a macOS update. The latest answer was \(latest.formatted(date: .abbreviated, time: .shortened)); review those settings again."
     }
 
-    private var conflictCount: Int {
+    static func expiryDate(in model: AppModel, rows: [ExposureState.Section.Row]) -> Date? {
+        model.reviewableReaders.compactMap { reader -> Date? in
+            let row = rows.first { $0.readerID == reader }
+            guard case .expired(let answered) = GuidedReviewSheet.confirmation(for: reader, row: row, in: model) else { return nil }
+            return answered
+        }.max()
+    }
+
+    static func conflictCount(in model: AppModel, rows: [ExposureState.Section.Row]) -> Int {
         model.reviewableReaders.count { reader in
-            if case .conflict = model.confirmation(for: reader) { return true }
+            let row = rows.first { $0.readerID == reader }
+            if case .conflict = GuidedReviewSheet.confirmation(for: reader, row: row, in: model) { return true }
             return false
         }
+    }
+
+    var disabledReasonText: String? { model.guidedReviewDisabledReason }
+
+    private var conflictCount: Int {
+        Self.conflictCount(in: model, rows: model.exposure?.rows ?? [])
     }
 }
 
@@ -153,10 +168,12 @@ struct GuidedReviewSheet: View {
 
     @ViewBuilder
     private func currentState(_ reader: ExposureReaderID) -> some View {
-        let resolution = model.confirmation(for: reader)
+        let row = observedRow(reader)
+        let resolution = Self.confirmation(for: reader, row: row, in: model)
         VStack(alignment: .leading, spacing: 8) {
-            EvidenceValue(label: "Current state", value: stateValue(reader, resolution: resolution))
-            Text(stateDetail(reader, resolution: resolution))
+            EvidenceValue(label: "Current state", value: Self.stateValue(reader, row: row, resolution: resolution))
+            Text(Self.stateDetail(reader, row: row, resolution: resolution,
+                                  hasSavedAnswer: model.confirmedSettings?.answer(for: reader) != nil))
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -181,24 +198,34 @@ struct GuidedReviewSheet: View {
         }
     }
 
-    private func stateValue(_ reader: ExposureReaderID, resolution: ConfirmedResolution) -> String {
+    static func confirmation(for reader: ExposureReaderID, row: ExposureState.Section.Row?,
+                             in model: AppModel) -> ConfirmedResolution {
+        model.confirmation(for: reader, observed: observedValue(for: reader, row: row))
+    }
+
+    static func stateValue(_ reader: ExposureReaderID, row: ExposureState.Section.Row?,
+                           resolution: ConfirmedResolution) -> String {
         switch resolution {
         case .none:
-            return observedRow(reader)?.value ?? "Needs checking"
+            return row?.value ?? "Needs checking"
         case .confirmed(let value, _):
             return value ? reader.answerLabels.yes : reader.answerLabels.no
         case .conflict:
-            return observedRow(reader)?.value ?? "Observed value differs from your answer"
+            return row?.value ?? "Observed value differs from your answer"
         case .expired, .unreadableBuild:
             return "Needs checking"
         }
     }
 
-    private func stateDetail(_ reader: ExposureReaderID, resolution: ConfirmedResolution) -> String {
+    static func stateDetail(_ reader: ExposureReaderID, row: ExposureState.Section.Row?,
+                            resolution: ConfirmedResolution, hasSavedAnswer: Bool) -> String {
         switch resolution {
         case .none:
-            if model.confirmedSettings?.answer(for: reader) != nil {
-                return "The observed reading matches your saved answer. Observed readings stay primary."
+            if let row, observedValue(for: reader, row: row) != nil {
+                if hasSavedAnswer {
+                    return "The observed reading matches your saved answer. Observed readings stay primary."
+                }
+                return "Observed directly by AI Switch; no saved answer is needed."
             }
             return "AI Switch can't read this setting. Check it yourself; your answer doesn't change it."
         case .confirmed(_, let answered):
@@ -209,6 +236,14 @@ struct GuidedReviewSheet: View {
             return "Your answer from \(Self.answerDate(answered)) can't be applied because the macOS build could not be read."
         case .conflict(let answered):
             return "The observed reading differs from the answer you saved on \(Self.answerDate(answered)). The observed reading stays primary."
+        }
+    }
+
+    private static func observedValue(for reader: ExposureReaderID, row: ExposureState.Section.Row?) -> Bool? {
+        switch row?.value {
+        case reader.answerLabels.yes: true
+        case reader.answerLabels.no: false
+        default: nil
         }
     }
 
