@@ -113,6 +113,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var reviewedThisSession = false
     /// Readings the last Mark as Reviewed included for the first time, for "N readings included in future comparisons".
     @Published private(set) var enrolledThisSession = 0
+    /// The user's answers for the settings AI Switch can't read; nil when none exist or the file can't be trusted.
+    @Published private(set) var confirmedSettings: ConfirmedSettings?
+    /// Set when saved answers exist but cannot be read; the settings stay Needs checking until answered again.
+    @Published private(set) var confirmedSettingsProblem: String?
+    /// True once the startup load finished, successfully or not; no answer applies before that.
+    @Published private(set) var confirmedSettingsLoaded = false
     /// AI asset folder sizes from the last walk; measured once per launch when Privacy is first shown, and on Refresh.
     @Published private(set) var assetSizes: AssetFolderSizes?
     @Published private(set) var measuringAssets = false
@@ -189,6 +195,7 @@ final class AppModel: ObservableObject {
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
     private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
+    private let osBuild: @Sendable () -> String?
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -228,11 +235,13 @@ final class AppModel: ObservableObject {
          captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() },
          captureSnapshot: @escaping @Sendable (Bool) -> SystemSnapshot = { SystemSnapshot.capture(systemFootprints: $0) },
          captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
-             ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) }) {
+             ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) },
+         osBuild: @escaping @Sendable () -> String? = { SystemSettings.osBuild() }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.registerLoginItem = registerLoginItem
         self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
+        self.osBuild = osBuild
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
@@ -508,8 +517,36 @@ final class AppModel: ObservableObject {
         return (exposure?.rows ?? []).filter { readers.contains($0.readerID) && seen.insert($0.readerID).inserted }.map(\.label)
     }
 
-    /// The count line: the pinned On/Off settings in exclusive buckets.
-    var exposureSummary: ExposureSummary? { exposure.map { ExposureSummary.buckets(rows: $0.rows) } }
+    /// The count line: the pinned On/Off settings in exclusive buckets, with applicable answers confirmed.
+    var exposureSummary: ExposureSummary? { exposure.map { ExposureSummary.buckets(rows: $0.rows, confirmed: confirmedReaderSet) } }
+
+    /// The standing of the stored answer for one reader against the current build and an optional observed
+    /// reading. An observed reading always stays primary; no answer applies before the startup load settles.
+    func confirmation(for reader: ExposureReaderID, observed: Bool? = nil) -> ConfirmedResolution {
+        confirmedSettings?.resolve(reader, observed: observed, currentBuild: osBuild()) ?? .none
+    }
+
+    /// The settings AI Switch can't read, in stable map order; these are the guided-review steps.
+    var reviewableReaders: [ExposureReaderID] { ExposureReaderID.allCases.filter(\.needsUserCheck) }
+
+    /// Readers whose answer applies right now; an expired, unreadable, or conflicting answer is not confirmed.
+    var confirmedReaderSet: Set<ExposureReaderID> {
+        Set(reviewableReaders.filter { confirmation(for: $0).confirmedValue != nil })
+    }
+
+    /// Confirmed and still-unchecked counts over the reviewable readers.
+    var confirmedReviewCounts: (confirmed: Int, remaining: Int) {
+        let confirmed = confirmedReaderSet.count
+        return (confirmed, reviewableReaders.count - confirmed)
+    }
+
+    /// The latest answer date among expired answers, for the expiry callout; nil when no answer has expired.
+    var expiredConfirmationDate: Date? {
+        reviewableReaders.compactMap { reader -> Date? in
+            guard case .expired(let answered) = confirmation(for: reader) else { return nil }
+            return answered
+        }.max()
+    }
 
     /// Whether every reader was checked on this macOS version (decision 10A).
     var osVerified: Bool { ExposureReader.isVerified(osVersion: os) }
@@ -590,6 +627,13 @@ final class AppModel: ObservableObject {
             case .failure(let error):
                 exposureBaselineProblem = "The saved review could not be read, so changes cannot be listed. Mark as Reviewed starts a new baseline. \(error.localizedDescription)"
             }
+            let answers = await Task.detached(priority: .utility) { Result { try ConfirmedSettings.load(from: directory) } }.value
+            switch answers {
+            case .success(let settings): confirmedSettings = settings
+            case .failure(let error):
+                confirmedSettingsProblem = "Your saved answers could not be read, so the settings they cover still need checking. Answering again replaces the unreadable answers. \(error.localizedDescription)"
+            }
+            confirmedSettingsLoaded = true
         }
     }
 
