@@ -29,6 +29,18 @@ if [[ ! -d "$DATA_DIR" ]]; then
   printf 'AI Switch data directory does not exist: %s\n' "$DATA_DIR" >&2
   exit 1
 fi
+if [[ -e "$DATA_DIR/SHA256SUMS" || -L "$DATA_DIR/SHA256SUMS" ]]; then
+  printf 'AI Switch data directory contains reserved backup entry: %s\n' "$DATA_DIR/SHA256SUMS" >&2
+  exit 1
+fi
+if ! NON_REGULAR_ENTRY="$(find "$DATA_DIR" ! -type d ! -type f -print -quit 2>/dev/null)"; then
+  printf 'Could not validate AI Switch data directory for a regular-file-only backup.\n' >&2
+  exit 1
+fi
+if [[ -n "$NON_REGULAR_ENTRY" ]]; then
+  printf 'AI Switch data directory contains non-regular entry: %s\n' "$NON_REGULAR_ENTRY" >&2
+  exit 1
+fi
 
 read_or_unknown() {
   local output
