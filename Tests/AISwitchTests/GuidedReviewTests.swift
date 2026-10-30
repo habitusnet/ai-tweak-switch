@@ -322,6 +322,114 @@ final class GuidedReviewTests: XCTestCase {
         XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries, .writingTools])
     }
 
+    func testFinalizationFailureLeavesPriorBytesAndPublishedStateUnchanged() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        var prior = ConfirmedSettings()
+        prior.set(.writingTools, value: true, answered: Self.answered, osBuild: "26A434")
+        try prior.save(to: directory)
+        let priorBytes = try Data(contentsOf: confirmedURL)
+        // The save seam fails inside finalization, after the new content is fully written; the performer's
+        // encoding mirrors ConfirmedSettings.save, whose file is outside this fix's scope.
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" },
+                             saveConfirmedSettings: { settings, directory in
+                                 let encoder = JSONEncoder()
+                                 encoder.dateEncodingStrategy = .iso8601
+                                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                                 try AppDataFile.save(try encoder.encode(settings), to: ConfirmedSettings.fileURL(in: directory),
+                                                      finalize: { _ in throw CocoaError(.fileWriteNoPermission) })
+                             })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertEqual(model.confirmedReaderSet, [.writingTools], "The seeded answer loaded")
+
+        model.confirm(.mailSummaries, value: true)
+        try await wait { !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.writingTools], "A save failing after the write publishes nothing")
+        XCTAssertNil(model.confirmedSettings?.answer(for: .mailSummaries))
+        XCTAssertEqual(model.messageSeverity, .failure)
+        XCTAssertTrue(model.confirmedSettingsProblem?.contains("could not be saved") ?? false)
+        XCTAssertEqual(try Data(contentsOf: confirmedURL), priorBytes, "The prior file is byte-identical after the failed save")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(),
+                       ["confirmed-settings.json", "exposure-baseline.json", "writer.lock"], "No temporary file remains")
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canRelease)
+        XCTAssertTrue(model.records.isEmpty)
+    }
+
+    func testPublicationWaitsForTheSaveToFinish() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        // The gate holds the write after it starts, so the pending window is observable rather than racy.
+        let entered = expectation(description: "The save started")
+        let release = DispatchSemaphore(value: 0)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" },
+                             saveConfirmedSettings: { settings, directory in
+                                 entered.fulfill()
+                                 release.wait()
+                                 try settings.save(to: directory)
+                             })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+
+        model.confirm(.mailSummaries, value: true)
+        XCTAssertTrue(model.confirmedSettingsSaving)
+        await fulfillment(of: [entered], timeout: 3)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(model.confirmedSettings, "Nothing publishes while the write is pending")
+        XCTAssertEqual(model.confirmedReaderSet, [])
+        XCTAssertEqual(model.exposureSummary?.confirmed, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path))
+        XCTAssertTrue(model.confirmedSettingsSaving)
+
+        release.signal()
+        try await wait { model.confirmedSettings?.answer(for: .mailSummaries) != nil && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries], "Publication follows the completed save")
+        XCTAssertEqual(model.exposureSummary?.confirmed, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: confirmedURL.path))
+        XCTAssertEqual(model.messageSeverity, .success)
+    }
+
+    func testEverySavedAnswerAnnounces() async throws {
+        continueAfterFailure = false  // each step's announcements are indexed by the next
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var announcements: [(text: String, severity: MessageSeverity)] = []
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" },
+                             announcementSink: { text, severity in announcements.append((text, severity)) })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertEqual(announcements.map(\.text), [], "Loading announces nothing")
+
+        model.confirm(.mailSummaries, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .mailSummaries) != nil && !model.confirmedSettingsSaving }
+        try await wait { announcements.count == 1 }
+        model.confirm(.mailSummaries, value: true)
+        try await wait { !model.confirmedSettingsSaving }
+        try await wait { announcements.count == 2 }
+        XCTAssertEqual(announcements[1].text, announcements[0].text,
+                       "Re-saving the identical answer repeats the text but must still announce")
+        model.confirm(.writingTools, value: true)
+        try await wait { model.confirmedSettings?.answer(for: .writingTools) != nil && !model.confirmedSettingsSaving }
+        try await wait { announcements.count == 3 }
+        XCTAssertNotEqual(announcements[2].text, announcements[0].text, "Each saved answer names its setting")
+        XCTAssertTrue(announcements[0].text.contains("Mail summaries and smart replies"))
+        XCTAssertTrue(announcements[2].text.contains("Writing Tools"))
+        model.withdraw(.mailSummaries)
+        try await wait { model.confirmedSettings?.answer(for: .mailSummaries) == nil && !model.confirmedSettingsSaving }
+        try await wait { announcements.count == 4 }
+        XCTAssertEqual(announcements.map(\.severity), [.success, .success, .success, .success],
+                       "Every saved change announces exactly once")
+    }
+
     private static let snapshot = SystemSnapshot(date: Date(), processes: [], siri: true, intelligence: false,
                                                  pressure: .normal, physicalMemory: 0, appFootprint: nil)
 

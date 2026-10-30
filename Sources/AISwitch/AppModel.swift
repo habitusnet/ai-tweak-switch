@@ -154,11 +154,14 @@ final class AppModel: ObservableObject {
     @Published var message = "" {
         didSet {
             messageSeverity = pendingSeverity ?? .info; pendingSeverity = nil
-            if message != oldValue { announceStatus() }
+            if message != oldValue || forceAnnouncement { announceStatus() }
+            forceAnnouncement = false
         }
     }
     @Published private(set) var messageSeverity: MessageSeverity = .info
     private var pendingSeverity: MessageSeverity?
+    /// Set when identical message text must still announce again, such as consecutive saved answers.
+    private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
     @Published private(set) var busy = false
     @Published private(set) var inferencePhase: InferencePhase = .idle
@@ -198,6 +201,10 @@ final class AppModel: ObservableObject {
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
     private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
     private let osBuild: @Sendable () -> String?
+    /// Writes confirmed answers off the main actor; tests gate the write or fail it after the content stage.
+    private let saveConfirmedSettings: @Sendable (ConfirmedSettings, URL) throws -> Void
+    /// When set, status announcements go here even with monitoring off (tests); otherwise VoiceOver posts.
+    private let announcementSink: ((String, MessageSeverity) -> Void)?
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -238,12 +245,15 @@ final class AppModel: ObservableObject {
          captureSnapshot: @escaping @Sendable (Bool) -> SystemSnapshot = { SystemSnapshot.capture(systemFootprints: $0) },
          captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
              ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) },
-         osBuild: @escaping @Sendable () -> String? = { SystemSettings.osBuild() }) {
+         osBuild: @escaping @Sendable () -> String? = { SystemSettings.osBuild() },
+         saveConfirmedSettings: @escaping @Sendable (ConfirmedSettings, URL) throws -> Void = { try $0.save(to: $1) },
+         announcementSink: ((String, MessageSeverity) -> Void)? = nil) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.registerLoginItem = registerLoginItem
         self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
         self.osBuild = osBuild
+        self.saveConfirmedSettings = saveConfirmedSettings; self.announcementSink = announcementSink
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
@@ -332,13 +342,15 @@ final class AppModel: ObservableObject {
 
     private func announceStatus() {
         announcementTask?.cancel()
-        guard automaticMonitoring, !message.isEmpty else { return }
+        guard !message.isEmpty, automaticMonitoring || announcementSink != nil else { return }
         let announcement = message
         announcementTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self, self.message == announcement else { return }
-            NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
-                userInfo: [.announcement: announcement, .priority: (self.messageSeverity == .failure || self.messageSeverity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
+            if let sink = self.announcementSink { sink(announcement, self.messageSeverity) } else {
+                NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
+                    userInfo: [.announcement: announcement, .priority: (self.messageSeverity == .failure || self.messageSeverity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
+            }
         }
     }
 
@@ -660,7 +672,7 @@ final class AppModel: ObservableObject {
         // session produced; content that could not be read is never merged.
         var next = confirmedSettings ?? ConfirmedSettings()
         next.set(reader, value: value, answered: Date(), osBuild: build)
-        saveConfirmedAnswers(next, success: "Answer saved. It applies on this macOS build; after an update the setting needs checking again.",
+        saveConfirmedAnswers(next, success: "Answer saved for \(readerLabel(reader)). It applies on this macOS build; after an update the setting needs checking again.",
                              completion: completion)
     }
 
@@ -668,21 +680,27 @@ final class AppModel: ObservableObject {
         guard confirmedSettingsLoaded, !confirmedSettingsSaving, reader.needsUserCheck, canWrite, osBuild() != nil,
               var next = confirmedSettings, next.answer(for: reader) != nil else { completion?(false); return }
         next.withdraw(reader)
-        saveConfirmedAnswers(next, success: "Answer removed. The setting needs checking again.", completion: completion)
+        saveConfirmedAnswers(next, success: "Answer removed for \(readerLabel(reader)). The setting needs checking again.", completion: completion)
+    }
+
+    /// The map label naming the setting in messages; the stable ID is a last resort before any row loads.
+    private func readerLabel(_ reader: ExposureReaderID) -> String {
+        exposure?.rows.first { $0.readerID == reader }?.label ?? reader.rawValue
     }
 
     /// Writes the mutated copy off the main actor and publishes it only when the write succeeds. A failure
     /// leaves the published answers, the review position, and the file that could not be written untouched.
     private func saveConfirmedAnswers(_ next: ConfirmedSettings, success: String, completion: ((Bool) -> Void)?) {
         confirmedSettingsSaving = true
-        let directory = journalDirectory
+        let directory = journalDirectory, perform = saveConfirmedSettings
         Task {
-            let saved = await Task.detached(priority: .utility) { Result { try next.save(to: directory) } }.value
+            let saved = await Task.detached(priority: .utility) { Result { try perform(next, directory) } }.value
             switch saved {
             case .success:
                 confirmedSettings = next
                 confirmedSettingsProblem = nil
                 confirmedSettingsSaving = false
+                forceAnnouncement = true
                 pendingSeverity = .success; message = success
                 completion?(true)
             case .failure(let error):
