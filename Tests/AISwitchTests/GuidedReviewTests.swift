@@ -430,6 +430,272 @@ final class GuidedReviewTests: XCTestCase {
                        "Every saved change announces exactly once")
     }
 
+    func testReviewStepsMatchTheSevenManualCheckReadersInMapOrder() {
+        XCTAssertEqual(GuidedReviewSession.steps, ExposureReaderID.allCases.filter(\.needsUserCheck))
+        XCTAssertEqual(GuidedReviewSession.steps,
+                       [.notificationSummaries, .mailSummaries, .safariSummaries, .writingTools,
+                        .imageCreation, .intelligenceReport, .appAccess],
+                       "The seven manual-check readers in stable map order; adding or reordering one must be deliberate")
+    }
+
+    func testSessionResumeSkipBackAndAdvanceRules() {
+        var session = GuidedReviewSession(answered: [])
+        XCTAssertEqual(session.current, .notificationSummaries)
+        XCTAssertEqual(session.stepNumber, 1)
+        XCTAssertTrue(session.isFirst)
+        XCTAssertTrue(session.visited.isEmpty)
+        XCTAssertEqual(session.index, 0)
+
+        // A fresh session starts at the first step without a live saved answer.
+        XCTAssertEqual(GuidedReviewSession(answered: [.notificationSummaries]).current, .mailSummaries)
+        XCTAssertEqual(GuidedReviewSession(answered: [.notificationSummaries, .mailSummaries]).index, 2)
+        XCTAssertEqual(GuidedReviewSession(answered: Set(GuidedReviewSession.steps)).current, .notificationSummaries,
+                       "With every step answered, a fresh session starts over so the answers can be reviewed")
+
+        // Advancing records the visit and stops at the last step.
+        session.markVisitedAndAdvance()
+        XCTAssertEqual(session.visited, [.notificationSummaries])
+        XCTAssertEqual(session.current, .mailSummaries)
+        XCTAssertEqual(session.stepNumber, 2)
+        XCTAssertFalse(session.isFirst)
+        var last = GuidedReviewSession(answered: [])
+        for _ in 0..<6 { last.markVisitedAndAdvance() }
+        XCTAssertEqual(last.current, .appAccess)
+        last.markVisitedAndAdvance()
+        XCTAssertEqual(last.current, .appAccess, "Advance stays on the last step")
+        XCTAssertEqual(last.stepNumber, 7)
+        XCTAssertEqual(last.visited, Set(GuidedReviewSession.steps))
+
+        // Back moves one step, never revokes a visit, and stops at the first step.
+        session.back()
+        XCTAssertEqual(session.current, .notificationSummaries)
+        XCTAssertEqual(session.visited, [.notificationSummaries], "Back keeps the visited set")
+        session.back()
+        XCTAssertEqual(session.current, .notificationSummaries, "Back stops at the first step")
+        XCTAssertTrue(session.isFirst)
+
+        // A reopened sheet resumes at the first unvisited step.
+        var resumed = GuidedReviewSession(answered: [])
+        resumed.markVisitedAndAdvance()
+        resumed.markVisitedAndAdvance()
+        resumed.back()
+        resumed.resume(resolved: [])
+        XCTAssertEqual(resumed.current, .safariSummaries, "Resume lands on the first unvisited step, not the backed-to step")
+
+        // With every step visited, it resumes at the first unresolved step.
+        var allVisited = GuidedReviewSession(answered: [])
+        for _ in 0..<7 { allVisited.markVisitedAndAdvance() }
+        allVisited.resume(resolved: [.notificationSummaries, .mailSummaries])
+        XCTAssertEqual(allVisited.current, .safariSummaries, "All steps visited: resume lands on the first unresolved step")
+
+        // With nothing left to resolve, it starts over.
+        allVisited.resume(resolved: Set(GuidedReviewSession.steps))
+        XCTAssertEqual(allVisited.current, .notificationSummaries)
+        XCTAssertTrue(allVisited.isFirst)
+    }
+
+    func testGuidedReviewResumesAtFirstUnansweredRow() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var settings = ConfirmedSettings()
+        settings.set(.notificationSummaries, value: true, answered: Self.answered, osBuild: "26A434")
+        settings.set(.mailSummaries, value: false, answered: Self.answered, osBuild: "26A434")
+        try settings.save(to: directory)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        XCTAssertEqual(model.confirmedReaderSet, [.notificationSummaries, .mailSummaries])
+        XCTAssertNil(model.guidedReview, "No review sheet is open before the review starts")
+
+        model.openGuidedReview()
+        XCTAssertEqual(model.guidedReview?.current, .safariSummaries) // two saved answers
+        XCTAssertEqual(model.guidedReview?.stepNumber, 3)
+        XCTAssertTrue(model.guidedReview?.visited.isEmpty ?? false, "Visited state is session-only and never restored from disk")
+        model.closeGuidedReview()
+        XCTAssertNil(model.guidedReview)
+
+        // An answer saved on another macOS build is expired, not live, so its row is not skipped.
+        let olderDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: olderDirectory) }
+        try FileManager.default.createDirectory(at: olderDirectory, withIntermediateDirectories: true)
+        var expired = ConfirmedSettings()
+        expired.set(.notificationSummaries, value: true, answered: Self.answered, osBuild: "26B999")
+        try expired.save(to: olderDirectory)
+        let moved = AppModel(journalDirectory: olderDirectory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { moved.canWrite }
+        await moved.observeExposure(Self.snapshot)
+        XCTAssertEqual(moved.confirmedReaderSet, [])
+        moved.openGuidedReview()
+        XCTAssertEqual(moved.guidedReview?.current, .notificationSummaries,
+                       "An expired answer is not a live saved answer; its row is reviewed again")
+        moved.closeGuidedReview()
+    }
+
+    func testGuidedReviewAnswerSkipBackAndReopenResume() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        // The gate holds the first answer's write after it starts, so the save-then-advance order is
+        // observable rather than racy.
+        let gate = SaveGate()
+        let entered = expectation(description: "The answer save started")
+        let release = DispatchSemaphore(value: 0)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" },
+                             saveConfirmedSettings: { settings, directory in
+                                 if gate.holdsWrites { entered.fulfill(); release.wait() }
+                                 try settings.save(to: directory)
+                             })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        model.openGuidedReview()
+        XCTAssertEqual(model.guidedReview?.current, .notificationSummaries)
+
+        // Skip records the visit without writing anything.
+        model.guidedReviewSkip()
+        XCTAssertEqual(model.guidedReview?.current, .mailSummaries)
+        XCTAssertFalse(model.confirmedSettingsSaving, "Skip starts no save")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path), "Skip wrote nothing")
+
+        // The answer saves first; the position advances only once the save publishes.
+        model.guidedReviewAnswer(true)
+        await fulfillment(of: [entered], timeout: 3)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(model.guidedReview?.current, .mailSummaries, "The position waits for the save to finish")
+        XCTAssertTrue(model.confirmedSettingsSaving)
+        XCTAssertNil(model.confirmedSettings?.answer(for: .mailSummaries))
+        model.guidedReviewSkip()
+        model.guidedReviewBack()
+        XCTAssertEqual(model.guidedReview?.current, .mailSummaries, "Navigation is inert while a save runs")
+        gate.holdsWrites = false
+        release.signal()
+        try await wait { model.guidedReview?.current == .safariSummaries && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .mailSummaries)?.value, true)
+        XCTAssertEqual(model.confirmedReaderSet, [.mailSummaries])
+
+        // Done for Now closes the sheet but keeps the session; reopening resumes at the first
+        // unvisited step. A fresh session would start over at the unanswered Notification summaries.
+        model.closeGuidedReview()
+        XCTAssertNil(model.guidedReview)
+        model.openGuidedReview()
+        XCTAssertEqual(model.guidedReview?.current, .safariSummaries,
+                       "The retained session resumes at the first unvisited step")
+        XCTAssertEqual(model.guidedReview?.visited, [.notificationSummaries, .mailSummaries])
+
+        // Back preserves the saved answer, and opening an already-open sheet leaves the position alone.
+        model.guidedReviewBack()
+        XCTAssertEqual(model.guidedReview?.current, .mailSummaries)
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .mailSummaries)?.value, true, "Back never discards a saved answer")
+        model.openGuidedReview()
+        XCTAssertEqual(model.guidedReview?.current, .mailSummaries, "Opening an already-open sheet does not move the position")
+        model.closeGuidedReview()
+    }
+
+    func testGuidedReviewNotSureWithdrawsOnlyAfterASuccessfulSave() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let confirmedURL = ConfirmedSettings.fileURL(in: directory)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        await model.observeExposure(Self.snapshot)
+        model.openGuidedReview()
+        XCTAssertEqual(model.guidedReview?.current, .notificationSummaries)
+
+        // Not sure on an unanswered step advances without any I/O.
+        model.guidedReviewNotSure()
+        XCTAssertEqual(model.guidedReview?.current, .mailSummaries)
+        XCTAssertFalse(model.confirmedSettingsSaving, "No saved answer to withdraw: no save runs")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: confirmedURL.path))
+        XCTAssertNil(model.confirmedSettings?.answer(for: .notificationSummaries))
+
+        // Answer the first step, then withdraw it through Not sure: the position advances after the save.
+        model.guidedReviewBack()
+        model.guidedReviewAnswer(true)
+        try await wait { model.guidedReview?.current == .mailSummaries && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .notificationSummaries)?.value, true)
+        model.guidedReviewBack()
+        XCTAssertEqual(model.guidedReview?.current, .notificationSummaries)
+        model.guidedReviewNotSure()
+        XCTAssertTrue(model.confirmedSettingsSaving, "Not sure on an answered step withdraws it first")
+        try await wait { model.guidedReview?.current == .mailSummaries && !model.confirmedSettingsSaving }
+        XCTAssertNil(model.confirmedSettings?.answer(for: .notificationSummaries), "The withdrawn answer is gone")
+        XCTAssertEqual(model.confirmedReaderSet, [])
+        let reloaded = try XCTUnwrap(ConfirmedSettings.load(from: directory))
+        XCTAssertTrue(reloaded.answers.isEmpty, "The withdrawal reached disk")
+
+        // Answer again, then break storage: a failed withdrawal leaves the answer and the position alone.
+        model.guidedReviewBack()
+        model.guidedReviewAnswer(false)
+        try await wait { model.guidedReview?.current == .mailSummaries && !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .notificationSummaries)?.value, false)
+        try FileManager.default.removeItem(at: confirmedURL)
+        try FileManager.default.createDirectory(at: confirmedURL, withIntermediateDirectories: false)
+        model.guidedReviewBack()
+        model.guidedReviewNotSure()
+        try await wait { !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.guidedReview?.current, .notificationSummaries) // failed withdrawal stays put
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .notificationSummaries)?.value, false,
+                       "A failed withdrawal preserves the saved answer")
+        XCTAssertEqual(model.messageSeverity, .failure)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: confirmedURL.path, isDirectory: &isDirectory) && isDirectory.boolValue,
+                      "The failed save leaves the unreadable path untouched")
+
+        // A failed answer save keeps the position too.
+        model.guidedReviewAnswer(true)
+        try await wait { !model.confirmedSettingsSaving }
+        XCTAssertEqual(model.guidedReview?.current, .notificationSummaries, "A failed answer save stays put")
+        XCTAssertEqual(model.confirmedSettings?.answer(for: .notificationSummaries)?.value, false)
+        model.closeGuidedReview()
+    }
+
+    func testGuidedReviewDisabledReasons() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        try await wait { model.canWrite }
+        XCTAssertTrue(model.guidedReviewDisabledReason?.contains("loading") ?? false,
+                      "The review cannot open before the answer load settles")
+        model.openGuidedReview()
+        XCTAssertNil(model.guidedReview)
+        await model.observeExposure(Self.snapshot)
+        XCTAssertNil(model.guidedReviewDisabledReason)
+        model.openGuidedReview()
+        XCTAssertNotNil(model.guidedReview)
+        model.closeGuidedReview()
+        XCTAssertNil(model.guidedReview)
+
+        // An unreadable macOS build blocks the review: no answer could be saved.
+        let noBuildDirectory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: noBuildDirectory) }
+        try FileManager.default.createDirectory(at: noBuildDirectory, withIntermediateDirectories: true)
+        let unreadable: String? = nil
+        let noBuild = AppModel(journalDirectory: noBuildDirectory, defaults: scratchDefaults(), automaticMonitoring: false,
+                               captureExposure: { _ in Self.state(providers: []) }, osBuild: { unreadable })
+        try await wait { noBuild.canWrite }
+        await noBuild.observeExposure(Self.snapshot)
+        XCTAssertTrue(noBuild.guidedReviewDisabledReason?.contains("macOS build") ?? false)
+        noBuild.openGuidedReview()
+        XCTAssertNil(noBuild.guidedReview) // unreadable build blocks opening
+
+        // Storage another instance owns blocks the review.
+        let locked = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                              captureExposure: { _ in Self.state(providers: []) }, osBuild: { "26A434" })
+        await locked.observeExposure(Self.snapshot)
+        XCTAssertFalse(locked.canWrite, "The first instance owns the writer lock")
+        XCTAssertTrue(locked.guidedReviewDisabledReason?.contains("Recovery storage") ?? false)
+        locked.openGuidedReview()
+        XCTAssertNil(locked.guidedReview)
+    }
+
     private static let snapshot = SystemSnapshot(date: Date(), processes: [], siri: true, intelligence: false,
                                                  pressure: .normal, physicalMemory: 0, appFootprint: nil)
 
@@ -447,4 +713,10 @@ final class GuidedReviewTests: XCTestCase {
         while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(condition(), "Async operation did not settle")
     }
+}
+
+/// A mutable flag the @Sendable save seam can read; tests flip it only between settled saves, so the
+/// test flow itself orders every read and write.
+private final class SaveGate: @unchecked Sendable {
+    var holdsWrites = true
 }

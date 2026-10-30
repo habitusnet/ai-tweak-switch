@@ -121,6 +121,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var confirmedSettingsLoaded = false
     /// True while an answer save is being written; only one save runs at a time.
     @Published private(set) var confirmedSettingsSaving = false
+    /// The open guided-review session, published only while the review sheet is open.
+    @Published private(set) var guidedReview: GuidedReviewSession?
+    /// The run's session, kept while the sheet is closed so Done for Now resumes; never persisted.
+    private var retainedGuidedReview: GuidedReviewSession?
     /// AI asset folder sizes from the last walk; measured once per launch when Privacy is first shown, and on Refresh.
     @Published private(set) var assetSizes: AssetFolderSizes?
     @Published private(set) var measuringAssets = false
@@ -400,6 +404,15 @@ final class AppModel: ObservableObject {
     var modelRemovalDisabledReason: String? {
         mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before removing its files."
             : importedName != nil ? "Imported folders are user-owned and cannot be removed here." : nil)
+    }
+    /// Why the guided review can't open right now; nil when it can. Saving answers needs the startup
+    /// load settled, writable storage, and a readable macOS build — the same gates confirm applies.
+    /// Other work in progress doesn't close the review, just as confirm never sets `busy`.
+    var guidedReviewDisabledReason: String? {
+        if !confirmedSettingsLoaded { return "Saved answers are still loading." }
+        if !canWrite { return "Recovery storage cannot record new changes. Review Data and recovery in Settings." }
+        if osBuild() == nil { return "The macOS build could not be read, so answers cannot be saved." }
+        return nil
     }
     var generationDisabledReason: String? {
         if let reason = mutationDisabledReason { return reason }
@@ -709,6 +722,74 @@ final class AppModel: ObservableObject {
                 pendingSeverity = .failure; message = confirmedSettingsProblem ?? ""
                 completion?(false)
             }
+        }
+    }
+
+    /// Opens the review sheet. A retained session resumes at its first unvisited step, or its first
+    /// unresolved step when every step was visited; a new session starts at the first step without a
+    /// live saved answer. Opening an already-open sheet leaves the position alone.
+    func openGuidedReview() {
+        guard guidedReview == nil, guidedReviewDisabledReason == nil else { return }
+        var session = retainedGuidedReview ?? GuidedReviewSession(answered: confirmedReaderSet)
+        if retainedGuidedReview != nil { session.resume(resolved: confirmedReaderSet) }
+        retainedGuidedReview = session
+        guidedReview = session
+    }
+
+    /// Done for Now: the sheet closes and the session is retained for the rest of the app run.
+    func closeGuidedReview() {
+        guidedReview = nil
+    }
+
+    /// Saves the answer for the current setting and advances only after the save publishes.
+    func guidedReviewAnswer(_ value: Bool) {
+        guard let session = guidedReview, !confirmedSettingsSaving else { return }
+        let reader = session.current
+        confirm(reader, value: value) { [weak self] saved in
+            guard let self, saved else { return }
+            advanceGuidedReview(past: reader)
+        }
+    }
+
+    /// Not sure withdraws an existing answer and advances only after that save succeeds; without an
+    /// answer it advances without writing anything.
+    func guidedReviewNotSure() {
+        guard let session = guidedReview, !confirmedSettingsSaving else { return }
+        let reader = session.current
+        guard confirmedSettings?.answer(for: reader) != nil else {
+            advanceGuidedReview(past: reader)
+            return
+        }
+        withdraw(reader) { [weak self] saved in
+            guard let self, saved else { return }
+            advanceGuidedReview(past: reader)
+        }
+    }
+
+    /// Skip records the current step as visited and moves on without saving an answer.
+    func guidedReviewSkip() {
+        guard let session = guidedReview, !confirmedSettingsSaving else { return }
+        advanceGuidedReview(past: session.current)
+    }
+
+    /// Back revisits the previous step; saved answers and the visited set are untouched.
+    func guidedReviewBack() {
+        guard var session = guidedReview, !confirmedSettingsSaving else { return }
+        session.back()
+        retainedGuidedReview = session
+        guidedReview = session
+    }
+
+    /// Advances the session past a step, whether the sheet is still open or the save finished after
+    /// Done for Now. A position that no longer matches, such as after navigation moved on, is left alone.
+    private func advanceGuidedReview(past reader: ExposureReaderID) {
+        if var session = guidedReview, session.current == reader {
+            session.markVisitedAndAdvance()
+            retainedGuidedReview = session
+            guidedReview = session
+        } else if guidedReview == nil, var session = retainedGuidedReview, session.current == reader {
+            session.markVisitedAndAdvance()
+            retainedGuidedReview = session
         }
     }
 
