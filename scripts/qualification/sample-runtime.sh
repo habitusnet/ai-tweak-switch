@@ -22,6 +22,8 @@ fi
 SESSION_DIR=$1
 LABEL=$2
 REQUESTED_SECONDS=$3
+PS_COMMAND=${AISWITCH_PS:-/bin/ps}
+STARTED_AT=$(/bin/date +%s)
 
 if [[ ! -d "$SESSION_DIR" ]]; then
   printf 'Session directory does not exist: %s\n' "$SESSION_DIR" >&2
@@ -64,14 +66,23 @@ if ! /bin/kill -0 "$TARGET_PID" 2>/dev/null; then
   printf 'Invalid PID: %s; process does not exist or is not observable.\n' "$TARGET_PID" >&2
   exit 1
 fi
+if ! TARGET_START="$("$PS_COMMAND" -p "$TARGET_PID" -o lstart= 2>/dev/null)"; then
+  printf 'Invalid PID: %s; could not capture the process start time.\n' "$TARGET_PID" >&2
+  exit 1
+fi
+read -r TARGET_START <<< "$TARGET_START"
+if [[ -z "$TARGET_START" ]]; then
+  printf 'Invalid PID: %s; could not capture the process start time.\n' "$TARGET_PID" >&2
+  exit 1
+fi
 
 CSV_PATH="$SESSION_DIR/runtime-$LABEL.csv"
 SUMMARY_PATH="$SESSION_DIR/runtime-$LABEL-summary.txt"
 TOP_OBSERVATIONS="$SESSION_DIR/.runtime-$LABEL-$$.top"
+IDENTITY_FLAG="$SESSION_DIR/.runtime-$LABEL-$$.identity-changed"
 printf 'timestamp,cpu_percent,rss_kb,top_children_seen\n' > "$CSV_PATH"
 : > "$TOP_OBSERVATIONS"
 
-STARTED_AT=$(/bin/date +%s)
 OUTCOME=error
 TOP_POLLER_PID=
 
@@ -113,6 +124,7 @@ write_summary() {
     printf 'max_cpu_percent=%s\n' "$max_cpu"
     printf 'max_rss_kb=%s\n' "$max_rss"
     printf 'distinct_top_runs=%s\n' "$top_runs"
+    printf 'distinct_top_runs_note=observed lower bound; zero cannot prove no invocation\n'
     printf 'duration_seconds=%s\n' "$duration"
   } > "$SUMMARY_PATH"
 }
@@ -127,34 +139,79 @@ finish() {
     /bin/kill "$TOP_POLLER_PID" 2>/dev/null
     wait "$TOP_POLLER_PID" 2>/dev/null
   fi
-  if [[ "$OUTCOME" == normal ]]; then
-    duration=$REQUESTED_SECONDS
-  else
-    duration=$(( $(/bin/date +%s) - STARTED_AT ))
-  fi
+  duration=$(( $(/bin/date +%s) - STARTED_AT ))
   write_summary "$duration"
-  rm -f "$TOP_OBSERVATIONS"
+  rm -f "$TOP_OBSERVATIONS" "$IDENTITY_FLAG"
   cat "$SUMMARY_PATH"
   exit "$status"
 }
 
-poll_top_children() {
-  local child_pids pids_csv
-  while /bin/kill -0 "$TARGET_PID" 2>/dev/null; do
-    if child_pids="$(/usr/bin/pgrep -P "$TARGET_PID" -x top 2>/dev/null)"; then
-      if [[ -n "$child_pids" ]]; then
-        pids_csv=${child_pids//$'\n'/,}
-        /bin/ps -p "$pids_csv" -o pid=,lstart= 2>/dev/null >> "$TOP_OBSERVATIONS" || true
-      fi
-    fi
-    /bin/sleep 0.1
-  done
+target_identity_status() {
+  local observed_start
+  if ! observed_start="$("$PS_COMMAND" -p "$TARGET_PID" -o lstart= 2>/dev/null)"; then
+    return 2
+  fi
+  read -r observed_start <<< "$observed_start"
+  if [[ -z "$observed_start" ]]; then
+    return 2
+  fi
+  if [[ "$observed_start" != "$TARGET_START" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+identity_changed() {
+  OUTCOME=identity-changed
+  printf 'Process %s start time changed; refusing to attribute samples across PID reuse.\n' "$TARGET_PID" >&2
+  exit 1
 }
 
 early_process_exit() {
   OUTCOME=early-process-exit
   printf 'Process %s exited before sampling completed; writing a partial summary.\n' "$TARGET_PID" >&2
   exit 1
+}
+
+require_target_identity() {
+  local identity_status
+  if [[ -e "$IDENTITY_FLAG" ]]; then
+    identity_changed
+  fi
+  if target_identity_status; then
+    return 0
+  else
+    identity_status=$?
+  fi
+  if [[ $identity_status -eq 1 ]]; then
+    identity_changed
+  fi
+  early_process_exit
+}
+
+poll_top_children() {
+  local child_pids pids_csv identity_status
+  while /bin/kill -0 "$TARGET_PID" 2>/dev/null; do
+    if [[ -e "$IDENTITY_FLAG" ]]; then
+      return 0
+    fi
+    if target_identity_status; then
+      :
+    else
+      identity_status=$?
+      if [[ $identity_status -eq 1 ]]; then
+        : > "$IDENTITY_FLAG"
+      fi
+      return 0
+    fi
+    if child_pids="$(/usr/bin/pgrep -P "$TARGET_PID" -x top 2>/dev/null)"; then
+      if [[ -n "$child_pids" ]]; then
+        pids_csv=${child_pids//$'\n'/,}
+        "$PS_COMMAND" -p "$pids_csv" -o pid=,lstart= 2>/dev/null >> "$TOP_OBSERVATIONS" || true
+      fi
+    fi
+    /bin/sleep 0.1
+  done
 }
 
 trap finish EXIT
@@ -166,25 +223,33 @@ TOP_POLLER_PID=$!
 
 SAMPLED_SECONDS=0
 while (( SAMPLED_SECONDS < REQUESTED_SECONDS )); do
-  if ! SAMPLE="$(/bin/ps -p "$TARGET_PID" -o %cpu= -o rss= 2>/dev/null)"; then
+  if [[ -e "$IDENTITY_FLAG" ]]; then
+    identity_changed
+  fi
+  if ! SAMPLE="$("$PS_COMMAND" -p "$TARGET_PID" -o %cpu= -o rss= -o lstart= 2>/dev/null)"; then
     early_process_exit
   fi
   if [[ -z "${SAMPLE//[[:space:]]/}" ]]; then
     early_process_exit
   fi
-  read -r CPU RSS _ <<< "$SAMPLE"
-  if [[ -z "${CPU:-}" || -z "${RSS:-}" ]]; then
+  read -r CPU RSS SAMPLE_START <<< "$SAMPLE"
+  if [[ -z "${CPU:-}" || -z "${RSS:-}" || -z "${SAMPLE_START:-}" ]]; then
     early_process_exit
+  fi
+  if [[ "$SAMPLE_START" != "$TARGET_START" ]]; then
+    identity_changed
+  fi
+  if [[ -e "$IDENTITY_FLAG" ]]; then
+    identity_changed
   fi
 
   printf '%s,%s,%s,%s\n' \
     "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" "$CPU" "$RSS" "$(count_top_runs)" >> "$CSV_PATH"
   /bin/sleep 1
-  if ! /bin/kill -0 "$TARGET_PID" 2>/dev/null; then
-    early_process_exit
-  fi
+  require_target_identity
   SAMPLED_SECONDS=$((SAMPLED_SECONDS + 1))
 done
 
+require_target_identity
 OUTCOME=normal
 exit 0
