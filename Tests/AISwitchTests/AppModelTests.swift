@@ -6,12 +6,25 @@ import XCTest
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testBuild11ChangeSignatureMovesIntoTheAlertGate() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = scratchDefaults()
+        defaults.set("Siri=On", forKey: "notifiedExposureChanges")
+        _ = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
+        XCTAssertNil(defaults.string(forKey: "notifiedExposureChanges"))
+        var gate = ExposureAlertGate(announced: ["Siri=On"])
+        let siri = [ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")]
+        _ = gate.step(aiOn: false, changes: siri)
+        XCTAssertEqual(gate.step(aiOn: false, changes: siri).changes, [], "A change build 11 announced is not announced again")
+    }
+
     func testModelCleanupStillWorksAfterResultJournalFailure() async throws {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let fixture = try makeModel(in: directory)
         let runtime = TestRuntime(failingJournal: directory)
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let defaults = scratchDefaults()
         let model = AppModel(runtime: runtime, journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: fixture)
@@ -20,13 +33,28 @@ final class AppModelTests: XCTestCase {
         model.loadModel()
         try await wait { !model.busy }
         XCTAssertEqual(model.loadedName, "model")
+        XCTAssertNil(model.generationDisabledReason)
+        XCTAssertTrue(model.libraryDisabledReason?.contains("Unload") == true)
+        XCTAssertTrue(model.modelSelectionDisabledReason?.contains("Unload") == true)
+        // A loaded model is a precondition for some controls, not a blocking state: no blocking line (design D10).
+        XCTAssertNil(model.mutationDisabledReason)
+        XCTAssertNil(model.permissionDisabledReason)
         model.prompt = "Hello 世界 👋 مرحبا"
         model.generate()
         // A second submission while preparation is awaiting disk must not be admitted.
+        XCTAssertTrue(model.repeatPromptDisabledReason?.contains("Wait for active work") == true)
+        XCTAssertTrue(model.repeatConditionsDisabledReason?.contains("Wait for active work") == true)
         model.generate()
         try await wait { !model.busy }
         XCTAssertFalse(model.canWrite)
         XCTAssertFalse(model.canAct)
+        XCTAssertTrue(model.repeatPromptDisabledReason?.contains("Recovery storage") == true)
+        XCTAssertTrue(model.repeatConditionsDisabledReason?.contains("Recovery storage") == true)
+        XCTAssertTrue(model.permissionDisabledReason?.contains("Recovery storage") == true)
+        // Settings points below to its own Data and recovery section; the workspace points to Settings (design D11).
+        XCTAssertTrue(model.permissionDisabledReason?.hasSuffix("See Data and recovery below.") == true)
+        XCTAssertTrue(model.libraryDisabledReason?.hasSuffix("See Data and recovery below.") == true)
+        XCTAssertTrue(model.mutationDisabledReason?.hasSuffix("Review Data and recovery in Settings.") == true)
         XCTAssertTrue(model.canRelease)
         let count = await runtime.generatedCount
         let sawIntent = await runtime.sawPreparedIntent
@@ -53,7 +81,7 @@ final class AppModelTests: XCTestCase {
         let fixture = try makeModel(in: directory)
         let runtime = TestRuntime(failingJournal: nil)
         let model = AppModel(runtime: runtime, journalDirectory: directory,
-                             defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+                             defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: fixture); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
@@ -82,12 +110,14 @@ final class AppModelTests: XCTestCase {
         let fixture = try makeModel(in: directory)
         let runtime = TestRuntime(failingJournal: nil)
         let model = AppModel(runtime: runtime, journalDirectory: directory,
-                             defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+                             defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: fixture); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
         model.prompt = "Keep this draft if preparation is stopped"
-        model.generate(); model.stop()
+        model.generate()
+        XCTAssertTrue(model.nextStepLeads, "Active preparation must surface its action before the Overview map")
+        model.stop()
         try await wait { !model.busy }
         XCTAssertEqual(model.prompt, "Keep this draft if preparation is stopped")
         XCTAssertTrue(model.transcript.isEmpty)
@@ -103,7 +133,7 @@ final class AppModelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = TestRuntime(failingJournal: nil)
         let model = AppModel(runtime: runtime, journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false,
+            defaults: scratchDefaults(), automaticMonitoring: false,
             captureResources: { ResourceObservation(pressure: .normal, appFootprint: 1024) })
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
@@ -134,7 +164,7 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(runtime: TestRuntime(failingJournal: nil), journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+            defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
@@ -152,7 +182,7 @@ final class AppModelTests: XCTestCase {
     func testSavedPresetsRoundTripWithoutConversationData() async throws {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let defaults = scratchDefaults()
         let model = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         try await wait { model.canWrite }
         model.prompt = "Private text stays outside presets"
@@ -170,7 +200,7 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(runtime: TestRuntime(failingJournal: nil), journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false,
+            defaults: scratchDefaults(), automaticMonitoring: false,
             captureResources: { ResourceObservation(pressure: .normal, appFootprint: nil) })
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
@@ -191,7 +221,7 @@ final class AppModelTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(runtime: PromptEchoFailureRuntime(), journalDirectory: directory,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+            defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }

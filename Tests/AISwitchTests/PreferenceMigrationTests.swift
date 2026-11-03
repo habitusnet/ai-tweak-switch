@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class PreferenceMigrationTests: XCTestCase {
-    private func suite() -> UserDefaults { UserDefaults(suiteName: UUID().uuidString)! }
+    private func suite() -> UserDefaults { scratchDefaults() }
 
     func testMigrationCopiesKnownPreferencesOnceAndIgnoresOthers() {
         let legacy = suite(), current = suite()

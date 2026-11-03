@@ -20,7 +20,7 @@ let package = Package(
         ]),
         .executableTarget(name: "AISwitch", dependencies: ["AISwitchCore", "AISwitchInference"]),
         .executableTarget(name: "AISwitchSmoke", dependencies: ["AISwitchCore", "AISwitchInference"]),
-        .testTarget(name: "AISwitchCoreTests", dependencies: ["AISwitchCore"]),
+        .testTarget(name: "AISwitchCoreTests", dependencies: ["AISwitchCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "AISwitchTests", dependencies: ["AISwitch", "AISwitchCore", "AISwitchInference"]),
     ],
     swiftLanguageModes: [.v5]

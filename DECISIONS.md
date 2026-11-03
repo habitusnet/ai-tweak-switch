@@ -47,6 +47,8 @@ Default to task-scoped changes. End on task completion or explicit stop; reconci
 
 One mutation owner per logged-in user, coordinated across processes. Request permissions at the point of need; no permanent privileged service. Preserve uncertainty and permission-denied states.
 
+Settings links open a pane only when that pane's link is verified on the running macOS; otherwise they open System Settings and the path is shown as text (2026-10-23, AI-settings map plan, decision 2A). This replaces the earlier promise that every exposure item opens Apple's exact pane.
+
 Keep recovery records separate from conversations. Transcripts are ephemeral by default; saving is explicit. No remote analytics. Preview and redact diagnostic exports. Ordinary history expires after 30 days; unresolved recovery records survive cleanup.
 
 App-managed models use a user-selected library with an Application Support default. Imports remain user-owned and must never be deleted by cleanup. Validate pinned artifact identities and safe paths; do not execute custom model code. Model integrity does not establish publisher trust.

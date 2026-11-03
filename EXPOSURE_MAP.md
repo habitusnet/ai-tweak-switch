@@ -11,7 +11,7 @@ Operate surface with two perspectives:
 
 ## Outcome and proof
 
-In Standard, Overview answers on one screen: what AI is active, what it can reach, and what changed since the last review. Every item is labelled observed, keeps Unknown as Unknown, and opens Apple's exact settings pane. Changes stay listed until the user chooses **Mark as Reviewed**.
+In Standard, Overview answers on one screen: what AI is active, what it can reach, and what changed since the last review. Every item is labelled observed, keeps Unknown as Unknown, and names the pane where it changes. Only verified links open a pane directly (on macOS 27.0.1, Apple Intelligence & Siri); any other opens System Settings and its path text names the pane, because opening an unknown pane fails silently (amended 2026-10-23 for build 12, plan decision 2A). Changes stay listed until the user chooses **Mark as Reviewed**.
 
 ## Direction
 
@@ -53,7 +53,8 @@ Prompted by [RemoveMacAI](https://github.com/omlahore/RemoveMacAI), which blocks
 - **Successor:** the declarative configuration `com.apple.configuration.intelligence.settings` (macOS 26.4+) needs supervised enrollment. Whether its state is readable through preferences is unknown, so the map says that device-management settings may not appear.
 - **Reading:** a feature counts as blocked only when `CFPreferencesAppValueIsForced` is true and the value is `false`. Unmanaged or allowed values are not blocks.
 - **Owner's Mac (macOS 27.0.1):** every key reads unset and unforced, and RemoveMacAI's marker domain `io.github.omlahore.removemacai` is absent. That the deprecated keys still take effect on macOS 27 is inferred from RemoveMacAI's documentation and was not tested here.
-- **Not adopted:** model deletion through the private framework, the download-server override, and any profile installation.
+- **Not adopted:** model deletion through the private framework, writing the download-server override, and any profile installation.
+- **Detection only (build 12):** a forced `DownloadServerBaseURLOverride-<asset type>` key in `com.apple.MobileAsset` reads as "Download server set by a profile", and a forced `installed = true` in RemoveMacAI's own `io.github.omlahore.removemacai` domain reads as "RemoveMacAI marker found". Both keys come from RemoveMacAI's `Profile.swift` (commit `a5cee3a`, read 2026-10-23). Override keys are derived from the asset folders on disk, and only whether a key is forced is read, never its value. The marker names the tool's profile; it doesn't prove who installed it. Neither was forced on the owner's Mac on 2026-10-23.
 
 ## What changed
 

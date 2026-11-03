@@ -18,6 +18,32 @@ private func share(_ part: UInt64, of whole: UInt64) -> String {
     (Double(part) / Double(max(whole, 1))).formatted(.percent.precision(.fractionLength(0...1)))
 }
 
+/// The same availability-aware wording is used in legends, compact summaries, and spoken readings.
+struct HelperMemorySummary {
+    let measuredBytes: UInt64
+    let count: Int
+    let unmeasured: Int
+
+    init(_ groups: [HelperGroup]) {
+        measuredBytes = groups.map(\.bytes).reduce(0, +)
+        count = groups.map(\.count).reduce(0, +)
+        unmeasured = groups.map(\.unmeasured).reduce(0, +)
+    }
+
+    var bytes: UInt64? { count > 0 && unmeasured == count ? nil : measuredBytes }
+    var reading: String {
+        if count == 0 { return "No catalogued helpers" }
+        if bytes == nil { return "Unavailable · \(unmeasured) unmeasured" }
+        return memoryText(measuredBytes) + (unmeasured > 0 ? " measured · \(unmeasured) unmeasured" : "")
+    }
+    var caption: String { count == 0 ? "No catalogued AI helpers" : "AI helpers: \(reading)" }
+    var chartCaption: String {
+        if count == 0 { return "No catalogued AI helpers" }
+        if bytes == nil { return "AI helper memory unavailable" }
+        return "AI helpers, \(unmeasured > 0 ? "measured portion" : "enlarged") · \(memoryText(measuredBytes))"
+    }
+}
+
 /// Advanced Overview's memory picture: the AI helpers' share of this Mac, zoomed into the helpers that
 /// make it up, so a total shows what it is made of. Every value is a sampled footprint; none is a
 /// saving or a cost estimate.
@@ -64,7 +90,7 @@ struct MemoryMapView: View {
                     Circle().fill(part.color).frame(width: 9, height: 9)
                         .overlay(Circle().strokeBorder(Color.secondary.opacity(part.outlined ? 0.6 : 0), lineWidth: 1))
                     Text(part.label).foregroundStyle(.secondary)
-                    Text(memoryText(part.bytes)).monospacedDigit()
+                    Text(part.reading).monospacedDigit()
                 }
                 .font(.callout)
                 .accessibilityElement(children: .combine)
@@ -105,7 +131,7 @@ struct MemoryMapView: View {
                         .frame(width: max(3, 140 * CGFloat(group.bytes) / CGFloat(max(largest, 1))), height: 6)
                         .frame(width: 140, alignment: .leading)
                         .accessibilityHidden(true)
-                    Text(group.unmeasured == group.count ? model.footprintGroupText(group) : memoryText(group.bytes))
+                    Text(HelperMemorySummary([group]).reading)
                         .monospacedDigit().frame(width: 84, alignment: .trailing)
                 }
                 .font(.callout)
@@ -127,20 +153,28 @@ struct MemoryMapView: View {
         }
     }
 
-    struct Part: Equatable { let label: String; let bytes: UInt64; let color: Color; var outlined = false }
+    struct Part: Equatable {
+        let label: String
+        let bytes: UInt64?
+        let color: Color
+        var outlined = false
+        var detail: String? = nil
+        var reading: String { detail ?? bytes.map(memoryText) ?? "Unavailable" }
+    }
 
     /// The Mac's memory split into what AI Switch can attribute. "Other apps and macOS" is the in-use
     /// remainder; without an in-use reading it is not drawn.
     static func parts(_ snapshot: SystemSnapshot, groups: [HelperGroup]) -> [Part] {
-        let intelligence = groups.filter { $0.feature == .intelligence }.map(\.bytes).reduce(0, +)
-        let siri = groups.filter { $0.feature == .siri }.map(\.bytes).reduce(0, +)
-        let app = snapshot.appFootprint ?? 0
-        var parts = [Part(label: "Apple Intelligence helpers", bytes: intelligence, color: Feature.intelligence.tint),
-                     Part(label: "Siri helpers", bytes: siri, color: Feature.siri.tint),
+        let intelligence = HelperMemorySummary(groups.filter { $0.feature == .intelligence })
+        let siri = HelperMemorySummary(groups.filter { $0.feature == .siri })
+        let app = snapshot.appFootprint
+        var parts = [Part(label: "Apple Intelligence helpers", bytes: intelligence.bytes, color: Feature.intelligence.tint, detail: intelligence.reading),
+                     Part(label: "Siri helpers", bytes: siri.bytes, color: Feature.siri.tint, detail: siri.reading),
                      Part(label: "AI Switch", bytes: app, color: .gray)]
         if let used = snapshot.memoryInUse, used <= snapshot.physicalMemory {
-            let attributed = intelligence + siri + app
-            parts.append(Part(label: "Other apps and macOS", bytes: used > attributed ? used - attributed : 0, color: .secondary.opacity(0.35)))
+            let attributed = intelligence.measuredBytes + siri.measuredBytes + (app ?? 0)
+            let incomplete = app == nil || intelligence.unmeasured + siri.unmeasured > 0
+            parts.append(Part(label: incomplete ? "Other or unmeasured" : "Other apps and macOS", bytes: used > attributed ? used - attributed : 0, color: .secondary.opacity(0.35)))
             parts.append(Part(label: "Not in use", bytes: snapshot.physicalMemory - used, color: .clear, outlined: true))
         }
         return parts
@@ -160,20 +194,23 @@ struct MemoryMapView: View {
         var list: [MemoryInsight] = []
         let ai = groups.map(\.bytes).reduce(0, +)
         let helpers = groups.map(\.count).reduce(0, +)
-        if ai > 0 {
+        let summary = HelperMemorySummary(groups)
+        if summary.unmeasured > 0 || helpers == 0 {
+            list.append(.init(symbol: "info.circle", text: summary.caption + "."))
+        } else if ai > 0 {
             var text = "\(helpers) AI helper\(helpers == 1 ? "" : "s") hold \(memoryText(ai)), \(share(ai, of: snapshot.physicalMemory)) of this Mac's \(memoryText(snapshot.physicalMemory))"
             if let used = snapshot.memoryInUse, used > 0 { text += " and \(share(ai, of: used)) of the memory in use" }
             list.append(.init(symbol: "chart.pie", text: text + "."))
         }
         if let top = groups.first, top.bytes > 0, ai > 0 {
-            list.append(.init(symbol: "chart.bar", text: "\(top.name) is the largest, at \(memoryText(top.bytes)) (\(share(top.bytes, of: ai)) of the AI total)."))
+            list.append(.init(symbol: "chart.bar", text: "\(top.name) has the largest measured footprint, at \(memoryText(top.bytes)) (\(share(top.bytes, of: ai)) of the measured AI total)."))
         }
         if let repeated = groups.filter({ $0.count > 1 }).max(by: { $0.bytes < $1.bytes }), repeated.bytes > 0 {
-            list.append(.init(symbol: "square.stack.3d.up", text: "\(repeated.count) copies of \(repeated.name) are running, \(memoryText(repeated.bytes)) together."))
+            list.append(.init(symbol: "square.stack.3d.up", text: "\(repeated.count) copies of \(repeated.name) are running, \(HelperMemorySummary([repeated]).reading) together."))
         }
         let reclaimable = groups.filter(\.reclaimable).map(\.bytes).reduce(0, +)
         if reclaimable > 0 {
-            list.append(.init(symbol: "power", text: "Helpers AI Switch can ask to quit hold \(memoryText(reclaimable)). macOS may start them again, so this is not a lasting saving."))
+            list.append(.init(symbol: "power", text: "Helpers AI Switch can ask to quit hold \(memoryText(reclaimable)) measured. macOS may start them again, so this is not a lasting saving."))
         }
         let unmeasured = groups.map(\.unmeasured).reduce(0, +)
         if unmeasured > 0 {
@@ -197,7 +234,8 @@ private struct MacMemoryBars: View {
 
     var body: some View {
         let parts = MemoryMapView.parts(snapshot, groups: groups)
-        let total = CGFloat(max(snapshot.physicalMemory, parts.map(\.bytes).reduce(0, +), 1))
+        let total = CGFloat(max(snapshot.physicalMemory, parts.compactMap(\.bytes).reduce(0, +), 1))
+        let summary = HelperMemorySummary(groups)
         let aiBytes = CGFloat(groups.map(\.bytes).reduce(0, +))
         Canvas { context, size in
             let width = size.width
@@ -208,8 +246,9 @@ private struct MacMemoryBars: View {
             var x: CGFloat = 0
             let barRect = CGRect(x: 0, y: 0, width: width, height: top)
             context.fill(Path(roundedRect: barRect, cornerRadius: 4), with: .color(.secondary.opacity(0.08)))
-            for part in parts where part.bytes > 0 {
-                let w = max(part.label.hasSuffix("helpers") ? 2 : 0, width * CGFloat(part.bytes) / total)
+            for part in parts {
+                guard let bytes = part.bytes, bytes > 0 else { continue }
+                let w = max(part.label.hasSuffix("helpers") ? 2 : 0, width * CGFloat(bytes) / total)
                 let rect = CGRect(x: x, y: 0, width: min(w, width - x), height: top)
                 if part.outlined {
                     context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.secondary.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
@@ -218,13 +257,13 @@ private struct MacMemoryBars: View {
                 }
                 x += w
             }
-            let aiWidth = max(4, width * aiBytes / total)
+            let aiWidth = width * aiBytes / total
             // The zoom: a soft wedge from the AI slice to the full-width helper bar below.
             var wedge = Path()
             wedge.move(to: CGPoint(x: 0, y: top)); wedge.addLine(to: CGPoint(x: aiWidth, y: top))
             wedge.addLine(to: CGPoint(x: width, y: top + gap)); wedge.addLine(to: CGPoint(x: 0, y: top + gap)); wedge.closeSubpath()
-            context.fill(wedge, with: .color(Feature.intelligence.tint.opacity(0.10)))
-            context.draw(label("AI helpers, enlarged · \(memoryText(UInt64(aiBytes)))"), at: CGPoint(x: 0, y: top + gap - 4), anchor: .bottomLeading)
+            if aiBytes > 0 { context.fill(wedge, with: .color(Feature.intelligence.tint.opacity(0.10))) }
+            context.draw(label(summary.chartCaption), at: CGPoint(x: 0, y: top + gap - 4), anchor: .bottomLeading)
             // Helper bar: every group in proportion to the AI total, separated by hairlines.
             x = 0
             let y = top + gap
@@ -246,7 +285,7 @@ private struct MacMemoryBars: View {
         }
         .frame(height: caption + top + gap + bottom)
         .accessibilityElement()
-        .accessibilityLabel("Memory bar: AI helpers are \(memoryText(UInt64(aiBytes))) of this Mac's \(memoryText(snapshot.physicalMemory)); the lower bar splits that into helpers, listed below.")
+        .accessibilityLabel("Memory bar. \(summary.caption). This Mac has \(memoryText(snapshot.physicalMemory)); the lower bar splits measured memory into helpers, listed below.")
     }
 }
 
@@ -257,28 +296,35 @@ struct MiniMemoryBar: View {
     var body: some View {
         let groups = MemoryComposition.groups(snapshot.processes)
         let parts = MemoryMapView.parts(snapshot, groups: groups)
-        let ai = groups.map(\.bytes).reduce(0, +)
+        let summary = HelperMemorySummary(groups)
         let total = CGFloat(max(snapshot.physicalMemory, 1))
         VStack(alignment: .leading, spacing: 5) {
             Canvas { context, size in
                 var x: CGFloat = 0
                 context.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(.secondary.opacity(0.08)))
-                for part in parts where part.bytes > 0 && !part.outlined {
-                    let w = max(part.label.hasSuffix("helpers") ? 2 : 0, size.width * CGFloat(part.bytes) / total)
+                for part in parts where !part.outlined {
+                    guard let bytes = part.bytes, bytes > 0 else { continue }
+                    let w = max(part.label.hasSuffix("helpers") ? 2 : 0, size.width * CGFloat(bytes) / total)
                     context.fill(Path(CGRect(x: x, y: 0, width: min(w, size.width - x), height: size.height)), with: .color(part.color))
                     x += w
                 }
             }
             .frame(height: 6)
+            Text(summary.caption).font(.caption)
+                .monospacedDigit().fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                Text("AI helpers \(memoryText(ai)) of \(memoryText(snapshot.physicalMemory))").monospacedDigit()
+                Text("This Mac: \(memoryText(snapshot.physicalMemory))").monospacedDigit()
                 Spacer(minLength: 6)
-                Label(snapshot.pressure.rawValue, systemImage: MemoryMapView.gauge(snapshot.pressure))
-                    .foregroundStyle(snapshot.pressure == .warning || snapshot.pressure == .critical ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                Label {
+                    Text(snapshot.pressure.rawValue)
+                } icon: {
+                    Image(systemName: MemoryMapView.gauge(snapshot.pressure))
+                        .foregroundStyle(snapshot.pressure == .warning || snapshot.pressure == .critical ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Memory: AI helpers hold \(memoryText(ai)) of this Mac's \(memoryText(snapshot.physicalMemory)). Memory pressure \(snapshot.pressure.rawValue).")
+        .accessibilityLabel("Memory. \(summary.caption). This Mac has \(memoryText(snapshot.physicalMemory)). Memory pressure \(snapshot.pressure.rawValue).")
     }
 }

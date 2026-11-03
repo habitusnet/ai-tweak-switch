@@ -1,10 +1,19 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct AISwitchApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = AppModel(legacyDefaults: PreferenceMigration.legacyDefaults())
+    @StateObject private var model: AppModel
+
+    init() {
+        let model = AppModel(legacyDefaults: PreferenceMigration.legacyDefaults())
+        _model = StateObject(wrappedValue: model)
+        // The delegate needs the model before any window appears, so a notification click that launches
+        // the app, or arrives while the window is closed, still reaches it.
+        AppDelegate.launchModel = model
+    }
     var body: some Scene {
         Window("AI Switch", id: "workspace") {
             WorkspaceView(model: model).onAppear { delegate.model = model }
@@ -32,7 +41,7 @@ struct AISwitchApp: App {
         }
         Settings {
             AppSettingsView(model: model)
-                .onAppear { delegate.model = model; model.refreshPermissions() }
+                .onAppear { delegate.model = model }
         }
         MenuBarExtra {
             MenuSummary(model: model)
@@ -60,8 +69,17 @@ private struct WindowReader: NSViewRepresentable {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    static var launchModel: AppModel?
     weak var model: AppModel?
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        model = model ?? Self.launchModel
+        UNUserNotificationCenter.current().delegate = self
+    }
+    /// Either notification opens Overview with What changed leading; nothing is marked reviewed.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await MainActor.run { model?.requestChangesOnOverview() }
+    }
     func applicationDidBecomeActive(_ notification: Notification) { model?.applicationActivated() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, !model.quitApproved else { return .terminateNow }

@@ -12,7 +12,7 @@ final class WorkspaceLayoutTests: XCTestCase {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
         model.section = .localAI
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 740),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -59,7 +59,7 @@ final class OverviewNextStepTests: XCTestCase {
     func testIdleOverviewPointsToPrivacy() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
         XCTAssertEqual(model.nextStep, .reviewPrivacy)
     }
 }
@@ -100,7 +100,7 @@ final class MessageSeverityTests: XCTestCase {
     func testSeverityFollowsEachMessageAndDefaultsToInfo() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
         for _ in 0..<200 where !model.canAct { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(model.canAct)
 

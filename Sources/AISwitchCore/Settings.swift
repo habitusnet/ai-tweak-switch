@@ -34,11 +34,25 @@ public enum SystemSettings {
     }
 
     /// Apple Intelligence opt-in, read from the numeric feature keys of the opt-in domain.
-    /// true = some feature opted in, false = all present ones opted out, nil = no feature keys
-    /// (the format is undocumented, so "unknown" is an honest answer rather than "off").
+    /// true = some feature opted in, false = all present ones opted out, nil = no feature keys or any
+    /// feature key that is not a number (the format is undocumented, so "unknown" is an honest answer
+    /// rather than "off").
     public static func intelligenceOptedIn(_ values: [String: Any]) -> Bool? {
-        let flags = values.filter { !$0.key.isEmpty && $0.key.allSatisfy(\.isNumber) }.compactMap { ($0.value as? NSNumber)?.boolValue }
+        var flags: [Bool] = []
+        for (key, value) in values where !key.isEmpty && key.allSatisfy(\.isNumber) {
+            guard let number = value as? NSNumber else { return nil }
+            flags.append(number.boolValue)
+        }
         return flags.isEmpty ? nil : flags.contains(true)
+    }
+
+    /// The macOS build, such as `26A434`; nil when the system call fails.
+    public static func osBuild() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.osversion", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("kern.osversion", &buffer, &size, nil, 0) == 0 else { return nil }
+        return String(cString: buffer)
     }
 
     public static func osVersion() -> String {
