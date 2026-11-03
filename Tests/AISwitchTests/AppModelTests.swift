@@ -166,7 +166,7 @@ final class AppModelTests: XCTestCase {
     func testActiveCancellationIsDistinctFromFailureAndNextTurnStartsFresh() async throws {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = AppModel(runtime: TestRuntime(failingJournal: nil), journalDirectory: directory,
+        let model = AppModel(runtime: TestRuntime(failingJournal: nil, holdsFirstGeneration: true), journalDirectory: directory,
             defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
@@ -262,11 +262,15 @@ final class AppModelTests: XCTestCase {
 
 private actor TestRuntime: InferenceRuntime {
     let failingJournal: URL?
+    /// Holds the first generation until it is cancelled, so a test can stop it without racing its completion.
+    let holdsFirstGeneration: Bool
     var generatedCount = 0
     var unloadedCount = 0
     var clearedCount = 0
     var sawPreparedIntent = false
-    init(failingJournal: URL?) { self.failingJournal = failingJournal }
+    init(failingJournal: URL?, holdsFirstGeneration: Bool = false) {
+        self.failingJournal = failingJournal; self.holdsFirstGeneration = holdsFirstGeneration
+    }
     func load(directory: URL) async throws {}
     func generate(prompt: String, settings: InferenceSettings,
                   onEvent: @Sendable (InferenceEvent) async -> Void) async throws {
@@ -279,7 +283,7 @@ private actor TestRuntime: InferenceRuntime {
             try FileManager.default.moveItem(at: file, to: root.appendingPathComponent("preserved.json"))
             try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
         }
-        try await Task.sleep(for: .milliseconds(30))
+        try await Task.sleep(for: holdsFirstGeneration && generatedCount == 1 ? .seconds(60) : .milliseconds(30))
         await onEvent(.text("A local test response"))
         await onEvent(.metrics(InferenceMetrics(tokens: 10, tokensPerSecond: 100, seconds: 0.1, activeBytes: 10, cacheBytes: 5)))
     }
