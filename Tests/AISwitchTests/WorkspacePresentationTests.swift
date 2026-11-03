@@ -272,6 +272,14 @@ final class WorkspacePresentationTests: XCTestCase {
         let content = try XCTUnwrap(window.contentView)
         // The minimum is usable workspace content; the native toolbar occupies additional height.
         let chrome = content.bounds.height - window.contentLayoutRect.height
+        // A small display (such as a CI runner's virtual screen) clamps the window, so the requested
+        // size can't be measured there. Skip only this size; the other sizes in the test still run.
+        let needed = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height + chrome)).size
+        if let screen = window.screen?.visibleFrame.size ?? NSScreen.main?.visibleFrame.size,
+           needed.width > screen.width || needed.height > screen.height {
+            print("Skipping \(name): needs \(Int(needed.width))×\(Int(needed.height)), screen offers \(Int(screen.width))×\(Int(screen.height))")
+            return
+        }
         window.setContentSize(.init(width: size.width, height: size.height + chrome))
         try await Task.sleep(for: .milliseconds(100))
         content.layoutSubtreeIfNeeded()
