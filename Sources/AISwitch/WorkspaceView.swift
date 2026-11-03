@@ -13,6 +13,7 @@ struct WorkspaceView: View {
     @State private var showClearHistory = false
     /// What changed keeps its place for the rest of a visit once it led, so reviewing does not move it away.
     @State private var changesLead = false
+    @AccessibilityFocusState(for: .voiceOver) private var readingFocus: WorkspaceLocation?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -20,6 +21,8 @@ struct WorkspaceView: View {
             List(model.visibleSections, selection: $model.section) { section in
                 Label(section.rawValue, systemImage: section.symbol).tag(section)
                     .padding(.vertical, 3)
+                    // List doesn't report choosing the row that is already selected; that shows all of it.
+                    .simultaneousGesture(TapGesture().onEnded { model.selectSection(section) })
             }
             .navigationTitle("AI Switch")
             .navigationSplitViewColumnWidth(min: 175, ideal: 195, max: 240)
@@ -48,6 +51,20 @@ struct WorkspaceView: View {
                     VStack(alignment: .leading, spacing: 28) {
                         heading
                         if !model.canWrite { RecoveryStorageNotice(model: model) }
+                        if let focus = model.focusedTarget {
+                            HStack(spacing: 16) {
+                                Button { model.goBack() } label: {
+                                    Label("Back to \(model.origin?.title ?? model.section.rawValue)", systemImage: "chevron.backward")
+                                }
+                                .keyboardShortcut("[", modifiers: .command)
+                                .help("Return to \(model.origin?.title ?? model.section.rawValue) (⌘[).")
+                                if model.origin?.section != model.section || model.origin?.focus != nil {
+                                    Button("Show all of \(model.section.rawValue)") { model.showFullSection() }
+                                        .help("Show the complete \(model.section.rawValue) section instead of \(focus.title).")
+                                }
+                            }
+                            .buttonStyle(.link)
+                        }
                         switch model.section {
                         case .overview: overview
                         case .discover: discovery
@@ -59,20 +76,10 @@ struct WorkspaceView: View {
                     .frame(maxWidth: 920, alignment: .leading).padding(28)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .id(model.section)
+                .id(location)
                 if !model.message.isEmpty {
                     Divider()
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: model.messageSeverity.symbol)
-                            .foregroundStyle(model.messageSeverity == .warning ? AnyShapeStyle(.orange) : model.messageSeverity == .failure ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                            .padding(.top, 2)
-                            .accessibilityLabel(model.messageSeverity == .failure ? "Failed" : model.messageSeverity == .warning ? "Warning" : model.messageSeverity == .success ? "Done" : "Status")
-                        Text(model.message).font(.callout).textSelection(.enabled)
-                        Spacer(minLength: 0)
-                        Button { model.message = "" } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.plain).accessibilityLabel("Dismiss message")
-                            .keyboardShortcut(.cancelAction).help("Dismiss message (Esc)")
-                    }.padding(14).background(.bar)
+                    StatusMessageView(model: model)
                 }
             }
             .navigationTitle(model.section.rawValue)
@@ -105,18 +112,20 @@ struct WorkspaceView: View {
         } message: { Text("The selected model's managed download and partial files will be deleted. You can download them again. Imported folders are excluded.") }
         .sheet(isPresented: Binding(get: { model.exportPreview != nil }, set: { if !$0 { model.exportPreview = nil } })) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Preview diagnostic export").font(.title2.bold())
-                Text("Includes dates, capability IDs, and outcomes. Excludes prompts, responses, paths, setting values, and detailed errors.")
+                Text("Preview diagnostic export").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text("Includes redacted operation dates, capability IDs, and outcomes. When available, also includes your reviewed AI setting values, provider and app identifiers, local user ID, and macOS version/build. Excludes prompts, responses, file paths, and detailed errors. Review the JSON before sharing.")
                 ScrollView { Text(model.exportPreview ?? "").font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 HStack {
                     Button("Cancel") { model.exportPreview = nil }
+                        .keyboardShortcut(.cancelAction)
                     Spacer()
                     Button("Save JSON…") {
                         if let text = model.exportPreview { model.saveText(text, name: "AI Switch diagnostics.json", type: .json) }
                         model.exportPreview = nil
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 }
             }.padding(24).frame(width: 640, height: 460)
+                .accessibilityAction(.escape) { model.exportPreview = nil }
         }
     }
 
@@ -125,9 +134,18 @@ struct WorkspaceView: View {
             Text(model.section == .overview ? "Understand this Mac" : model.section.rawValue)
                 .font(.largeTitle.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(model.focusedTarget.map { "\($0.title), \(model.section.rawValue)" }
+                    ?? (model.section == .overview ? "Understand this Mac" : model.section.rawValue))
+                .accessibilityFocused($readingFocus, equals: location)
+                // Only a new navigation location mounts this heading. Sampling and status updates
+                // retain the same location and must not pull VoiceOver away from the user's reading.
+                .onAppear { readingFocus = location }
+            // A focused task names itself on screen, matching what VoiceOver hears in the heading.
+            Text(model.focusedTarget.map { "\($0.title) · one part of \(model.section.rawValue)" } ?? subtitle)
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
+    private var location: WorkspaceLocation { model.location }
     private var subtitle: String {
         switch model.section {
         case .overview: return model.perspective == .advanced
@@ -142,13 +160,25 @@ struct WorkspaceView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
+            if model.nextStepLeads { WorkloadNextStep(model: model) }
+            switch model.focusedTarget {
+            case .memory?: MemoryMapView(model: model)
+            case .processes?: block("AI processes") { processReadings }
+            case .reclamation?: reclamation
+            default: overviewReadings
+            }
+        }
+    }
+
+    private var overviewReadings: some View {
+        VStack(alignment: .leading, spacing: 28) {
             // Pending changes lead; otherwise the map leads and the review status follows it.
             let lead = model.exposureReviewPending || changesLead
             if lead { WhatChangedView(model: model) }
             ExposureMapView(model: model)
             if !lead { WhatChangedView(model: model) }
             // While changes are pending, What changed owns the next step.
-            if model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
+            if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
             if model.perspective == .advanced { advancedOverview }
         }
         .onAppear { changesLead = model.takeChangesRequest() || model.exposureReviewPending }
@@ -163,25 +193,37 @@ struct WorkspaceView: View {
     /// Performance, process detail, reclamation, and the local workload: shown only in Advanced.
     @ViewBuilder private var advancedOverview: some View {
         MemoryMapView(model: model)
-        DisclosureGroup("All AI processes") {
-            VStack(alignment: .leading, spacing: 10) {
-                if model.processList.isEmpty {
-                    Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
-                        .foregroundStyle(.secondary)
-                } else {
+        DisclosureGroup("All AI processes") { processReadings }
+        reclamation
+        block("Your local workload") {
+            value("Inference", model.inferenceState)
+            if let name = model.loadedName { value("Loaded model", name) }
+            value("Idle-sleep assertion", model.hasAwakeAssertion ? "Active until generation ends" : "Not active")
+            Button("Open Local AI") { model.show(.localAI) }
+        }
+    }
+
+    private var processReadings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.processList.isEmpty {
+                Text("No catalogued processes in this sample. This does not prove AI features are disabled.")
+                    .foregroundStyle(.secondary)
+            } else {
                 Table(model.processList) {
                     TableColumn("Process", value: \.name).width(min: 170, ideal: 270)
                     TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(65)
                     TableColumn("Feature") { Text($0.feature.rawValue) }.width(min: 80, ideal: 120)
                     TableColumn("Footprint") { Text(model.footprint($0)).monospacedDigit() }.width(min: 85, ideal: 100)
                 }.frame(height: 230)
-                }
-                Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Darwin process APIs, host memory statistics, and top · Known process catalog · Missing readings remain unavailable")
-                    .font(.caption).foregroundStyle(.secondary)
-            }.padding(.top, 8)
-        }
+            }
+            Text("Process footprints describe observed memory use. They do not prove that an AI request is active or that a feature is disabled.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Darwin process APIs, host memory statistics, and top · Known process catalog · Missing readings remain unavailable")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(.top, 8)
+    }
+
+    private var reclamation: some View {
         block("Request helper reclamation") {
             Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
             let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
@@ -189,19 +231,12 @@ struct WorkspaceView: View {
             ForEach(targets) { target in
                 value(target.name, model.footprint(target))
             }
-            Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
-                .disabledReason(targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
+            Button("Review and Reclaim…") { showReclaim = true }.disabled(because: targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
             ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
                 Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }
             Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
                 .font(.caption).foregroundStyle(.secondary)
-        }
-        block("Your local workload") {
-            value("Inference", model.inferenceState)
-            if let name = model.loadedName { value("Loaded model", name) }
-            value("Idle-sleep assertion", model.hasAwakeAssertion ? "Active until generation ends" : "Not active")
-            Button("Open Local AI") { model.show(.localAI) }
         }
     }
 
@@ -229,7 +264,7 @@ struct WorkspaceView: View {
                             if let url = capability.sourceURL { Link("Read source documentation", destination: url) }
                         }.font(.callout).foregroundStyle(.secondary).padding(.top, 8)
                     }
-                    Button("Open \(capability.destination)") { model.show(WorkspaceSection(rawValue: capability.destination) ?? .overview) }
+                    Button(capability.actionTitle) { model.openCapability(capability) }
                     Divider().padding(.top, 8)
                 }
             }
@@ -237,27 +272,23 @@ struct WorkspaceView: View {
     }
 
     private var privacy: some View {
+        Group {
+            switch model.focusedTarget {
+            case .settingsPane(let pane)?: SettingsMapView(model: model, focusedPane: pane)
+            case .aiSettings?: SettingsMapView(model: model)
+            case .siri?: siriControl
+            case .permissions?: privacyPermissions
+            default: allPrivacy
+            }
+        }
+    }
+
+    private var allPrivacy: some View {
         VStack(alignment: .leading, spacing: 28) {
             SettingsMapView(model: model)
             AssetFoldersView(model: model)
-            // Siri's reading lives in the map; this block keeps only the control.
-            block("Siri") {
-                Text("Experimental preference control with recorded original and verified readback. Uses your user account and restarts Siri.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Button("Set Siri Preference \(model.snapshot?.siri == true ? "Off" : "On")…") {
-                    siriTarget = !(model.snapshot?.siri ?? false)
-                    showSiri = true
-                }
-                    .disabled(!model.canAct || model.snapshot?.siri == nil || !model.recoveryRecords.isEmpty)
-                    .disabledReason(!model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
-                        : model.snapshot?.siri == nil ? "The Siri preference reads as Unknown, so no change can be prepared."
-                        : model.canAct ? nil : unavailableReason)
-                if !model.recoveryRecords.isEmpty { Button("Review existing change first") { model.section = .history } }
-            }
-            block("Mac privacy permissions") {
-                Text("Use Apple's interface to review app access to protected data. AI Switch does not infer other apps' permissions or network behavior.")
-                Button("Open Privacy & Security…") { model.openSettings(privacy: true) }
-            }
+            siriControl
+            privacyPermissions
             block("AI Switch data") {
                 Text("What AI Switch keeps, and where it goes.").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 14) {
@@ -278,17 +309,62 @@ struct WorkspaceView: View {
         }
     }
 
+    private var siriControl: some View {
+        block("Siri") {
+            if model.focusedTarget == .siri { value("Observed preference", ExposureMapView.onOff(model.snapshot?.siri)) }
+            Text("Experimental preference control with recorded original and verified readback. Uses your user account and restarts Siri.")
+                .font(.callout).foregroundStyle(.secondary)
+            Button("Set Siri Preference \(model.snapshot?.siri == true ? "Off" : "On")…") {
+                siriTarget = !(model.snapshot?.siri ?? false)
+                showSiri = true
+            }
+            .disabled(because: !model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
+                : model.snapshot?.siri == nil ? "The Siri preference reads as Unknown, so no change can be prepared."
+                : model.canAct ? nil : unavailableReason)
+            if !model.recoveryRecords.isEmpty { Button("Review existing change first") { model.show(.history) } }
+        }
+    }
+
+    private var privacyPermissions: some View {
+        block("Mac privacy permissions") {
+            Text("Use Apple's interface to review app access to protected data. AI Switch does not infer other apps' permissions or network behavior.")
+            Button("Open Privacy & Security…") { model.openSettings(privacy: true) }
+        }
+    }
+
     private var inference: some View {
+        Group {
+            if model.focusedTarget == .keepAwake {
+                block("Keep awake during generation") { keepAwakeControls }
+                    .disabled(because: model.mutationDisabledReason)
+            } else {
+                fullInference
+            }
+        }
+    }
+
+    private var keepAwakeControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("Prevent idle system sleep during generation", isOn: $model.keepAwake)
+            Text("The idle-sleep assertion lasts only for generation. Stop waits for runtime work to settle before releasing it. Display sleep, explicit sleep, and lid-close sleep still apply; battery use may increase.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var fullInference: some View {
         VStack(alignment: .leading, spacing: 28) {
             if let reason = NativeRuntime.readiness { Label(reason, systemImage: "exclamationmark.triangle") }
+            // Active work or quitting blocks every model action; said once here. A storage failure already
+            // has its notice above, and preconditions such as "Unload first" stay in tooltips (design D10).
+            if model.canWrite, let reason = model.mutationDisabledReason { Label(reason, systemImage: "exclamationmark.circle") }
             block("Model library") {
                 Picker("Model", selection: $model.selectedModelID) {
                     ForEach(ModelDescriptor.catalog) { item in Text(item.name).tag(item.id) }
-                }.frame(maxWidth: 360, alignment: .leading).disabled(!model.canAct || model.loadedName != nil)
+                }.frame(maxWidth: 360, alignment: .leading).disabled(because: model.modelSelectionDisabledReason)
                     .onChange(of: model.selectedModelID) { _, _ in model.selectCatalogModel() }
                 if let name = model.importedName {
                     value("Imported folder", name)
-                    Button("Use selected catalog model") { model.selectCatalogModel() }.disabled(!model.canAct || model.loadedName != nil)
+                    Button("Use selected catalog model") { model.selectCatalogModel() }.disabled(because: model.modelSelectionDisabledReason)
                 } else if let item = model.selectedModel {
                     Text(item.note).font(.callout).foregroundStyle(.secondary)
                     Text("\(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)) download · \(item.license) · Pinned revision \(item.revision.prefix(12))")
@@ -296,7 +372,7 @@ struct WorkspaceView: View {
                     Link("Model source and terms", destination: URL(string: "https://huggingface.co/\(item.id)/tree/\(item.revision)")!)
                 }
                 modelActions
-                if !model.canLoad, model.loadedName == nil, !model.busy, NativeRuntime.readiness == nil {
+                if model.canAct, !model.canLoad, model.loadedName == nil, NativeRuntime.readiness == nil {
                     Text("Download or import a model to enable loading.").font(.caption).foregroundStyle(.secondary)
                 }
                 if model.inferencePhase == .downloading {
@@ -310,7 +386,7 @@ struct WorkspaceView: View {
                         AdaptiveActions {
                             SettingsLink { Text("Change in Settings…") }
                             Button("Remove Selected Download…", role: .destructive) { showDelete = true }
-                                .disabled(!model.canAct || model.loadedName != nil || model.importedName != nil)
+                                .disabled(because: model.modelRemovalDisabledReason)
                         }
                     }.padding(.top, 8)
                 }
@@ -341,10 +417,8 @@ struct WorkspaceView: View {
                 Text("Lower temperature reduces randomness. Top-p limits the token sampling pool. Settings apply to the next turn; seed 42 and a 4,096-token rotating cache bound this preview's workflow.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start each generation with fresh context", isOn: $model.freshContext)
-                Toggle("Prevent idle system sleep during generation", isOn: $model.keepAwake)
-                Text("The idle-sleep assertion lasts only for generation. Stop waits for runtime work to settle before releasing it. Display sleep, explicit sleep, and lid-close sleep still apply; battery use may increase.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }.disabled(!model.canAct)
+                keepAwakeControls
+            }.disabled(because: model.mutationDisabledReason)
             if model.loadedName == nil, model.transcript.isEmpty, model.runs.isEmpty {
                 LocalAIPlanView(model: model)
             } else {
@@ -378,14 +452,12 @@ struct WorkspaceView: View {
                     Text("Prompt").font(.callout.weight(.medium))
                     TextEditor(text: $model.prompt).font(.body).frame(height: 90)
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                        .accessibilityLabel("Prompt").disabled(!model.canGenerate)
+                        .accessibilityLabel("Prompt").disabled(because: model.generationDisabledReason)
                     SplitActions {
                         Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
                             .keyboardShortcut(.return, modifiers: [.command])
-                            .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .disabledReason(model.loadedName == nil ? "Load a model first."
-                            : !model.canGenerate ? unavailableReason
-                            : model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a prompt first." : nil)
+                            .disabled(because: model.generationDisabledReason
+                            ?? (model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a prompt first." : nil))
                         Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
                     } trailing: {
                         Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
@@ -398,27 +470,26 @@ struct WorkspaceView: View {
     }
 
     private var unavailableReason: String {
-        model.canWrite ? "Unavailable while other work is running." : "Unavailable because recovery storage cannot record new changes."
+        model.mutationDisabledReason ?? "This action is unavailable."
     }
 
     /// One prominent model action, following readiness: Download → Load → (loaded) Unload.
     @ViewBuilder private var modelActions: some View {
         AdaptiveActions {
             if model.loadedName != nil {
-                Button("Unload") { model.unload() }.disabled(!model.canRelease)
+                Button("Unload") { model.unload() }.disabled(because: model.canRelease ? nil : "Wait for active work to settle before unloading.")
             } else if model.canLoad {
                 Button("Load Model") { model.loadModel() }.buttonStyle(.borderedProminent)
                 if model.importedName == nil {
-                    Button("Verify Files") { model.downloadModel() }.disabled(!model.canAct)
+                    Button("Verify Files") { model.downloadModel() }.disabled(because: model.mutationDisabledReason)
                 }
-                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
+                Button("Import Folder…") { model.importModel() }.disabled(because: model.modelSelectionDisabledReason)
             } else {
                 Button(model.selectedModel.map { "Download (\(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file)))" } ?? "Download") {
                     model.downloadModel()
                 }.buttonStyle(.borderedProminent)
-                    .disabled(!model.canAct || model.importedName != nil || NativeRuntime.readiness != nil)
-                    .disabledReason(NativeRuntime.readiness ?? (model.importedName != nil ? "An imported folder is selected. Use the catalog model to download." : model.canAct ? nil : unavailableReason))
-                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
+                    .disabled(because: NativeRuntime.readiness ?? (model.importedName != nil ? "An imported folder is selected. Use the catalog model to download." : model.canAct ? nil : unavailableReason))
+                Button("Import Folder…") { model.importModel() }.disabled(because: model.modelSelectionDisabledReason)
             }
         }
     }
@@ -492,9 +563,12 @@ struct WorkspaceView: View {
             if record.capability == "siri.preference", record.state.needsRecovery {
                 AdaptiveActions {
                     Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
+                        .disabled(because: model.mutationDisabledReason)
                     Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
+                        .disabled(because: model.mutationDisabledReason)
+                    // Only opens System Settings, so it stays available as the manual route (design D9).
                     Button("Open Settings…") { model.openSettings() }
-                }.disabled(!model.canAct)
+                }
             }
         }
         .padding(.bottom, 14)
@@ -564,54 +638,76 @@ struct MenuSummary: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("AI Switch").font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if let date = model.snapshot?.date, model.exposure != nil {
-                    Text("Observed \(date.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("AI Switch").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if let date = model.snapshot?.date, model.exposure != nil {
+                        Text("Observed \(date.formatted(date: .omitted, time: .shortened))").font(.caption)
+                    }
                 }
-            }
-            if let exposure = model.exposure {
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(ReachSource.all(exposure, warning: model.warning)) { MiniReachRow(source: $0) }
+                VStack(alignment: .leading, spacing: 10) {
+                    if let exposure = model.exposure {
+                        ForEach(ReachSource.all(exposure, warning: model.warning)) { MiniReachRow(source: $0) }
+                    } else {
+                        ProgressView { Text("Reading observed AI settings…").foregroundStyle(.primary) }.controlSize(.small)
+                    }
+                    let changes = model.exposureChanges.count
+                    if changes > 0 {
+                        Button { model.requestChangesOnOverview(); openWorkspace() } label: {
+                            Label(changes == 1 ? "1 change since your last review" : "\(changes) changes since your last review", systemImage: "arrow.triangle.2.circlepath")
+                        }.buttonStyle(.link).font(.callout)
+                    }
                 }
-            } else {
-                ProgressView("Reading observed AI settings…").controlSize(.small)
-            }
-            let changes = model.exposureChanges.count
-            if changes > 0 {
-                Button { model.section = .overview; openWorkspace() } label: {
-                    Label(changes == 1 ? "1 change since your last review" : "\(changes) changes since your last review", systemImage: "arrow.triangle.2.circlepath")
-                }.buttonStyle(.link).font(.callout)
             }
             Divider()
-            if model.perspective == .advanced {
-                if let snapshot = model.snapshot, snapshot.systemFootprints {
-                    MiniMemoryBar(snapshot: snapshot)
-                } else {
-                    Text("Measuring helper memory…").font(.caption).foregroundStyle(.secondary)
+            if model.perspective == .advanced || model.loadedName != nil || model.busy || model.hasAwakeAssertion || !model.recoveryRecords.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !model.recoveryRecords.isEmpty {
+                        Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout)
+                    }
+                    if model.perspective == .advanced {
+                        if let snapshot = model.snapshot, snapshot.systemFootprints {
+                            MiniMemoryBar(snapshot: snapshot)
+                        } else {
+                            Text("Measuring helper memory…").font(.caption)
+                        }
+                    }
+                    if model.perspective == .advanced || model.loadedName != nil || model.busy {
+                        Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
+                    if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
+                        Button("Stop Work") { model.stop() }.disabled(because: model.inferencePhase == .stopping ? "Waiting for runtime work to settle." : nil)
+                    }
                 }
             }
-            if !model.recoveryRecords.isEmpty { Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout) }
-            if model.perspective == .advanced || model.loadedName != nil || model.busy {
-                Text(model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState).font(.callout)
+            VStack(spacing: 8) {
+                Button { openWorkspace() } label: {
+                    Text("Open AI Switch").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent).controlSize(.large)
+                    .help("Open the full AI Switch workspace.")
+                HStack(spacing: 8) {
+                    Button { model.show(.privacy); openWorkspace() } label: { MenuActionLabel("Privacy").frame(maxWidth: .infinity) }
+                        .help("Review AI settings and what this app stores.")
+                    if model.perspective == .advanced {
+                        Button { model.show(.localAI); openWorkspace() } label: { MenuActionLabel("Local AI").frame(maxWidth: .infinity) }
+                            .help("Prepare and run a local model.")
+                    }
+                    Button { model.show(.history); openWorkspace() } label: { MenuActionLabel("History").frame(maxWidth: .infinity) }
+                        .help("Review recorded operations and recovery options.")
+                }.buttonStyle(.borderless).font(.callout)
             }
-            if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
-            if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
-                Button("Stop Work") { model.stop() }.disabled(model.inferencePhase == .stopping)
-            }
-            Button("Open AI Switch") { openWorkspace() }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+            Divider()
             HStack {
-                Button("Privacy") { model.section = .privacy; openWorkspace() }
-                if model.perspective == .advanced { Button("Local AI") { model.show(.localAI); openWorkspace() } }
-                Button("History") { model.section = .history; openWorkspace() }
-            }.font(.callout)
-            HStack {
-                SettingsLink { Text("Settings…") }
+                SettingsLink { MenuActionLabel("Settings…") }
+                    .help("Open AI Switch settings (⌘,).")
                 Spacer()
-                Button("Quit") { model.requestQuit() }
-            }.font(.callout)
+                Button { model.requestQuit() } label: { MenuActionLabel("Quit") }
+            }.buttonStyle(.borderless).font(.callout)
         }.padding(18).frame(width: 350)
         .onAppear {
             let open = openWindow
@@ -621,5 +717,17 @@ struct MenuSummary: View {
     private func openWorkspace() {
         openWindow(id: "workspace")
         NSApp.activate()
+    }
+}
+
+/// Native borderless controls stay readable when enabled and retain their disabled distinction.
+private struct MenuActionLabel: View {
+    let title: LocalizedStringKey
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        Text(title).foregroundStyle(isEnabled ? Color.primary : Color.secondary)
     }
 }

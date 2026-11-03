@@ -33,13 +33,28 @@ final class AppModelTests: XCTestCase {
         model.loadModel()
         try await wait { !model.busy }
         XCTAssertEqual(model.loadedName, "model")
+        XCTAssertNil(model.generationDisabledReason)
+        XCTAssertTrue(model.libraryDisabledReason?.contains("Unload") == true)
+        XCTAssertTrue(model.modelSelectionDisabledReason?.contains("Unload") == true)
+        // A loaded model is a precondition for some controls, not a blocking state: no blocking line (design D10).
+        XCTAssertNil(model.mutationDisabledReason)
+        XCTAssertNil(model.permissionDisabledReason)
         model.prompt = "Hello 世界 👋 مرحبا"
         model.generate()
         // A second submission while preparation is awaiting disk must not be admitted.
+        XCTAssertTrue(model.repeatPromptDisabledReason?.contains("Wait for active work") == true)
+        XCTAssertTrue(model.repeatConditionsDisabledReason?.contains("Wait for active work") == true)
         model.generate()
         try await wait { !model.busy }
         XCTAssertFalse(model.canWrite)
         XCTAssertFalse(model.canAct)
+        XCTAssertTrue(model.repeatPromptDisabledReason?.contains("Recovery storage") == true)
+        XCTAssertTrue(model.repeatConditionsDisabledReason?.contains("Recovery storage") == true)
+        XCTAssertTrue(model.permissionDisabledReason?.contains("Recovery storage") == true)
+        // Settings points below to its own Data and recovery section; the workspace points to Settings (design D11).
+        XCTAssertTrue(model.permissionDisabledReason?.hasSuffix("See Data and recovery below.") == true)
+        XCTAssertTrue(model.libraryDisabledReason?.hasSuffix("See Data and recovery below.") == true)
+        XCTAssertTrue(model.mutationDisabledReason?.hasSuffix("Review Data and recovery in Settings.") == true)
         XCTAssertTrue(model.canRelease)
         let count = await runtime.generatedCount
         let sawIntent = await runtime.sawPreparedIntent
@@ -100,7 +115,9 @@ final class AppModelTests: XCTestCase {
         model.importModel(from: fixture); try await wait { !model.busy }
         model.loadModel(); try await wait { !model.busy }
         model.prompt = "Keep this draft if preparation is stopped"
-        model.generate(); model.stop()
+        model.generate()
+        XCTAssertTrue(model.nextStepLeads, "Active preparation must surface its action before the Overview map")
+        model.stop()
         try await wait { !model.busy }
         XCTAssertEqual(model.prompt, "Keep this draft if preparation is stopped")
         XCTAssertTrue(model.transcript.isEmpty)

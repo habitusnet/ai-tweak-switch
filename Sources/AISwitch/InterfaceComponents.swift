@@ -1,5 +1,37 @@
 import SwiftUI
 
+/// Joins complete spoken clauses without introducing doubled sentence punctuation.
+enum AccessibilityText {
+    static func sentences(_ parts: [String?]) -> String {
+        parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .reduce("") { text, part in
+                guard !text.isEmpty else { return part }
+                return text + (text.last.map { ".!?…".contains($0) } == true ? " " : ". ") + part
+            }
+    }
+}
+
+/// Shared visual feedback. Announcements belong to AppModel so multiple windows don't repeat them.
+struct StatusMessageView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: model.messageSeverity.symbol)
+                .foregroundStyle(model.messageSeverity == .warning ? AnyShapeStyle(.orange) : model.messageSeverity == .failure ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .padding(.top, 2)
+                .accessibilityLabel(model.messageSeverity == .failure ? "Failed" : model.messageSeverity == .warning ? "Warning" : model.messageSeverity == .success ? "Done" : "Status")
+            // Don't force vertical fixedSize here: it once inflated the workspace's minimum height.
+            Text(model.message).font(.callout).textSelection(.enabled)
+            Spacer(minLength: 0)
+            Button { model.message = "" } label: { Image(systemName: "xmark") }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss message")
+                .keyboardShortcut(.cancelAction).help("Dismiss message (Esc)")
+        }.padding(14).background(.bar)
+    }
+}
+
 /// A reading keeps its label/value pairing in both the visual and accessibility trees.
 struct EvidenceValue: View {
     let label: String
@@ -45,8 +77,10 @@ struct SplitActions<Leading: View, Trailing: View>: View {
 }
 
 extension View {
-    /// Explains why a control is unavailable, as a tooltip and a VoiceOver hint. Pass nil when it is available.
-    @ViewBuilder func disabledReason(_ reason: String?) -> some View {
-        if let reason { help(reason).accessibilityHint(reason) } else { self }
+    /// Disables a control exactly when there is a reason, and gives that reason as a tooltip and a VoiceOver
+    /// hint. One value drives both, so a control can't be disabled without saying why. No branch: an
+    /// enabled control keeps the same view identity, and an empty help or hint string shows nothing.
+    func disabled(because reason: String?) -> some View {
+        disabled(reason != nil).help(reason ?? "").accessibilityHint(reason ?? "")
     }
 }

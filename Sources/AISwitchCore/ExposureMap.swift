@@ -32,15 +32,16 @@ public struct ExposureState: Codable, Equatable, Sendable {
     /// Names of the AI asset folders that can be listed on disk; nil when the folder can't be listed.
     public var assetFolders: [String]?
     public var assetFolderCount: Int? { assetFolders?.count }
-    /// Asset types whose download server a profile forces elsewhere, which stops them downloading.
-    public var downloadOverrides: [String]
+    /// Asset types whose download server a profile forces elsewhere, which stops them downloading;
+    /// nil when the asset folders can't be listed, since the asset types to check come from that listing.
+    public var downloadOverrides: [String]?
     /// RemoveMacAI's own forced marker. It names the tool's profile; it doesn't prove who installed it.
     public var removeMacAIMarker: Bool
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
                 blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolders: [String]? = nil,
-                downloadOverrides: [String] = [], removeMacAIMarker: Bool = false) {
+                downloadOverrides: [String]? = [], removeMacAIMarker: Bool = false) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
@@ -79,7 +80,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
             Row(readerID: .siriAIBeta, label: "Siri AI (Beta)", value: ExposureReader.betaLabel(siriAIBeta, installed: siriAIAppInstalled), nested: false),
             Row(readerID: .profileRestrictions, label: "Restricted by a configuration profile", value: blockedByProfile.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
             Row(readerID: .downloadOverrides, label: "Download server set by a profile",
-                value: downloadOverrides.isEmpty ? "None" : downloadOverrides.joined(separator: ", "), nested: false),
+                value: downloadOverrides.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
             Row(readerID: .removeMacAIMarker, label: "RemoveMacAI marker", value: removeMacAIMarker ? "Found" : "None", nested: false),
         ]
         var outside = [Row(readerID: .providers, label: "Outside AI providers",
@@ -302,7 +303,7 @@ public enum ExposureReader {
             dictation: boolean(value("Dictation Enabled", in: SystemSettings.siriDomain)),
             siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)),
             assetFolders: folders,
-            downloadOverrides: downloadOverrides(assetFolders: folders ?? []) { key in
+            downloadOverrides: downloadOverrides(assetFolders: folders) { key in
                 let id = mobileAssetDomain as CFString
                 CFPreferencesAppSynchronize(id)
                 return CFPreferencesAppValueIsForced(key as CFString, id)
@@ -321,8 +322,8 @@ public enum ExposureReader {
 
     /// Asset types, by short name, whose `DownloadServerBaseURLOverride-<asset type>` key a profile forces.
     /// Keys are derived from the folders on disk; only forced keys count, and their values are never read.
-    public static func downloadOverrides(assetFolders: [String], isForced: (String) -> Bool) -> [String] {
-        assetFolders.compactMap { folder in
+    public static func downloadOverrides(assetFolders: [String]?, isForced: (String) -> Bool) -> [String]? {
+        assetFolders?.compactMap { folder in
             let assetType = folder.replacingOccurrences(of: "_", with: ".")
             guard isForced("DownloadServerBaseURLOverride-" + assetType) else { return nil }
             return assetShortName(folder)
@@ -368,7 +369,10 @@ public enum ExposureReader {
 
     /// A Boolean preference value; numbers other than 0 and 1 and every other type are nil.
     static func boolean(_ value: Any?) -> Bool? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() || [0, 1].contains(number.intValue) else { return nil }
+        // intValue truncates (0.5 → 0), so a fraction would pass a [0, 1] check and read as true.
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) == CFBooleanGetTypeID() || Int(exactly: number.doubleValue).map({ [0, 1].contains($0) }) == true
+        else { return nil }
         return number.boolValue
     }
 
@@ -623,7 +627,13 @@ public struct ExposureAlertGate: Codable, Equatable, Sendable {
         return Output(changes: announce, warnAIOn: aiOnStreak == 2)
     }
 
-    /// Records that these changes were delivered, so they are not announced again before the review.
+    /// The changes to post in a notification. When the AI-On warning was just posted it already covers
+    /// Apple Intelligence, so that reader's change is left out; matched by reader, not by display text.
+    public static func changesToPost(_ changes: [ExposureChange], warned: Bool) -> [ExposureChange] {
+        warned ? changes.filter { ExposureReaderID.v1(label: $0.label) != .appleIntelligence } : changes
+    }
+
+    /// Records that these changes were tried, so they are not announced again before the review.
     public mutating func didAnnounce(_ changes: [ExposureChange]) { announced.insert(Self.signature(changes)) }
 
     /// Mark as Reviewed starts over; the AI-On warning does not depend on the review.
