@@ -108,8 +108,20 @@ final class AppModel: ObservableObject {
         }
     }
     var visibleSections: [WorkspaceSection] { perspective.sections }
-    @Published private(set) var exposure: ExposureState?
-    @Published private(set) var exposureBaseline: ExposureBaseline?
+    @Published private(set) var exposure: ExposureState? { didSet { compareExposure() } }
+    @Published private(set) var exposureBaseline: ExposureBaseline? { didSet { compareExposure() } }
+    /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
+    /// Computed once per new reading or review, because views read it many times per render.
+    private(set) var exposureChanges: [ExposureChange] = []
+    /// Readers whose rows the saved review didn't include, so they aren't compared until the next review.
+    private(set) var uncomparedReaders: Set<ExposureReaderID> = []
+
+    private func compareExposure() {
+        guard let exposure, let exposureBaseline else { exposureChanges = []; uncomparedReaders = []; return }
+        let rows = exposure.rows
+        exposureChanges = ExposureChange.between(exposureBaseline, current: rows)
+        uncomparedReaders = ExposureChange.uncompared(exposureBaseline, current: rows)
+    }
     /// Set when a saved review exists but cannot be trusted; changes are not listed until the user reviews again.
     @Published private(set) var exposureBaselineProblem: String?
     @Published private(set) var baselineRecordedThisSession = false
@@ -261,9 +273,11 @@ final class AppModel: ObservableObject {
         if let data = defaults.data(forKey: "exposureAlertGate"), let gate = try? JSONDecoder().decode(ExposureAlertGate.self, from: data) {
             alertGate = gate
         } else if let signature = defaults.string(forKey: "notifiedExposureChanges") {
+            // Save the migrated gate before removing the legacy key, so a relaunch can't notify the same set again.
             alertGate = ExposureAlertGate(announced: [signature])
+            if let data = try? JSONEncoder().encode(alertGate) { defaults.set(data, forKey: "exposureAlertGate") }
         }
-        defaults.removeObject(forKey: "notifiedExposureChanges")
+        if defaults.data(forKey: "exposureAlertGate") != nil { defaults.removeObject(forKey: "notifiedExposureChanges") }
         perspective = Perspective(rawValue: defaults.string(forKey: "perspective") ?? "") ?? .standard
         libraryRoot = defaults.url(forKey: "modelLibrary")
             ?? journalDirectory.appendingPathComponent("Models", isDirectory: true)
@@ -526,12 +540,6 @@ final class AppModel: ObservableObject {
         return snapshot?.systemFootprints == false && value.unavailable > 0 ? "Measuring…" : value.summary
     }
 
-    /// Readers whose rows the saved review didn't include, so they aren't compared until the next review.
-    var uncomparedReaders: Set<ExposureReaderID> {
-        guard let exposure, let exposureBaseline else { return [] }
-        return ExposureChange.uncompared(exposureBaseline, current: exposure.rows)
-    }
-
     /// Display labels of the readings not compared yet, in map order.
     var uncomparedLabels: [String] {
         let readers = uncomparedReaders
@@ -572,12 +580,6 @@ final class AppModel: ObservableObject {
     func takeChangesRequest() -> Bool {
         defer { changesRequested = false }
         return changesRequested
-    }
-
-    /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
-    var exposureChanges: [ExposureChange] {
-        guard let exposure, let exposureBaseline else { return [] }
-        return ExposureChange.between(exposureBaseline, current: exposure.rows)
     }
 
     struct ExposureChangeGroup: Equatable {

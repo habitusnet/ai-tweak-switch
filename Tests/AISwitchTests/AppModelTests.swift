@@ -13,6 +13,9 @@ final class AppModelTests: XCTestCase {
         defaults.set("Siri=On", forKey: "notifiedExposureChanges")
         _ = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         XCTAssertNil(defaults.string(forKey: "notifiedExposureChanges"))
+        // The migrated gate is saved at once, so quitting before the next announcement can't lose it.
+        let saved = try? JSONDecoder().decode(ExposureAlertGate.self, from: defaults.data(forKey: "exposureAlertGate") ?? Data())
+        XCTAssertEqual(saved, ExposureAlertGate(announced: ["Siri=On"]))
         var gate = ExposureAlertGate(announced: ["Siri=On"])
         let siri = [ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")]
         _ = gate.step(aiOn: false, changes: siri)
