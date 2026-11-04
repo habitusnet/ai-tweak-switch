@@ -139,6 +139,7 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(profileProvenance { $0.blockedByProfile = ["Genmoji"] }["Restricted by a configuration profile"], .profile)
         XCTAssertEqual(profileProvenance { $0.removeMacAIMarker = true }["RemoveMacAI marker"], .profile)
         XCTAssertEqual(profileProvenance { $0.removeMacAIMarker = false }["RemoveMacAI marker"], .observed)
+        XCTAssertEqual(profileProvenance { $0.removeMacAIMarker = nil }["RemoveMacAI marker"], .unknown)
     }
 
     func testNotificationClickBeforeTheWindowExistsLeadsWithChangesAndReviewsNothing() async throws {

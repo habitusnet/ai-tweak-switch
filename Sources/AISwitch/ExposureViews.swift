@@ -248,8 +248,10 @@ struct ProfileRestrictions: View {
             ExposureRow(label: label, value: overrides.map { ExposureReader.assetFolderNames[$0] ?? $0 }.joined(separator: ", "),
                         changed: changed.contains(label), provenance: .profile)
         }
-        if showsRows, exposure.removeMacAIMarker {
-            ExposureRow(label: "RemoveMacAI marker", value: "Found", changed: changed.contains("RemoveMacAI marker"), provenance: .profile)
+        if showsRows, exposure.removeMacAIMarker != false {
+            let found = exposure.removeMacAIMarker == true
+            ExposureRow(label: "RemoveMacAI marker", value: found ? "Found" : "Unknown", changed: changed.contains("RemoveMacAI marker"),
+                        provenance: found ? .profile : .unknown)
         }
     }
 }
@@ -952,11 +954,13 @@ struct SettingsMapView: View {
                 }
                 // An Unknown reading (folders not listable) is shown with the other rows above.
                 if exposure.downloadOverrides?.isEmpty == true {
-                    SettingRow(label: "Download server set by a profile", value: "None", provenance: .observed, changed: false)
+                    let label = "Download server set by a profile"
+                    SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
                 }
-                if !exposure.removeMacAIMarker {
-                    SettingRow(label: "RemoveMacAI marker", value: "None", provenance: .observed, changed: false)
-                } else {
+                if exposure.removeMacAIMarker == false {
+                    let label = "RemoveMacAI marker"
+                    SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
+                } else if exposure.removeMacAIMarker == true {
                     Text("The marker names RemoveMacAI's own profile; it doesn't show who installed it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

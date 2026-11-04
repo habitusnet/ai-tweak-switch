@@ -261,7 +261,7 @@ Implemented Command-[ for focused Back navigation, a VoiceOver heading-focus req
 
 ### Second design review and eng re-review — 2026-11-03
 
-Implemented on `build-12-settings-map` (uncommitted):
+Implemented on `build-12-settings-map` and merged in PR #6:
 - **From the 2026-11-01 eng review:**
   - Change sets and the Apple Intelligence warning are tried once per set or macOS version, and the warning's overlap is filtered by reader (`ExposureAlertGate.changesToPost`).
   - The download-server reading is Unknown when folders can't be listed.
@@ -273,3 +273,20 @@ Implemented on `build-12-settings-map` (uncommitted):
 Open gates:
 - Packaged-app check that an enabled `disabled(because:)` control shows no tooltip and VoiceOver reads no hint (eng T4, VALIDATION.md).
 - VoiceOver and keyboard pass at 840 × 610: ⌘[ Back, sidebar arrow keys with the new tap gesture, Open Settings… while recovery storage can't be written, and the profile provenance caption (design T9).
+
+### Build 12 code review follow-up — 2026-11-04
+
+A high-effort code review of PR #6 (diff `8ea7481...a340803`) reported 10 unverified findings. Each was checked against the code before any change:
+- **Fixed:**
+  - The build 11 notification signature is saved into the alert gate before the legacy key is removed.
+  - The menu bar icon wires workspace opening at launch, so a notification click opens a window even if none has appeared yet.
+  - A forced RemoveMacAI marker that isn't a Boolean reads Unknown.
+  - Privacy's "None" profile rows carry Changed tags.
+  - What changed keeps its lead for the whole Overview visit.
+  - Changes and uncompared readers are computed once per reading or review, and the MobileAsset domain is synchronized once per refresh.
+  - CLAUDE.md now describes the version 2 baseline fields.
+- **Not changed:**
+  - Download-override keys. The finding was a false positive: RemoveMacAI's `Catalog.swift` uses dotted asset types such as `com.apple.MobileAsset.UAF.FM.GenerativeModels`, which is what the underscore-to-dot mapping produces.
+  - Carrying reader IDs on `ExposureChange`. Removed rows exist only as baseline labels, so the label mapping stays until a baseline format change.
+  - Pane deep links for Notifications and Privacy & Security. Decision 2A requires verifying each pane on the running macOS first; that remains a manual gate.
+- **Not verified:** the notification-click and What changed placement fixes are view-level and need a manual check in the packaged app.

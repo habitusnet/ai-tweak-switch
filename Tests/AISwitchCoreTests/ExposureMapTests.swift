@@ -508,6 +508,15 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertNil(ExposureReader.downloadOverrides(assetFolders: nil) { _ in true })
         state.downloadOverrides = nil
         XCTAssertEqual(state.observations.first { $0.label == "Download server set by a profile" }?.value, "Unknown")
+        // RemoveMacAI's own key format (Catalog.swift): every asset type is dotted, so FM_GenerativeModels maps to FM.GenerativeModels.
+        // A forced marker counts only when it is a Boolean; any other forced value is Unknown, never None.
+        XCTAssertEqual(ExposureReader.removeMacAIMarker(isForced: true, value: true), true)
+        XCTAssertEqual(ExposureReader.removeMacAIMarker(isForced: true, value: false), false)
+        XCTAssertNil(ExposureReader.removeMacAIMarker(isForced: true, value: "yes"))
+        XCTAssertNil(ExposureReader.removeMacAIMarker(isForced: true, value: 2))
+        XCTAssertEqual(ExposureReader.removeMacAIMarker(isForced: false, value: "yes"), false)
+        state.removeMacAIMarker = nil
+        XCTAssertEqual(state.observations.first { $0.label == "RemoveMacAI marker" }?.value, "Unknown")
     }
 
     func testBuild11ProfileLabelIsRenamedNotChanged() throws {

@@ -181,7 +181,13 @@ struct WorkspaceView: View {
             if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
             if model.perspective == .advanced { advancedOverview }
         }
-        .onAppear { changesLead = model.takeChangesRequest() || model.exposureReviewPending }
+        // The view remounts on every location change, including a perspective switch or Back, so keep the
+        // lead for the rest of the Overview visit and drop it only when the user leaves Overview.
+        .onAppear {
+            let requested = model.takeChangesRequest()
+            changesLead = requested || model.exposureReviewPending || changesLead
+        }
+        .onDisappear { if model.section != .overview { changesLead = false } }
         .onChange(of: model.exposureReviewPending) { _, pending in
             if pending { changesLead = true }
         }

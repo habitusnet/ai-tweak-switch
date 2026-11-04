@@ -48,10 +48,28 @@ struct AISwitchApp: App {
                 .background(WindowReader { model.attachMenuWindow($0) })
                 .onAppear { delegate.model = model }
         } label: {
-            Image(systemName: model.warning ? "exclamationmark.triangle.fill" : "brain")
-                .accessibilityLabel(model.warning ? "AI Switch: warning" : "AI Switch")
+            MenuBarIcon(model: model)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// The menu bar icon is drawn at launch, before any window or the menu panel appears, so it is where
+/// the model first learns how to open the workspace. Without this, a notification clicked while neither
+/// had appeared this session would set its request and show nothing.
+private struct MenuBarIcon: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image(systemName: model.warning ? "exclamationmark.triangle.fill" : "brain")
+            .accessibilityLabel(model.warning ? "AI Switch: warning" : "AI Switch")
+            .onAppear {
+                guard model.openWorkspace == nil else { return }
+                let open = openWindow
+                model.openWorkspace = { open(id: "workspace"); NSApp.activate() }
+                if model.changesRequested { model.openWorkspace?() }
+            }
     }
 }
 

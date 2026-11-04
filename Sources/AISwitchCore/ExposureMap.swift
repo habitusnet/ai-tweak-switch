@@ -36,12 +36,13 @@ public struct ExposureState: Codable, Equatable, Sendable {
     /// nil when the asset folders can't be listed, since the asset types to check come from that listing.
     public var downloadOverrides: [String]?
     /// RemoveMacAI's own forced marker. It names the tool's profile; it doesn't prove who installed it.
-    public var removeMacAIMarker: Bool
+    /// nil when the marker is forced but its value isn't a Boolean.
+    public var removeMacAIMarker: Bool?
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
                 blockedByProfile: [String]? = [], dictation: Bool? = nil, siriDataSharing: Int? = nil, assetFolders: [String]? = nil,
-                downloadOverrides: [String]? = [], removeMacAIMarker: Bool = false) {
+                downloadOverrides: [String]? = [], removeMacAIMarker: Bool? = false) {
         self.appleIntelligence = appleIntelligence; self.siri = siri; self.siriAIBeta = siriAIBeta
         self.siriAIAppInstalled = siriAIAppInstalled; self.providers = providers
         self.siriDataReach = siriDataReach; self.hiddenFromSiriSuggestions = hiddenFromSiriSuggestions
@@ -81,7 +82,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
             Row(readerID: .profileRestrictions, label: "Restricted by a configuration profile", value: blockedByProfile.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
             Row(readerID: .downloadOverrides, label: "Download server set by a profile",
                 value: downloadOverrides.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
-            Row(readerID: .removeMacAIMarker, label: "RemoveMacAI marker", value: removeMacAIMarker ? "Found" : "None", nested: false),
+            Row(readerID: .removeMacAIMarker, label: "RemoveMacAI marker", value: removeMacAIMarker.map { $0 ? "Found" : "None" } ?? "Unknown", nested: false),
         ]
         var outside = [Row(readerID: .providers, label: "Outside AI providers",
                            value: providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown", nested: false)]
@@ -303,17 +304,24 @@ public enum ExposureReader {
             dictation: boolean(value("Dictation Enabled", in: SystemSettings.siriDomain)),
             siriDataSharing: integer(value("Siri Data Sharing Opt-In Status", in: SystemSettings.siriDomain)),
             assetFolders: folders,
-            downloadOverrides: downloadOverrides(assetFolders: folders) { key in
+            downloadOverrides: {
+                // One synchronize per refresh, not one per asset folder.
                 let id = mobileAssetDomain as CFString
                 CFPreferencesAppSynchronize(id)
-                return CFPreferencesAppValueIsForced(key as CFString, id)
-            },
+                return downloadOverrides(assetFolders: folders) { CFPreferencesAppValueIsForced($0 as CFString, id) }
+            }(),
             removeMacAIMarker: {
                 let id = removeMacAIDomain as CFString
                 CFPreferencesAppSynchronize(id)
-                return CFPreferencesAppValueIsForced("installed" as CFString, id)
-                    && boolean(CFPreferencesCopyAppValue("installed" as CFString, id)) == true
+                return removeMacAIMarker(isForced: CFPreferencesAppValueIsForced("installed" as CFString, id),
+                                         value: CFPreferencesCopyAppValue("installed" as CFString, id))
             }())
+    }
+
+    /// Found only when a profile forces `installed` to true; a forced value that isn't a Boolean is Unknown.
+    public static func removeMacAIMarker(isForced: Bool, value: Any?) -> Bool? {
+        guard isForced else { return false }
+        return boolean(value)
     }
 
     public static let restrictionsDomain = "com.apple.applicationaccess"
