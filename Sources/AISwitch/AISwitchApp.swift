@@ -68,6 +68,7 @@ private struct MenuBarIcon: View {
                 guard model.openWorkspace == nil else { return }
                 let open = openWindow
                 model.openWorkspace = { open(id: "workspace"); NSApp.activate() }
+                if model.changesRequested { model.openWorkspace?() }
             }
     }
 }
