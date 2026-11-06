@@ -308,6 +308,6 @@ Checks of two PR #7 fixes in a packaged app: opening the workspace from a notifi
 
 **Not verified.**
 - **Click before any window appears.** The app opens its workspace window on every launch, including after the window was closed before quitting. In the test above, the window's own `onAppear` had already wired opening, so the new `MenuBarIcon` wiring and `bc2e23b` were not exercised. No launch path that skips the window was found.
-- **Other PR #7 fixes** were not checked in the built app: the RemoveMacAI Unknown reading, the Changed tags on Privacy's "None" rows, the alert-gate migration save, and the cached comparison. Tests cover them.
+- **Other PR #7 fixes** were not checked in the built app: the RemoveMacAI Unknown reading, the Changed tags on Privacy's "None" rows, the alert-gate migration save, and the cached comparison. Automated tests cover the reader, migration, and comparison behavior; the two Privacy "None" row tags remain unverified.
 
 **Cleanup.** The copy, its scratch home, and its preferences domain were deleted. Its entry in System Settings › Notifications remains; the owner can remove it there. No Siri write, reclamation, model work, history clearing, or export was performed.
