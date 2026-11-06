@@ -281,3 +281,33 @@ Verification: `swift test --filter WorkspacePresentationTests` passed eight test
 Apple API reference: https://developer.apple.com/documentation/swiftui/accessibilityfocusstate . These API semantics support the implementation; they do not establish observed VoiceOver behavior.
 
 Remaining interactive acceptance checks: traverse Standard and Advanced with Tab/Shift-Tab and Full Keyboard Access; verify focus rings and ⌘[ while a focused task is open; confirm VoiceOver announces the new task heading and can read its controls/caveats; confirm sampling does not steal reading focus; exercise export Escape/accessibility escape and Return/save-panel cancellation, including return focus; and retest the actual menu popup's unresolved keyboard traversal. Native controls and the existing command mappings were preserved. No live-keyboard or VoiceOver qualification is claimed. Work is uncommitted; the installed copy and existing review processes are unchanged.
+
+## PR #7 built-app checks — notification click and What changed placement — 2026-11-06
+
+Checks of two PR #7 fixes in a packaged app: opening the workspace from a notification click, and What changed keeping its place for the rest of an Overview visit. PR #7 had already merged (`c5de241`, 2026-11-04) when these checks ran, so they did not gate the merge.
+
+**Build tested.** `4be73e3`, the PR #7 branch before merge. `./build.sh --no-install` passed (log `.build/pr7-review-build.log`). The merged `main` also contains `bc2e23b`, a one-line Copilot Autofix change in `MenuBarIcon` that opens the workspace if a click request is already waiting when the icon wires workspace opening. That line was reviewed in source but was not in the tested build.
+
+**Setup.**
+- **Isolated copy.** The package was copied as "AI Switch PR7 Review" with the bundle identifier `ch.habitusnet.aiswitch.pr7-review` and re-signed ad hoc. It was launched with `CFFIXED_USER_HOME` pointing to a scratch home, so its journal, writer lock, and `exposure-baseline.json` stayed in that folder. Its app preferences went to the separate `ch.habitusnet.aiswitch.pr7-review` domain, because cfprefsd ignores `CFFIXED_USER_HOME`.
+- **Real readings.** The copy read this Mac's real settings: Apple Intelligence On, Siri Off, ChatGPT installed but not enabled.
+- **Owner data untouched.** The owner's running development instance (from the `technical-preview` worktree) and their `exposure-baseline.json`, dated 2026-10-16, were not touched.
+- **How the copy was driven.** Only Accessibility actions (AXPress and menu items) through a small AXUIElement walker. There were no keystrokes and no mouse events. The order of What changed and the map was read from the vertical positions of the "What changed" and "What AI can reach" headings.
+
+**What changed placement: passed.**
+- **Pending change.** One pending change was made by editing only the copy's baseline (Dictation On → Off). After relaunch, What changed (y 402) appeared above the map (y 612) and listed "Dictation: changed from Off to On".
+- **Mark as Reviewed** wrote only the copy's baseline. What changed stayed above the map (402 vs 477).
+- **Perspective switch.** View › Perspective › Advanced changed the subtitle to the Advanced wording, and What changed stayed above the map (402 vs 477). Switching back to Standard gave the same result. Before the fix, these switches remounted Overview and moved What changed below the map.
+- **Leaving Overview.** Opening Privacy and then Overview put the map first again (402 vs 1097), which is correct with nothing pending.
+
+**Notification click with the window closed: passed.**
+- **Permission.** The copy's first permission request was declined or dismissed. The owner then allowed notifications for it in System Settings, and the copy's Settings read "Notification delivery: Allowed".
+- **Setup.** `notifiedOS` was cleared in the copy's domain only, the copy was relaunched, and its window was closed through Accessibility. The Apple Intelligence warning banner appeared about 25 seconds later.
+- **First press missed.** The banner had timed out before the press, and usernoted logged no response.
+- **Second press.** Finding the banner and pressing it in one step worked at 08:25:54. usernoted logged "Notifying UserNotifications client … about response" and "Bringing app ch.habitusnet.aiswitch.pr7-review front for response". The workspace window opened on Overview with What changed (y 402) above the map (y 502). Nothing was pending, so only the click request put it first. A screenshot showed the window in front of the other apps.
+
+**Not verified.**
+- **Click before any window appears.** The app opens its workspace window on every launch, including after the window was closed before quitting. In the test above, the window's own `onAppear` had already wired opening, so the new `MenuBarIcon` wiring and `bc2e23b` were not exercised. No launch path that skips the window was found.
+- **Other PR #7 fixes** were not checked in the built app: the RemoveMacAI Unknown reading, the Changed tags on Privacy's "None" rows, the alert-gate migration save, and the cached comparison. Automated tests cover the reader, migration, and comparison behavior; the two Privacy "None" row tags remain unverified.
+
+**Cleanup.** The copy, its scratch home, and its preferences domain were deleted. Its entry in System Settings › Notifications remains; the owner can remove it there. No Siri write, reclamation, model work, history clearing, or export was performed.
