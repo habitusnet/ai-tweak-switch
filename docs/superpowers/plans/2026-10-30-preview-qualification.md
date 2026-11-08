@@ -1,5 +1,7 @@
 # Technical Preview Qualification Implementation Plan
 
+**Status:** Approved by the owner on 2026-11-08.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Produce reproducible failure-injection and measurement tooling, complete supervised live qualification, and validate the exact signed/notarized DMG through Safari download, real upgrade, and removal checks before publication.
