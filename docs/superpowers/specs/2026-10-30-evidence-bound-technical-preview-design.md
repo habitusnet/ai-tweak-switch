@@ -1,7 +1,7 @@
 # AI Switch Evidence-Bound Technical Preview
 
 Date: 2026-10-30
-Status: Design approved in conversation; written specification awaiting owner review
+Status: Approved by the owner on 2026-11-08 (design approved in conversation on 2026-10-30)
 
 ## 1. Purpose and success criteria
 
