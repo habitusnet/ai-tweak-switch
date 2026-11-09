@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "HarnessIntegrity-v1.schema.json",
+  "title": "HarnessIntegrity/v1",
+  "description": "Harness copies, their evidence levels and findings, as labels. No absolute paths, no file contents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "producer", "generatedAt", "copies", "baseline"],
+  "properties": {
+    "contract": {"const": "HarnessIntegrity/v1"},
+    "producer": {"type": "string"},
+    "generatedAt": {"type": "string"},
+    "copies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["harnessID", "placeLabel", "method", "level", "evidence", "findings"],
+        "properties": {
+          "harnessID": {"type": "string"},
+          "placeLabel": {"type": "string"},
+          "method": {"enum": ["homebrew", "npmGlobal", "applications", "nativeInstaller", "versionManager", "agentOrchestrator", "pythonTool", "oneOffRunner", "unknown"]},
+          "version": {"type": ["string", "null"]},
+          "level": {"enum": ["verifiedByPublisher", "unchangedSinceFirstSeen", "unverified", "failed"]},
+          "evidence": {"type": "array", "items": {"type": "string"}},
+          "findings": {"type": "array", "items": {"enum": ["signatureInvalid", "wrongTeam", "changedSameVersion", "shadowing", "silentUpdate", "unexpectedPlace", "publisherMismatch"]}}
+        }
+      }
+    },
+    "baseline": {"$ref": "ExtensionBaseline-v1.schema.json"}
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ExtensionBaseline-v1.schema.json",
+  "title": "ExtensionBaseline/v1",
+  "description": "Metadata, hashes and findings for captured skills, agents, commands, hooks and MCP entries. Never their text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "items", "findings"],
+  "properties": {
+    "contract": {"const": "ExtensionBaseline/v1"},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "harnessID", "kind", "name", "placeLabel", "sha256"],
+        "properties": {
+          "id": {"type": "string"},
+          "harnessID": {"type": "string"},
+          "kind": {"enum": ["skill", "agent", "command", "plugin", "settingsHooksAndMCP"]},
+          "name": {"type": "string"},
+          "placeLabel": {"type": "string"},
+          "sha256": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "itemIDs", "detail"],
+        "properties": {
+          "kind": {"enum": ["changed", "new", "removed", "duplicate", "sameNameDifferentContent", "looksRisky"]},
+          "itemIDs": {"type": "array", "items": {"type": "string"}},
+          "rule": {"type": ["string", "null"]},
+          "line": {"type": ["integer", "null"]},
+          "detail": {"type": "string"}
+        }
+      }
+    }
+  }
+}
