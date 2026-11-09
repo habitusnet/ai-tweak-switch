@@ -300,6 +300,31 @@ enum ReachTone: Equatable {
         }
     }
     var dashed: Bool { self == .dormant || self == .unknown || self == .restricted }
+
+    /// What a source's reach is drawn as: active and Unknown carry through, anything else reads as inactive.
+    /// Unknown reach must never look like Off (the rule that Unknown is never Off).
+    var reach: ReachTone { self == .active || self == .unknown ? self : .dormant }
+
+    /// Stroke pattern for a given dash length: Unknown is dotted, other inactive states are dashed, active is solid.
+    func dash(_ length: CGFloat) -> [CGFloat] {
+        switch self {
+        case .unknown: [1, length * 0.8]
+        case .dormant, .restricted: [length, length]
+        default: []
+        }
+    }
+}
+
+/// The small question-mark badge Unknown sources and reach carry, so Unknown is told apart by shape, not only by words.
+struct UnknownBadge: View {
+    var size: CGFloat = 9
+    var body: some View {
+        Image(systemName: "questionmark.circle.fill")
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .background(Circle().fill(.background).padding(1))
+            .accessibilityHidden(true)
+    }
 }
 
 /// One AI source and what it reaches, built once so the map, the menu, and Privacy read alike.
@@ -331,7 +356,7 @@ struct ReachSource: Identifiable {
         let tone = ExposureMapView.tone(exposure.siri)
         return .init(name: "Siri", symbol: "waveform", state: ExposureMapView.onOff(exposure.siri), tone: tone,
                      reachLabel: "Siri actions installed for",
-                     reach: exposure.siriDataReach.map { .init(label: $0, symbol: ExposureMapView.symbol(forReach: $0), tone: tone == .active ? .active : .dormant,
+                     reach: exposure.siriDataReach.map { .init(label: $0, symbol: ExposureMapView.symbol(forReach: $0), tone: tone.reach,
                                                                detail: "A Siri action extension for \($0) is installed. Installed does not mean Siri has used it.") },
                      reachNote: "Installed does not mean Siri has used it.",
                      evidenceNote: "Reads the stored Siri preference; it doesn't verify Siri's behavior.", reachUnit: ("area", "areas"))
@@ -343,7 +368,7 @@ struct ReachSource: Identifiable {
             return .init(name: provider.name, symbol: "bubble.left.and.bubble.right",
                          state: provider.enabled.map { $0 ? "Enabled" : "Installed, not enabled" } ?? "Installed; enabled state Unknown",
                          tone: tone, reachLabel: "\(provider.name) can be used in",
-                         reach: (provider.features ?? []).map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone == .active ? .active : .dormant,
+                         reach: (provider.features ?? []).map { .init(label: ExposureReader.featureLabel($0), symbol: ExposureMapView.symbol(forFeature: $0), tone: tone.reach,
                                                               detail: "\(provider.name) lists \(ExposureReader.featureLabel($0)) as a feature it can be used in.") },
                          evidenceNote: SettingsMapView.limitation(.providers))
         }
@@ -430,12 +455,13 @@ struct ReachConnection: View {
             ZStack {
                 Circle().fill(source.tone == .active || source.tone == .warning ? source.tone.color.opacity(0.16) : .clear)
                 Circle().strokeBorder(source.tone.color.opacity(source.tone == .active ? 0 : 0.6),
-                                      style: StrokeStyle(lineWidth: 1.2, dash: source.tone.dashed ? [3, 3] : []))
+                                      style: StrokeStyle(lineWidth: 1.2, dash: source.tone.dash(3)))
                 Image(systemName: source.tone == .warning ? "exclamationmark.triangle.fill" : source.symbol)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(source.tone.color)
             }
             .frame(width: Self.node, height: Self.node)
+            .overlay(alignment: .bottomTrailing) { if source.tone == .unknown { UnknownBadge(size: 11).offset(x: 3, y: 3) } }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(source.name).font(.body.weight(.semibold))
@@ -453,7 +479,7 @@ struct ReachConnection: View {
         return HStack(spacing: -2) {
             Path { path in path.move(to: CGPoint(x: 0, y: 1)); path.addLine(to: CGPoint(x: 26, y: 1)) }
                 .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6),
-                        style: StrokeStyle(lineWidth: 1.5, dash: active ? [] : [3, 3]))
+                        style: StrokeStyle(lineWidth: 1.5, dash: active ? [] : source.tone.reach.dash(3)))
                 .frame(width: 26, height: 2)
             Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
                 .foregroundStyle(active ? Color.accentColor : Color.secondary.opacity(0.6))
@@ -488,13 +514,14 @@ struct ReachChip: View {
             Image(systemName: symbol).imageScale(.small)
                 .foregroundStyle(tone == .active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             Text(label).strikethrough(tone == .blocked, color: .secondary)
+            if tone == .unknown, symbol != "questionmark.circle" { UnknownBadge(size: controlSize == .small ? 8 : 9) }
         }
         .font(controlSize == .small ? .caption : .callout)
         .padding(.horizontal, controlSize == .small ? 8 : 10)
         .padding(.vertical, controlSize == .small ? 3 : 5)
         .background(Capsule().fill(tone == .active ? Color.accentColor.opacity(0.12) : .clear))
         .overlay(Capsule().strokeBorder(tone == .active ? .clear : Color.secondary.opacity(0.45),
-                                        style: StrokeStyle(lineWidth: 1, dash: tone.dashed ? [3, 2.5] : [])))
+                                        style: StrokeStyle(lineWidth: 1, dash: tone.dash(3))))
         .fixedSize()
         .help(detail ?? "")
     }
@@ -1299,7 +1326,7 @@ struct MiniReachRow: View {
         let active = source.tone == .active
         return HStack(spacing: 5) {
             Path { path in path.move(to: CGPoint(x: 0, y: 1)); path.addLine(to: CGPoint(x: 10, y: 1)) }
-                .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: active ? [] : [2, 2]))
+                .stroke(active ? Color.accentColor : Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: active ? [] : source.tone.reach.dash(2)))
                 .frame(width: 10, height: 2)
             ForEach(source.reach.prefix(shown), id: \.label) { chip in
                 Image(systemName: chip.symbol).font(.system(size: 10))
@@ -1317,11 +1344,12 @@ struct MiniReachRow: View {
             ZStack {
                 Circle().fill(source.tone == .active || source.tone == .warning ? source.tone.color.opacity(0.16) : .clear)
                 Circle().strokeBorder(source.tone.color.opacity(source.tone == .active ? 0 : 0.6),
-                                      style: StrokeStyle(lineWidth: 1, dash: source.tone.dashed ? [2.5, 2.5] : []))
+                                      style: StrokeStyle(lineWidth: 1, dash: source.tone.dash(2.5)))
                 Image(systemName: source.tone == .warning ? "exclamationmark.triangle.fill" : source.symbol)
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(source.tone.color)
             }
             .frame(width: 24, height: 24)
+            .overlay(alignment: .bottomTrailing) { if source.tone == .unknown { UnknownBadge(size: 8).offset(x: 2, y: 2) } }
             .padding(.top, 3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(source.name).font(.callout.weight(.medium))

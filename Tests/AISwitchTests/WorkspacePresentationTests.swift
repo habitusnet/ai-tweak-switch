@@ -35,6 +35,38 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertFalse(ReachConnection(warning).spoken.contains("not active"))
     }
 
+    func testUnknownReachIsDrawnApartFromOff() {
+        var state = Self.exposure
+        state.siriDataReach = ["Messages"]
+        state.siri = nil
+        state.providers = [.init(name: "Provider", appBundleID: nil, features: ["writingTools"], enabled: nil)]
+        for source in [ReachSource.siri(state)] + ReachSource.providers(state) {
+            XCTAssertEqual(source.tone, .unknown)
+            XCTAssertFalse(source.reach.isEmpty)
+            XCTAssertTrue(source.reach.allSatisfy { $0.tone == .unknown }, "Unknown reach must not be drawn as Off")
+        }
+        state.siri = false
+        state.providers = [.init(name: "Provider", appBundleID: nil, features: ["writingTools"], enabled: false)]
+        for source in [ReachSource.siri(state)] + ReachSource.providers(state) {
+            XCTAssertTrue(source.reach.allSatisfy { $0.tone == .dormant })
+        }
+        state.siri = true
+        XCTAssertTrue(ReachSource.siri(state).reach.allSatisfy { $0.tone == .active })
+        // The stroke patterns differ, so the shape tells Unknown, Off, and On apart, not only the words.
+        XCTAssertNotEqual(ReachTone.unknown.dash(3), ReachTone.dormant.dash(3))
+        XCTAssertFalse(ReachTone.unknown.dash(3).isEmpty)
+        XCTAssertTrue(ReachTone.active.dash(3).isEmpty)
+        XCTAssertEqual(ReachTone.warning.reach, .dormant)
+    }
+
+    func testSiriActionNeverImpliesAValueItCouldNotRead() {
+        XCTAssertEqual(WorkspaceView.siriActionTitle(true), "Set Siri Preference Off…")
+        XCTAssertEqual(WorkspaceView.siriActionTitle(false), "Set Siri Preference On…")
+        XCTAssertEqual(WorkspaceView.siriActionTitle(nil), "Change Siri Preference…")
+        XCTAssertFalse(WorkspaceView.siriExplanation.contains("readback"), "Plain language, no jargon")
+        XCTAssertTrue(WorkspaceView.siriExplanation.contains("can't confirm how Siri behaves"))
+    }
+
     func testSourceLimitsTravelWithFullAndCompactAccessibleReadings() {
         for source in ReachSource.all(Self.exposure, warning: false) {
             let limit = source.evidenceNote!
