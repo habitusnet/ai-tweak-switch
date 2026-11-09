@@ -183,7 +183,8 @@ final class AppModel: ObservableObject {
 
     func showFullSection() { clearFocus() }
     @Published private(set) var snapshot: SystemSnapshot?
-    @Published private(set) var refreshing = false
+    /// Not published: no view reads it, and each publish re-lays out the window (qualification B12.2).
+    private(set) var refreshing = false
     private var refreshQueued = false
     /// The menu panel's window. SwiftUI keeps MenuBarExtra content alive between openings, so its
     /// appearance callbacks do not report closing; the window's own visibility does.
@@ -703,7 +704,9 @@ final class AppModel: ObservableObject {
 
     func observeExposure(_ snapshot: SystemSnapshot) async {
         let capture = captureExposure
-        exposure = await Task.detached(priority: .utility) { capture(snapshot) }.value
+        let next = await Task.detached(priority: .utility) { capture(snapshot) }.value
+        // An unchanged reading isn't republished: every publish re-lays out the window (qualification B12.2).
+        if next != exposure { exposure = next }
         if !baselineLoaded {
             // A fast reader can finish before journal.open; startup is not a storage failure.
             await journalOpening?.value

@@ -1,6 +1,7 @@
 @testable import AISwitch
 @testable import AISwitchCore
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 
@@ -15,6 +16,25 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertTrue(model.canWrite)
         XCTAssertNotNil(model.exposureBaseline)
         XCTAssertNil(model.exposureBaselineProblem, "Recovery initialization must not appear as a storage failure")
+    }
+
+    /// Every published change re-lays out the window; an idle refresh with unchanged readings must publish
+    /// only the new snapshot (qualification B12.2: visible idle CPU).
+    func testIdleRefreshWithUnchangedReadingsPublishesOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureSnapshot: { _ in Self.snapshot }, captureExposure: { _ in Self.exposure })
+        model.refresh()
+        try await wait { model.canWrite && !model.refreshing && model.exposure != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        var published = 0
+        let observation = model.objectWillChange.sink { published += 1 }
+        defer { observation.cancel() }
+        model.refresh()
+        try await wait { !model.refreshing }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(published, 1, "only the new snapshot should publish")
     }
 
     func testFullReachPreservesUnknownWarningAndDormantActivity() {
