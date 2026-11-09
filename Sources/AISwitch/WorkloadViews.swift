@@ -6,7 +6,10 @@ struct WorkloadNextStep: View {
     @ObservedObject var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your next step").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            // "Your next step" heads only real work; the normal state gets no heading and no prominent button.
+            if model.nextStep != .nothingPending {
+                Text("Your next step").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            }
             switch model.nextStep {
             case .reviewRecovery:
                 Label(AppModel.recoveryLine(model.recoveryRecords.count), systemImage: "arrow.uturn.backward")
@@ -28,22 +31,25 @@ struct WorkloadNextStep: View {
                 }
             case .reviewChanges:
                 EmptyView()
-            case .reviewPrivacy:
+            case .nothingPending:
+                // The map above keeps the one link to Privacy, so this state adds none.
+                Label(Self.calmTitle, systemImage: "checkmark.circle").font(.headline)
+                Text(Self.calmDetail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.releaseReadings != nil {
                     Label("The app-owned model was unloaded.", systemImage: "checkmark.circle")
                 }
-                Text("Review observed preferences and choose what this app stores.")
-                AdaptiveActions {
-                    Button("Review Privacy") { model.section = .privacy }.buttonStyle(.borderedProminent)
-                    if model.perspective == .advanced || model.releaseReadings != nil {
-                        Button(model.releaseReadings != nil ? "Review Release Readings" : "Prepare for Demanding Work") { model.show(.localAI) }
-                    }
+                if model.perspective == .advanced || model.releaseReadings != nil {
+                    Button(model.releaseReadings != nil ? "Review Release Readings" : "Prepare for Demanding Work") { model.show(.localAI) }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
+
+    static let calmTitle = "Nothing needs your attention"
+    /// Only what `nextStep` checked. What changed reports the readings, and nothing here claims the settings are safe.
+    static let calmDetail = "No Siri change is waiting to be restored, and no local AI work is running."
 }
 
 /// Local AI before the first model session: what will appear here, current conditions, and the path to it.

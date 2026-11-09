@@ -4,6 +4,8 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+- When nothing is pending, Overview now says "Nothing needs your attention" instead of showing "Your next step" with a Review Privacy button. The map keeps a single link to Privacy.
+- History now starts with what needs your review, then the records (or the empty state). The note on how restoring works follows the records, behind a disclosure in Standard, and Preview Diagnostic Export and Clear Resolved History move to the end.
 - Stop, Clear Conversation, Save Conversation, Clear Resolved History, Unload Model, the preset controls, and the asset-folder Refresh now say why they are unavailable, in their tooltip and VoiceOver hint.
 - Refresh (toolbar and ⌘R) no longer dims itself during every automatic refresh; a request made meanwhile is answered by that refresh.
 - The menu's recovery line ("1 Siri change can be restored") opens History, and recovery counts no longer read "change(s)".

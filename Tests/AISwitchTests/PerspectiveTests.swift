@@ -55,7 +55,7 @@ final class PerspectiveTests: XCTestCase {
         model.markExposureReviewed()
         try await wait { model.exposureChanges.isEmpty }
         XCTAssertTrue(model.reviewedThisSession)
-        XCTAssertEqual(model.nextStep, .reviewPrivacy)
+        XCTAssertEqual(model.nextStep, .nothingPending)
         let relaunched = AppModel(journalDirectory: directory, defaults: scratchDefaults(),
                                   automaticMonitoring: false, captureExposure: { _ in Self.state(providers: provider.value) })
         // The first model still owns the writer lock; reading the saved review does not need it.
