@@ -38,7 +38,7 @@ This document records the implementation in `Sources/AISwitch/WorkspaceView.swif
 
 **Key Characteristics:**
 - Native system appearance and controls.
-- Standard and Advanced perspectives over a five-section sidebar with a readable, scrolling detail area.
+- Standard and Advanced perspectives over a six-section sidebar with a readable, scrolling detail area.
 - Compact menu companion with status and quick access.
 - Plain evidence, explicit outcomes, and reachable recovery.
 - Deeper detail disclosed when needed.
@@ -84,7 +84,7 @@ Use the default macOS system font through SwiftUI semantic roles. No custom fami
 
 ## Layout
 
-The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Local AI, and History. The remembered perspective decides which appear: Standard shows Overview, Privacy, and History; Advanced shows all five. `⌘1` onward select the visible sections from the View menu; navigating to a hidden section switches to Advanced. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
+The workspace uses `NavigationSplitView` with Overview, Discover, Privacy, Local AI, Harnesses, and History. The remembered perspective decides which appear: Standard shows Overview, Privacy, and History; Advanced shows all six. `⌘1` onward select the visible sections from the View menu; navigating to a hidden section switches to Advanced. Sidebar width is constrained to a minimum of 175 points, ideal of 195 points, and maximum of 240 points. The workspace minimum is 840 × 610 points; its default opening size is 1060 × 740 points.
 
 The detail area scrolls vertically, aligns content to the leading edge, and caps its content frame at 920 points before outer padding. Use the frontmatter's workspace padding and section rhythm; shared blocks use its inner spacing. The heading separates its title and subtitle by 8 points. Label/value rows align on the first text baseline, keep at least 12 points between columns, and place values at the trailing edge.
 
@@ -154,6 +154,24 @@ The map's source-and-reach vocabulary is shared through `ReachSource`, so every 
 - **Menu panel:** one `MiniReachRow` per source. Each row has a 24-point node, the name and state, a short solid or dashed connector, and up to seven reach symbols, falling back to four and then to a count with its unit ("5 features", "8 areas") when the name needs room; inactive symbols use full secondary, never a fainter tint, (`ViewThatFits`; long names truncate), with +N for the rest and the full list in the tooltip and VoiceOver label. In Advanced, a thin memory bar shows this Mac's memory with the AI helpers' share and the pressure.
 - **Privacy:** an `info.circle` notice comes first on an unverified macOS version ("macOS 27.1 hasn't been checked with AI Switch; some readings may be incomplete."), and can't be dismissed. Advanced shows the aggregate count line, then every pane expanded: Apple Intelligence & Siri, Screen Time, Keyboard, Notifications, Analytics & Improvements, Privacy & Security, Mail, Safari, and Device Management. Standard shows "7 settings AI Switch can't read" above six review topics (writing and images, notification summaries, Mail summaries, Safari summaries, Siri app learning, the AI activity report). Each topic has an SF Symbol, a plain purpose, and a route to its Privacy guidance, and the block becomes build 13's guided-review entry. Standard then shows the Apple Intelligence & Siri group (source-to-feature relationships, then a Dictation row with its own "System Settings › Keyboard › Dictation" path and link), Device Management when a restriction is forced or unreadable, and **More AI settings on this Mac** for the other panes. Each reading appears once. Pane headings have a familiar symbol, their path as a caption, and one link: the verified Apple Intelligence & Siri pane opens directly; other system panes read "Open System Settings for <pane>…"; Mail and Safari have no link. Rows follow 8A: short label/value pairs on one baseline, longer lists beneath the label, provenance with each reading ("Set by a profile" only for a positive profile reading), and raw sources in **Where these readings come from**. **AI Switch warnings**, an app preference, follows the pane groups. "AI asset folders on disk" follows: "28 folders · at least 9.55 GB measured · 6 can't be measured" (`ByteCountFormatter` file style, as Finder shows), the caption "Presence on disk doesn't show whether a feature is on or in use.", a **Show folders** disclosure, and **Refresh**; sizes from an earlier folder list read "Sizes from 14:02 · folders changed since; Refresh to measure". The Siri block keeps only its control, since its reading is in the map. AI Switch data is a list of flows: the item, an arrow, then where it goes and for how long.
 - **History:** History is a timeline. A 28-point marker with a symbol per kind of change (Siri `waveform`, reclamation `power`, download `arrow.down.circle`, load `cpu`, generation `text.bubble`) sits on a rail joining the entries; it turns orange when recovery is pending and red on failure. Siri changes show their original and requested states as chips joined by an arrow.
+
+### Harnesses
+
+The Harnesses section (Advanced) reads in three parts.
+
+- **Copies.** One group per catalogued harness, in catalogue order, with the copies in search-path order. Each row shows:
+  - the place label (monospaced);
+  - the evidence level, as label plus symbol;
+  - the version, the inferred install method, and whether it comes first on the search path;
+  - the evidence sentences, any finding, and a "How to fix" disclosure.
+
+  The level labels are exactly "Verified by publisher", "Unchanged since first seen", "Unverified" and "Failed". Only Failed uses red. A peer tool's result appears as "SonoYa also checked this: …" and never changes the row's level.
+- **Skills & agents.** The number of items captured, then each finding with its kind and place. A changed item has a "Show changes" diff, and items that weren't read sit behind a disclosure. "Worth reading" flags say a pattern matched, never that an item is harmful. When anything is new, changed or removed, a Mark as Reviewed button sits under the count. The diff compares the item with its reviewed text.
+- **Status.** The last check, whether online checks are on, the schedule sentence, and any problems, then `SplitActions` with Check Now and Clear Records… (confirmed).
+
+The online-checks toggle lives in Settings, and it names every host before it turns on.
+
+**Elsewhere.** Overview's next step shows one line for the most pressing harness finding (failed, then shadowed, then newly worth reading, then changed) and links to Harnesses. The menu shows that line only for a failed check.
 
 ### Recovery and Feedback
 

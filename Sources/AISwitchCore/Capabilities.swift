@@ -42,5 +42,15 @@ public enum Capabilities {
               purpose: "Prepare a model, chat locally, compare bounded settings, and unload it.", source: "Pinned Swift MLX runtime; Apple silicon and packaged Metal resources required.",
               tradeoff: "Model download uses the network. Generation consumes shared memory, power, and CPU/GPU time.", recovery: "Cancel generation and unload. Imported model files stay user-owned.", destination: "Local AI",
               sourceURL: URL(string: "https://github.com/ml-explore/mlx-swift-lm")),
+        .init(id: "harness.integrity", name: "Coding-agent integrity", category: "Coding agents", kind: .observation,
+              purpose: "Find each coding agent on this Mac and check it against its publisher's own proof.",
+              source: "File metadata, static manifests and Apple code signatures; publisher registries only when online checks are on.",
+              tradeoff: "Checks run while AI Switch is open, so a one-off run between checks can go unseen. Some publishers offer no proof to check.",
+              recovery: "Read-only; fixing is done by the person, from the steps shown.", destination: "Harnesses", sourceURL: nil),
+        .init(id: "harness.baseline", name: "Skills and agents baseline", category: "Coding agents", kind: .observation,
+              purpose: "Keep a redacted copy of coding agents' skills, agents, hooks and MCP entries to show what changed.",
+              source: "Text files in each harness's own folders at user scope; settings files keep only hook and MCP entries.",
+              tradeoff: "Risk flags are pattern matches worth reading, not verdicts. Project folders are not read yet.",
+              recovery: "Read-only; AI Switch never edits, disables or removes a skill.", destination: "Harnesses", sourceURL: nil)
     ]
 }

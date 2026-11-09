@@ -1,0 +1,106 @@
+import CryptoKit
+import XCTest
+@testable import AISwitchCore
+
+final class HarnessReportTests: XCTestCase {
+    private var dir: URL!
+    private let fm = FileManager.default
+    private static let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    override func setUpWithError() throws {
+        let made = fm.temporaryDirectory.appendingPathComponent("report-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: made, withIntermediateDirectories: true)
+        dir = URL(fileURLWithPath: String(cString: realpath(made.path, nil)), isDirectory: true)
+    }
+    override func tearDownWithError() throws { try? fm.removeItem(at: dir) }
+
+    private func sample() -> HarnessReport {
+        let copy = HarnessCopy(harnessID: "claude-code", originalPath: "/Users/someone/.local/bin/claude", resolvedPath: "/Users/someone/.local/share/claude/versions/2.1.0",
+                               placeLabel: "~/.local/bin/claude", method: .nativeInstaller, version: "2.1.0", pathRank: 0, oneOffTrace: false)
+        let verdict = CopyVerdict(copy: copy, level: .unverified, evidence: ["No Apple signature"],
+                                  findings: [CopyFinding(kind: .shadowing, detail: "Your PATH finds this copy first.")], sha256: "ab")
+        let item = BaselineItem(harnessID: "claude-code", kind: .skill, name: "deploy", placeLabel: "~/.claude/skills/deploy", linkTargetLabel: nil,
+                                files: [BaselineFile(relativePath: "SKILL.md", sha256: "cd", text: "SECRET SKILL TEXT")])
+        let finding = BaselineFinding(kind: .looksRisky, itemIDs: [item.id], rule: "pipe-to-shell", line: 3, detail: "Pipes a download straight into a shell (SKILL.md, line 3).")
+        return HarnessReport.make(producer: "AI Switch 0.9", at: Date(timeIntervalSince1970: 0), verdicts: [verdict], items: [item], findings: [finding])
+    }
+
+    private func encoded(_ report: HarnessReport) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: try HarnessReport.encoder.encode(report)) as? [String: Any])
+    }
+
+    func testReportHasNoTextOrAbsolutePaths() throws {
+        let data = try HarnessReport.encoder.encode(sample())
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains("SECRET SKILL TEXT"))
+        XCTAssertFalse(text.contains("\"text\""))
+        XCTAssertFalse(text.contains("/Users/"))
+    }
+
+    func testSchemaMatchesEncoder() throws {
+        let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: Self.repoRoot.appendingPathComponent("docs/contracts/HarnessIntegrity-v1.schema.json"))) as? [String: Any])
+        let baselineSchema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: Self.repoRoot.appendingPathComponent("docs/contracts/ExtensionBaseline-v1.schema.json"))) as? [String: Any])
+        let report = try encoded(sample())
+        try validate(report, schema, definitions: ["ExtensionBaseline": baselineSchema], path: "$")
+    }
+
+    /// Checks required keys, no unknown keys, and value kinds, which is all these schemas use.
+    private func validate(_ value: Any, _ schema: [String: Any], definitions: [String: [String: Any]], path: String) throws {
+        if let ref = schema["$ref"] as? String, let name = ref.split(separator: "/").last.flatMap({ String($0).replacingOccurrences(of: "-v1.schema.json", with: "") }),
+           let target = definitions[name] { return try validate(value, target, definitions: definitions, path: path) }
+        let types = (schema["type"] as? [String]) ?? [schema["type"] as? String].compactMap { $0 }
+        if let constant = schema["const"] as? String { XCTAssertEqual(value as? String, constant, path) }
+        if let options = schema["enum"] as? [String] { XCTAssertTrue(options.contains(value as? String ?? ""), "\(path): \(value)") }
+        if value is NSNull { XCTAssertTrue(types.contains("null"), path); return }
+        if let object = value as? [String: Any] {
+            XCTAssertTrue(types.contains("object"), path)
+            let properties = schema["properties"] as? [String: [String: Any]] ?? [:]
+            for key in schema["required"] as? [String] ?? [] { XCTAssertNotNil(object[key], "\(path).\(key) required") }
+            if schema["additionalProperties"] as? Bool == false { for key in object.keys { XCTAssertNotNil(properties[key], "\(path).\(key) not in schema") } }
+            for (key, inner) in object { if let sub = properties[key] { try validate(inner, sub, definitions: definitions, path: "\(path).\(key)") } }
+        } else if let array = value as? [Any] {
+            XCTAssertTrue(types.contains("array"), path)
+            if let items = schema["items"] as? [String: Any] { for (i, inner) in array.enumerated() { try validate(inner, items, definitions: definitions, path: "\(path)[\(i)]") } }
+        } else if value is String {
+            if schema["const"] == nil && schema["enum"] == nil { XCTAssertTrue(types.contains("string"), path) }
+        } else if let number = value as? NSNumber {
+            XCTAssertTrue(types.contains("integer") || types.contains("number") || (types.contains("boolean") && CFGetTypeID(number) == CFBooleanGetTypeID()), path)
+        }
+    }
+
+    func testSchemaHashMatchesVersion() throws {
+        for (name, expected) in HarnessReport.schemaHashes {
+            let data = try Data(contentsOf: Self.repoRoot.appendingPathComponent("docs/contracts/\(name)"))
+            XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), expected, name)
+        }
+        XCTAssertEqual(Set(HarnessReport.schemaHashes.keys), ["HarnessIntegrity-v1.schema.json", "ExtensionBaseline-v1.schema.json"])
+    }
+
+    func testWriteAndReadPeerRoundTrip() throws {
+        try HarnessReport.write(sample(), to: dir)
+        let read = try XCTUnwrap(HarnessReport.readPeer(at: dir.appendingPathComponent(HarnessReport.fileName)))
+        XCTAssertEqual(read.copies.first?.level, .unverified)
+        XCTAssertEqual((try fm.attributesOfItem(atPath: dir.appendingPathComponent(HarnessReport.fileName).path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+
+    func testPeerReportNeverRaisesOwnLevel() throws {
+        var peerReport = sample()
+        peerReport = HarnessReport(contract: peerReport.contract, producer: "SonoYa 0.7.0", generatedAt: peerReport.generatedAt,
+                                   copies: peerReport.copies.map { ReportCopy(harnessID: $0.harnessID, placeLabel: $0.placeLabel, method: $0.method, version: $0.version,
+                                                                              level: .verifiedByPublisher, evidence: $0.evidence, findings: $0.findings) },
+                                   baseline: peerReport.baseline)
+        let own = sample().copies[0]
+        XCTAssertEqual(HarnessReport.peerLine(for: own, peer: peerReport), "SonoYa also checked this: Verified by publisher")
+        XCTAssertEqual(own.level, .unverified)
+    }
+
+    func testPeerUnknownContractIgnored() throws {
+        let url = dir.appendingPathComponent("peer.json")
+        var object = try encoded(sample()); object["contract"] = "HarnessIntegrity/v9"
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+        XCTAssertNil(HarnessReport.readPeer(at: url))
+        try Data("not json".utf8).write(to: url)
+        XCTAssertNil(HarnessReport.readPeer(at: url))
+        XCTAssertNil(HarnessReport.readPeer(at: dir.appendingPathComponent("missing.json")))
+    }
+}

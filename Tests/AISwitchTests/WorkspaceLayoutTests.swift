@@ -50,7 +50,7 @@ final class WorkspaceNavigationTests: XCTestCase {
     }
 
     func testSectionsFitSingleDigitShortcuts() {
-        XCTAssertEqual(WorkspaceSection.allCases.map(\.rawValue), ["Overview", "Discover", "Privacy", "Local AI", "History"])
+        XCTAssertEqual(WorkspaceSection.allCases.map(\.rawValue), ["Overview", "Discover", "Privacy", "Local AI", "Harnesses", "History"])
     }
 }
 

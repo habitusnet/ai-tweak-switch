@@ -19,6 +19,7 @@ struct AppSettingsView: View {
                 Text("Changes apply to future downloads. Existing downloads and imported folders are not moved or deleted. Unload the current model before changing this location.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Coding agents") { HarnessOnlinePreferences(model: model) }
             Section("Data and recovery") {
                 Text("Conversations stay in memory unless you explicitly save them. Older resolved history is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records are retained.")
                 RecoveryStorageNotice(model: model)

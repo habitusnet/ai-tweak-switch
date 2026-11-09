@@ -31,6 +31,11 @@ struct WorkloadNextStep: View {
                 }
             case .reviewChanges:
                 EmptyView()
+            case .reviewHarnesses:
+                if let attention = model.harnessAttention {
+                    Label(AppModel.harnessOverviewLine(attention), systemImage: "exclamationmark.shield").font(.headline)
+                }
+                Button("Review Coding Agents") { model.show(.harnesses) }.buttonStyle(.borderedProminent)
             case .nothingPending:
                 // The map above keeps the one link to Privacy, so this state adds none.
                 Label(Self.calmTitle, systemImage: "checkmark.circle").font(.headline)

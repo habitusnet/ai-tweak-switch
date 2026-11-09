@@ -1,0 +1,117 @@
+@testable import AISwitch
+@testable import AISwitchCore
+import Foundation
+import XCTest
+
+@MainActor
+final class HarnessModelTests: XCTestCase {
+    private func verdict(_ level: EvidenceLevel, path: String = "/x/codex", findings: [CopyFindingKind] = []) -> CopyVerdict {
+        CopyVerdict(copy: HarnessCopy(harnessID: "codex-cli", originalPath: path, resolvedPath: path, placeLabel: "~/x/codex", method: .homebrew,
+                                      version: "1", pathRank: 0, oneOffTrace: false),
+                    level: level, evidence: [], findings: findings.map { CopyFinding(kind: $0, detail: "") }, sha256: "aa")
+    }
+    private func result(_ verdicts: [CopyVerdict], changed: Int = 0, risky: Int = 0) -> HarnessCheckResult {
+        HarnessCheckResult(verdicts: verdicts, baselineItems: [],
+                           baselineFindings: (0..<changed).map { _ in BaselineFinding(kind: .changed, itemIDs: ["i"], rule: nil, line: nil, detail: "") },
+                           flags: [], peer: nil, checkedAt: Date(), problems: [], newlyRisky: risky)
+    }
+
+    func testStandardShowsNoHarnessSection() {
+        XCTAssertFalse(Perspective.standard.sections.contains(.harnesses))
+    }
+
+    func testAdvancedSectionsIncludeHarnesses() {
+        XCTAssertTrue(Perspective.advanced.sections.contains(.harnesses))
+    }
+
+    func testAttentionOrderAndOverviewLine() {
+        XCTAssertNil(AppModel.harnessAttention(nil))
+        XCTAssertNil(AppModel.harnessAttention(result([verdict(.verifiedByPublisher)])))
+        XCTAssertEqual(AppModel.harnessAttention(result([verdict(.failed), verdict(.unverified, findings: [.shadowing])], changed: 2, risky: 1)), .failed(count: 1))
+        XCTAssertEqual(AppModel.harnessAttention(result([verdict(.unverified, findings: [.shadowing])], changed: 2)), .shadowed(count: 1))
+        XCTAssertEqual(AppModel.harnessAttention(result([], changed: 2, risky: 3)), .looksRisky(count: 3))
+        XCTAssertEqual(AppModel.harnessAttention(result([], changed: 2)), .baselineChanged(count: 2))
+        XCTAssertEqual(AppModel.harnessOverviewLine(.failed(count: 1)), "1 coding-agent copy failed its publisher check.")
+        XCTAssertEqual(AppModel.harnessOverviewLine(.baselineChanged(count: 2)), "2 skills or agents changed since you last reviewed them.")
+    }
+
+    func testOverviewCalmWithoutAttention() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertEqual(model.nextStep, .nothingPending)
+        model.applyHarnessResult(result([verdict(.failed)]))
+        XCTAssertEqual(model.nextStep, .reviewHarnesses)
+        model.applyHarnessResult(result([verdict(.verifiedByPublisher)]))
+        XCTAssertEqual(model.nextStep, .nothingPending)
+    }
+
+    func testOnlineVerifierOnlyWhenTurnedOn() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertFalse(model.harnessOnlineChecks)
+        XCTAssertNil(model.harnessOnlineVerifier())
+        model.harnessOnlineChecks = true
+        XCTAssertNotNil(model.harnessOnlineVerifier())
+    }
+
+    func testNotificationOncePerNewFailedCopy() {
+        var notified = Set<String>()
+        let failed = verdict(.failed)
+        XCTAssertEqual(AppModel.newFailures([failed, verdict(.unverified, path: "/y")], notified: &notified).count, 1)
+        XCTAssertEqual(AppModel.newFailures([failed], notified: &notified).count, 0)
+        XCTAssertEqual(AppModel.newFailures([verdict(.failed, path: "/z")], notified: &notified).count, 1)
+    }
+
+    func testCheckCreatesNoOperationRecordAndExportHasCountsNotText() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let home = directory.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude/agents"), withIntermediateDirectories: true)
+        try Data("AGENTBODY\n".utf8).write(to: home.appendingPathComponent(".claude/agents/a.md"))
+        let service = HarnessService(catalogue: try HarnessCatalogue.bundled(), home: home, path: "", dataDirectory: directory,
+                                     signatures: SecStaticCodeReader(), systemRoot: home.path, peerURL: home.appendingPathComponent("none"), producer: "test")
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false, harnessService: service)
+        try await wait { model.canWrite }
+        let before = model.records.count
+        await model.checkHarnesses()
+        XCTAssertNotNil(model.harness)
+        XCTAssertEqual(model.records.count, before)
+        model.previewExport()
+        try await wait { model.exportPreview != nil }
+        let export = try XCTUnwrap(model.exportPreview)
+        XCTAssertTrue(export.contains("\"harnesses\""))
+        XCTAssertFalse(export.contains("AGENTBODY"))
+        XCTAssertFalse(export.contains("a.md"))
+    }
+
+    func testMarkReviewedClearsChangedAttention() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let home = directory.appendingPathComponent("home")
+        let agent = home.appendingPathComponent(".claude/agents/a.md")
+        try FileManager.default.createDirectory(at: agent.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("AGENTBODY\n".utf8).write(to: agent)
+        let service = HarnessService(catalogue: try HarnessCatalogue.bundled(), home: home, path: "", dataDirectory: directory,
+                                     signatures: SecStaticCodeReader(), systemRoot: home.path, peerURL: home.appendingPathComponent("none"), producer: "test")
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false, harnessService: service)
+        try await wait { model.canWrite }
+        await model.checkHarnesses()
+        try Data("CHANGED\n".utf8).write(to: agent)
+        await model.checkHarnesses()
+        XCTAssertEqual(AppModel.harnessAttention(model.harness), .baselineChanged(count: 1))
+        await model.markHarnessesReviewed()
+        XCTAssertNil(AppModel.harnessAttention(model.harness))
+    }
+
+    private func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    }
+
+    private func wait(_ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(condition(), "Async operation did not settle")
+    }
+}

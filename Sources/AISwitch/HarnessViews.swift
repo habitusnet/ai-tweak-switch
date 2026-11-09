@@ -1,0 +1,271 @@
+import AISwitchCore
+import SwiftUI
+
+/// What the Harnesses section shows, kept apart from the views so it can be tested.
+enum HarnessPresentation {
+    static let catalogue: HarnessCatalogue = (try? HarnessCatalogue.bundled()) ?? HarnessCatalogue(version: 0, oneOffRunnerRoots: [], harnesses: [])
+
+    struct Row: Identifiable {
+        let verdict: CopyVerdict
+        let peerLine: String?
+        let fixSteps: [String]
+        var id: String { "\(verdict.copy.harnessID)|\(verdict.copy.originalPath)" }
+    }
+
+    struct Group: Identifiable {
+        let id: String
+        let label: String
+        let rows: [Row]
+    }
+
+    /// Copies grouped by harness in catalogue order; within a harness, search-path order first, then copies found
+    /// only in known places.
+    static func groups(_ verdicts: [CopyVerdict], catalogue: HarnessCatalogue, peer: HarnessReport?) -> [Group] {
+        let byHarness = Dictionary(grouping: verdicts, by: \.copy.harnessID)
+        let report = HarnessReport.make(producer: "AI Switch", at: Date(), verdicts: verdicts, items: [], findings: [])
+        return catalogue.harnesses.compactMap { entry in
+            guard let copies = byHarness[entry.id] else { return nil }
+            let sorted = copies.sorted { ($0.copy.pathRank ?? Int.max, $0.copy.placeLabel) < ($1.copy.pathRank ?? Int.max, $1.copy.placeLabel) }
+            let rows = sorted.map { verdict in
+                let own = report.copies.first { $0.harnessID == verdict.copy.harnessID && $0.placeLabel == verdict.copy.placeLabel }
+                return Row(verdict: verdict, peerLine: own.flatMap { HarnessReport.peerLine(for: $0, peer: peer) },
+                           fixSteps: HarnessEvidence.fixSteps(for: verdict, entry: entry))
+            }
+            return Group(id: entry.id, label: entry.label, rows: rows)
+        }
+    }
+
+    static func onlineConfirmation(catalogue: HarnessCatalogue) -> String {
+        "Online checks compare coding agents with their publishers' own release records. These hosts are contacted, and each sees only what is listed, never a path or file contents:\n\n"
+            + OnlineVerifier.disclosure(for: catalogue).map { "• \($0)" }.joined(separator: "\n")
+    }
+
+    static func symbol(_ level: EvidenceLevel) -> String {
+        switch level {
+        case .verifiedByPublisher: return "checkmark.seal"
+        case .unchangedSinceFirstSeen: return "equal.circle"
+        case .unverified: return "questionmark.circle"
+        case .failed: return "xmark.octagon"
+        }
+    }
+
+    static func methodLabel(_ method: InstallMethod) -> String {
+        switch method {
+        case .homebrew: return "Homebrew"
+        case .npmGlobal: return "npm"
+        case .applications: return "Applications folder"
+        case .nativeInstaller: return "Publisher's installer"
+        case .versionManager: return "Version manager"
+        case .agentOrchestrator: return "Agent Orchestrator"
+        case .pythonTool: return "uv or pipx"
+        case .oneOffRunner: return "One-off run cache"
+        case .unknown: return "Unrecognized place"
+        }
+    }
+
+    static func kindLabel(_ kind: ExtensionKind) -> String {
+        switch kind {
+        case .skill: return "Skill"
+        case .agent: return "Agent"
+        case .command: return "Command"
+        case .plugin: return "Plugin"
+        case .settingsHooksAndMCP: return "Hooks and MCP servers"
+        }
+    }
+}
+
+/// The Harnesses section (Advanced): the copies found, the skills and agents baseline, and when checks run.
+struct HarnessesView: View {
+    @ObservedObject var model: AppModel
+    @State private var confirmingReset = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if let result = model.harness {
+                copies(result)
+                Divider()
+                baseline(result)
+                Divider()
+            } else {
+                ContentUnavailableView {
+                    Label(model.harnessChecking ? "Checking coding agents…" : "Not checked yet", systemImage: "checkmark.shield")
+                } description: {
+                    Text("A check looks for coding agents on this Mac and compares each with its publisher's proof. Nothing is run or changed.")
+                }
+            }
+            status
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .confirmationDialog("Clear the first-seen records?", isPresented: $confirmingReset) {
+            Button("Clear Records", role: .destructive) { model.resetHarnessRecords() }
+        } message: {
+            Text("Copies without publisher proof read as Unverified again until the next check records them. Nothing else changes.")
+        }
+    }
+
+    // MARK: Copies
+
+    @ViewBuilder private func copies(_ result: HarnessCheckResult) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Copies").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            let groups = HarnessPresentation.groups(result.verdicts, catalogue: HarnessPresentation.catalogue, peer: result.peer)
+            if groups.isEmpty {
+                Text("No catalogued coding agent was found in the places AI Switch looks.").foregroundStyle(.secondary)
+            }
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.label).font(.headline)
+                    ForEach(group.rows) { row in copyRow(row) }
+                }
+            }
+            Text("\"First on the search path\" means first in the folders AI Switch searches; your shell's aliases and project settings can differ.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func copyRow(_ row: HarnessPresentation.Row) -> some View {
+        let verdict = row.verdict
+        let copy = verdict.copy
+        let facts = [copy.version.map { "Version \($0)" } ?? "Version unknown",
+                     HarnessPresentation.methodLabel(copy.method) + (copy.method == .unknown ? "" : " (inferred from its place)"),
+                     copy.pathRank == 0 ? "first on the search path" : nil].compactMap { $0 }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(copy.placeLabel).font(.body.monospaced()).textSelection(.enabled)
+                Spacer(minLength: 12)
+                Label(HarnessEvidence.label(verdict.level), systemImage: HarnessPresentation.symbol(verdict.level))
+                    .foregroundStyle(verdict.level == .failed ? Color.red : verdict.level == .verifiedByPublisher ? Color.primary : Color.secondary)
+            }
+            Text(facts.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary)
+            ForEach(verdict.evidence, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+            if let peer = row.peerLine { Text(peer).font(.caption).foregroundStyle(.secondary) }
+            ForEach(verdict.findings, id: \.self) { finding in
+                Label(finding.detail, systemImage: "exclamationmark.triangle").font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if !row.fixSteps.isEmpty {
+                DisclosureGroup("How to fix") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(row.fixSteps.enumerated()), id: \.offset) { index, step in
+                            Text("\(index + 1). \(step)").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                    }.padding(.top, 4)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+    }
+
+    // MARK: Skills & agents
+
+    @ViewBuilder private func baseline(_ result: HarnessCheckResult) -> some View {
+        let items = Dictionary(result.baselineItems.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Skills & agents").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("\(result.baselineItems.count) items captured. AI Switch keeps a redacted copy as a baseline; each coding agent keeps using its own files.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if result.baselineFindings.isEmpty {
+                Text("Nothing changed, nothing is duplicated, and no pattern rule matched.").foregroundStyle(.secondary)
+            }
+            if result.baselineFindings.contains(where: { [.new, .changed, .removed].contains($0.kind) }) {
+                HStack {
+                    Text("New, changed and removed items stay listed until you mark them as reviewed.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Mark as Reviewed") { Task { await model.markHarnessesReviewed() } }
+                        .disabled(because: model.canWrite ? (model.harnessChecking ? "A check is already running." : nil)
+                                                          : "Recovery storage isn't writable, so the review can't be saved.")
+                }
+            }
+            ForEach(Array(result.baselineFindings.enumerated()), id: \.offset) { _, finding in
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(finding.detail, systemImage: finding.kind == .looksRisky ? "exclamationmark.triangle" : "doc.text.magnifyingglass")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let item = finding.itemIDs.first.flatMap({ items[$0] }) {
+                        Text("\(HarnessPresentation.kindLabel(item.kind)) · \(item.placeLabel)\(item.linkTargetLabel.map { " → \($0)" } ?? "")")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if finding.kind == .changed, let before = result.changedFrom[item.id] {
+                            DisclosureGroup("Show changes") { diffView(before: before, after: item) }
+                        }
+                    }
+                }
+            }
+            if !result.flags.isEmpty {
+                DisclosureGroup("Not read (\(result.flags.count))") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(result.flags.enumerated()), id: \.offset) { _, flag in
+                            Text("\(flag.placeLabel): \(flag.reason)").font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            Text("A \"worth reading\" flag means a pattern matched, not that the item is harmful. AI Switch never edits, disables or removes a skill or agent.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func diffView(before: BaselineItem, after: BaselineItem) -> some View {
+        let paths = Set(before.files.map(\.relativePath) + after.files.map(\.relativePath)).sorted()
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(paths, id: \.self) { path in
+                let old = before.files.first { $0.relativePath == path }?.text ?? ""
+                let new = after.files.first { $0.relativePath == path }?.text ?? ""
+                if old != new {
+                    Text(path).font(.caption.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(BaselineFindings.diff(old, new).enumerated()), id: \.offset) { _, line in
+                            switch line {
+                            case .same(let text): Text("  " + text).foregroundStyle(.secondary)
+                            case .added(let text): Text("+ " + text).foregroundStyle(.green)
+                            case .removed(let text): Text("− " + text).foregroundStyle(.red)
+                            }
+                        }
+                    }
+                    .font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
+        }.padding(.top, 4)
+    }
+
+    // MARK: Status
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Status").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            EvidenceValue(label: "Last check", value: model.harness.map { $0.checkedAt.formatted(date: .abbreviated, time: .shortened) } ?? "Not yet")
+            EvidenceValue(label: "Online checks", value: model.harnessOnlineChecks ? "On" : "Off (change in Settings)")
+            Text("Checks run when AI Switch opens and every six hours while it stays open. A copy that runs once between checks can go unseen.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(model.harness?.problems ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.circle").font(.callout) }
+            SplitActions {
+                Button(model.harnessChecking ? "Checking…" : "Check Now") { Task { await model.checkHarnesses() } }
+                    .disabled(because: model.harnessChecking ? "A check is already running." : nil)
+            } trailing: {
+                Button("Clear Records…") { confirmingReset = true }
+                    .disabled(because: model.canWrite ? nil : "Recovery storage isn't writable, so records can't be changed.")
+            }
+        }
+    }
+}
+
+/// Settings: the one owner of the online-checks choice, which names its hosts before it turns on.
+struct HarnessOnlinePreferences: View {
+    @ObservedObject var model: AppModel
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Check coding agents against publisher records online", isOn: Binding(
+                get: { model.harnessOnlineChecks },
+                set: { on in if on { confirming = true } else { model.harnessOnlineChecks = false } }))
+            Text("Off by default. Without it, checks use Apple code signatures and AI Switch's own records, and nothing leaves this Mac.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .alert("Turn on online checks?", isPresented: $confirming) {
+            Button("Turn On") { model.harnessOnlineChecks = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(HarnessPresentation.onlineConfirmation(catalogue: HarnessPresentation.catalogue))
+        }
+    }
+}

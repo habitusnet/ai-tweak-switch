@@ -70,6 +70,7 @@ struct WorkspaceView: View {
                         case .discover: discovery
                         case .privacy: privacy
                         case .localAI: inference
+                        case .harnesses: HarnessesView(model: model)
                         case .history: history
                         }
                     }
@@ -158,6 +159,7 @@ struct WorkspaceView: View {
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
+        case .harnesses: return "See which coding agents are on this Mac, whether each matches its publisher, and what changed in their skills and agents."
         case .history: return "Inspect results and restore eligible changes without replaying old actions."
         }
     }
@@ -708,8 +710,18 @@ struct MenuSummary: View {
                 }
             }
             Divider()
-            if model.perspective == .advanced || model.loadedName != nil || model.busy || model.hasAwakeAssertion || !model.recoveryRecords.isEmpty {
+            if model.perspective == .advanced || model.loadedName != nil || model.busy || model.hasAwakeAssertion || !model.recoveryRecords.isEmpty
+                || model.harnessFailureLine != nil {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let line = model.harnessFailureLine {
+                        // The same line Overview shows, only for a failed publisher check.
+                        Button { model.show(.harnesses); openWorkspace() } label: {
+                            Label(line, systemImage: "xmark.octagon").font(.callout)
+                        }
+                        .buttonStyle(.link)
+                        .help("Review in Harnesses")
+                        .accessibilityHint("Opens Harnesses with what was checked and how to fix it.")
+                    }
                     if !model.recoveryRecords.isEmpty {
                         // The most urgent line in the menu is also the way to act on it.
                         Button { model.show(.history); openWorkspace() } label: {
