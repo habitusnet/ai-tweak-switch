@@ -86,7 +86,8 @@ struct WorkspaceView: View {
             .toolbar {
                 ToolbarItem {
                     Button { model.refresh() } label: { Label("Refresh readings", systemImage: "arrow.clockwise") }
-                        .disabled(model.refreshing).help("Refresh system observations")
+                        // Stays enabled: a request during an automatic refresh is queued, so the button never blinks off.
+                        .help("Refresh system observations")
                 }
             }
         }
@@ -470,10 +471,10 @@ struct WorkspaceView: View {
                             .keyboardShortcut(.return, modifiers: [.command])
                             .disabled(because: model.generationDisabledReason
                             ?? (model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a prompt first." : nil))
-                        Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
+                        Button("Stop") { model.stop() }.disabled(because: model.stopDisabledReason)
                     } trailing: {
-                        Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
-                        Button("Save Conversation…") { model.saveTranscript() }.disabled(model.busy || model.transcript.isEmpty)
+                        Button("Clear Conversation") { model.clearConversation() }.disabled(because: model.clearConversationDisabledReason)
+                        Button("Save Conversation…") { model.saveTranscript() }.disabled(because: model.saveConversationDisabledReason)
                     }
                     if let reason = model.generationDisabledReason { Text(reason).font(.callout) }
                 }
@@ -515,7 +516,8 @@ struct WorkspaceView: View {
             SplitActions {
                 Button("Preview Diagnostic Export…") { model.previewExport() }
             } trailing: {
-                Button("Clear Resolved History…") { showClearHistory = true }.disabled(!model.canAct || recent.isEmpty)
+                Button("Clear Resolved History…") { showClearHistory = true }
+                    .disabled(because: model.mutationDisabledReason ?? (recent.isEmpty ? "There is no resolved history to clear." : nil))
             }
             Text("Original settings are retained before a change. Restoration compares the current value with the recorded change. Equal-value comparisons cannot detect an external change away and back again; inspect System Settings when unsure.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -678,7 +680,13 @@ struct MenuSummary: View {
             if model.perspective == .advanced || model.loadedName != nil || model.busy || model.hasAwakeAssertion || !model.recoveryRecords.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if !model.recoveryRecords.isEmpty {
-                        Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward").font(.callout)
+                        // The most urgent line in the menu is also the way to act on it.
+                        Button { model.show(.history); openWorkspace() } label: {
+                            Label(AppModel.recoveryLine(model.recoveryRecords.count), systemImage: "arrow.uturn.backward").font(.callout)
+                        }
+                        .buttonStyle(.link)
+                        .help("Review in History")
+                        .accessibilityHint("Opens History to review before restoring.")
                     }
                     if model.perspective == .advanced {
                         if let snapshot = model.snapshot, snapshot.systemFootprints {

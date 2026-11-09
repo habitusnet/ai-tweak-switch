@@ -464,6 +464,29 @@ final class AppModel: ObservableObject {
         if osBuild() == nil { return "The macOS build could not be read, so answers cannot be saved." }
         return nil
     }
+    /// "1 Siri change" / "2 Siri changes", for every place that counts records awaiting recovery.
+    static func siriChanges(_ count: Int) -> String { "\(count) Siri \(count == 1 ? "change" : "changes")" }
+    /// "1 Siri change can be restored" / "2 Siri changes can be restored".
+    static func recoveryLine(_ count: Int) -> String { "\(siriChanges(count)) can be restored" }
+
+    /// Why Stop is unavailable; nil when it can stop the current work.
+    var stopDisabledReason: String? {
+        if !busy { return "Nothing is running." }
+        if inferencePhase == .stopping { return "Waiting for runtime work to settle." }
+        if !inferencePhase.canStop { return "This work can't be stopped partway; wait for it to finish." }
+        return nil
+    }
+    /// Why a resource-release action (Unload, Clear Conversation) is unavailable.
+    var releaseDisabledReason: String? {
+        canRelease ? nil : quitting ? "AI Switch is stopping work before quitting." : "Wait for active work to settle."
+    }
+    var clearConversationDisabledReason: String? {
+        releaseDisabledReason ?? (transcript.isEmpty ? "The conversation is empty." : nil)
+    }
+    var saveConversationDisabledReason: String? {
+        busy ? "Wait for active work to finish." : transcript.isEmpty ? "The conversation is empty." : nil
+    }
+
     var generationDisabledReason: String? {
         if let reason = mutationDisabledReason { return reason }
         if let reason = NativeRuntime.readiness { return reason }
@@ -1382,7 +1405,7 @@ final class AppModel: ObservableObject {
         if busy || loadedName != nil || !recoveryRecords.isEmpty || !transcript.isEmpty || !prompt.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Quit AI Switch?"
-            alert.informativeText = "Active work will stop and the model will unload. Unsaved conversations will be lost. \(recoveryRecords.count) Siri change(s) remain recorded for recovery; quitting does not restore them."
+            alert.informativeText = "Active work will stop and the model will unload. Unsaved conversations will be lost. \(Self.siriChanges(recoveryRecords.count)) \(recoveryRecords.count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
             alert.addButton(withTitle: "Stop Work and Quit"); alert.addButton(withTitle: "Keep Open")
             if !recoveryRecords.isEmpty { alert.addButton(withTitle: "Review Changes") }
             let answer = alert.runModal()

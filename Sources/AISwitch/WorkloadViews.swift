@@ -9,7 +9,7 @@ struct WorkloadNextStep: View {
             Text("Your next step").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             switch model.nextStep {
             case .reviewRecovery:
-                Label("\(model.recoveryRecords.count) change(s) available for recovery", systemImage: "arrow.uturn.backward")
+                Label(AppModel.recoveryLine(model.recoveryRecords.count), systemImage: "arrow.uturn.backward")
                     .font(.headline)
                 Text("Review the current state before restoring an earlier Siri preference.")
                 Button("Review Recovery") { model.section = .history }.buttonStyle(.borderedProminent)
@@ -24,7 +24,7 @@ struct WorkloadNextStep: View {
                     .fixedSize(horizontal: false, vertical: true)
                 AdaptiveActions {
                     Button("Continue in Local AI") { model.show(.localAI) }.buttonStyle(.borderedProminent)
-                    Button("Unload Model") { model.unload() }.disabled(!model.canRelease)
+                    Button("Unload Model") { model.unload() }.disabled(because: model.releaseDisabledReason)
                 }
             case .reviewChanges:
                 EmptyView()
@@ -94,7 +94,7 @@ struct GenerationPresetControls: View {
                             .frame(minWidth: 150, idealWidth: 210, maxWidth: 260)
                             .onSubmit { save() }
                         Button("Save Current Settings") { save() }
-                            .disabled(presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(because: presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a preset name first." : nil)
                     }
                     ForEach(model.savedPresets) { preset in
                         SplitActions {
@@ -107,7 +107,7 @@ struct GenerationPresetControls: View {
                     }
                 }.padding(.top, 8)
             }
-        }.disabled(!model.canAct)
+        }.disabled(because: model.mutationDisabledReason)
     }
     private func save() { if model.savePreset(named: presetName) { presetName = "" } }
 }
