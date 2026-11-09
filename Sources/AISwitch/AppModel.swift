@@ -341,9 +341,7 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                // 5 s while a window or the menu shows readings, 15 s while helper memory is shown (each top(1)
-                // sample costs about 0.45 s of CPU), otherwise 30 s for warnings and notifications.
-                let interval: TimeInterval = !self.onScreen ? 30 : self.measuresHelperMemory ? 15 : 5
+                let interval = Self.refreshInterval(onScreen: self.onScreen)
                 if Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= interval - 1 { self.refresh() }
                 if Date().timeIntervalSince(self.lastPermissionCheck) >= 30 { self.refreshPermissions() }
                 self.maintainHistory()
@@ -555,13 +553,38 @@ final class AppModel: ObservableObject {
     func reading(_ feature: Feature) -> MemoryReading { MemoryReading(processList.filter { $0.feature == feature }) }
     func status(_ value: Bool?) -> String { value.map { $0 ? "On" : "Off" } ?? "Unknown" }
 
-    func refresh() {
+    /// top(1) costs about 0.8 s of CPU per run on macOS 27 (qualification B12.2b), so helper memory is sampled
+    /// only when Advanced comes on screen, when no sample exists yet, or on Refresh; ticks keep the last sample.
+    static func samplesHelperMemory(measuring: Bool, wasMeasuring: Bool, userInitiated: Bool, hasHelperSample: Bool) -> Bool {
+        measuring && (userInitiated || !wasMeasuring || !hasHelperSample)
+    }
+
+    /// 5 s while a window or the menu shows readings, otherwise 30 s for warnings and notifications.
+    static func refreshInterval(onScreen: Bool) -> TimeInterval { onScreen ? 5 : 30 }
+
+    /// "Helpers sampled …" when the helper footprints shown are older than the snapshot; nil otherwise.
+    static func helperSampleCaption(_ snapshot: SystemSnapshot) -> String? {
+        guard let sampled = snapshot.helperFootprintsDate, sampled < snapshot.date else { return nil }
+        return "Helpers sampled \(sampled.formatted(date: .omitted, time: .standard)); Refresh samples again"
+    }
+
+    /// Whether helper memory was on screen at the last refresh, to sample when it comes on screen.
+    private var helperMemoryShown = false
+
+    func refresh() { refresh(userInitiated: false) }
+
+    /// Refresh (⌘R and the toolbar) also samples helper memory when it is shown.
+    func refresh(userInitiated: Bool) {
         guard !refreshing else { refreshQueued = true; return }
         refreshing = true
-        let footprints = measuresHelperMemory, capture = captureSnapshot
+        let measuring = measuresHelperMemory
+        let footprints = Self.samplesHelperMemory(measuring: measuring, wasMeasuring: helperMemoryShown,
+                                                  userInitiated: userInitiated, hasHelperSample: snapshot?.helperFootprintsDate != nil)
+        helperMemoryShown = measuring
+        let capture = captureSnapshot
         Task {
             let next = await Task.detached(priority: .utility) { capture(footprints) }.value
-            snapshot = next
+            snapshot = next.carryingHelperFootprints(from: snapshot)
             await observeExposure(next)
             refreshing = false
             await runAlerts()
@@ -582,7 +605,7 @@ final class AppModel: ObservableObject {
     private func refreshIfNeeded() {
         guard automaticMonitoring else { return }
         let stale = Date().timeIntervalSince(snapshot?.date ?? .distantPast) >= 4
-        if stale || (measuresHelperMemory && snapshot?.systemFootprints == false) { refresh() }
+        if stale || (measuresHelperMemory && !helperMemoryShown) { refresh() }
     }
 
     func attachMenuWindow(_ window: NSWindow?) {
