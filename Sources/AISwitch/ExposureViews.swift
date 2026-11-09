@@ -1240,9 +1240,13 @@ struct AssetFoldersView: View {
                     Label("Folders couldn't be listed", systemImage: "questionmark.circle").foregroundStyle(.secondary)
                 }
                 AdaptiveActions {
+                    let reason = model.measuringAssets ? "Measuring now."
+                        : exposure.assetFolders == nil ? "The folders couldn't be listed, so there is nothing to measure." : nil
                     Button(model.measuringAssets ? "Measuring…" : "Refresh") { model.measureAssets(force: true) }
-                        .disabled(model.measuringAssets || exposure.assetFolders == nil)
-                        .help("Measures the folders again. Ordinary refreshes update only the count.")
+                        .disabled(reason != nil)
+                        // One tooltip: the reason when disabled, otherwise what the button does.
+                        .help(reason ?? "Measures the folders again. Ordinary refreshes update only the count.")
+                        .accessibilityHint(reason ?? "")
                 }
             } else {
                 ProgressView("Reading observed AI settings…").controlSize(.small)

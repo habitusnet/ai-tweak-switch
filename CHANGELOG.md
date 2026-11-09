@@ -4,6 +4,9 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+- Stop, Clear Conversation, Save Conversation, Clear Resolved History, Unload Model, the preset controls, and the asset-folder Refresh now say why they are unavailable, in their tooltip and VoiceOver hint.
+- Refresh (toolbar and ⌘R) no longer dims itself during every automatic refresh; a request made meanwhile is answered by that refresh.
+- The menu's recovery line ("1 Siri change can be restored") opens History, and recovery counts no longer read "change(s)".
 - Importing a model folder no longer fails because Finder or git added a `.DS_Store`, `.gitattributes`, or `.localized` file. Only those exact names are ignored, and only as ordinary files; any other unexpected file, including hidden ones, is still refused, and weights whose extension differs only in letter case (such as `.SafeTensors`) are refused instead of passing unchecked.
 - Loading a downloaded model does less work before it starts: each file is checked with only the integrity hash it is pinned to, instead of computing two hashes over every byte. Stop now works while the files are being checked; before, it waited for the whole check (several hundred megabytes) to finish.
 - The app now also includes the Apache-2.0 NOTICE files from swift-crypto and swift-asn1 and the licenses of the native code built into it from mlx-swift (MLX, MLX C, metal-cpp, fmt, and nlohmann/json). Packaging now stops if any of these is missing, or if the app executable is not Apple silicon (arm64) only.

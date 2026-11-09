@@ -150,3 +150,26 @@ final class InterfaceFeedbackTests: XCTestCase {
         appFootprint: nil, memoryInUse: 8 * 1024 * 1024 * 1024)
     }
 }
+
+@MainActor
+final class DisabledReasonTests: XCTestCase {
+    func testRecoveryCountsArePluralisedNotParenthesised() {
+        XCTAssertEqual(AppModel.recoveryLine(1), "1 Siri change can be restored")
+        XCTAssertEqual(AppModel.recoveryLine(2), "2 Siri changes can be restored")
+        XCTAssertEqual(AppModel.siriChanges(1), "1 Siri change")
+        XCTAssertFalse(AppModel.recoveryLine(3).contains("(s)"))
+    }
+
+    func testIdleControlsSayWhyTheyAreUnavailable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        let deadline = Date().addingTimeInterval(3)
+        while !model.canWrite, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(model.stopDisabledReason, "Nothing is running.")
+        XCTAssertNil(model.releaseDisabledReason)
+        XCTAssertEqual(model.clearConversationDisabledReason, "The conversation is empty.")
+        XCTAssertEqual(model.saveConversationDisabledReason, "The conversation is empty.")
+
+    }
+}

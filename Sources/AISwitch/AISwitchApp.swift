@@ -33,9 +33,9 @@ struct AISwitchApp: App {
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                 }
                 Divider()
-                Button("Refresh Readings") { model.refresh() }.keyboardShortcut("r").disabled(model.refreshing)
+                Button("Refresh Readings") { model.refresh() }.keyboardShortcut("r")
                 Button("Stop Work") { model.stop() }.keyboardShortcut(".")
-                    .disabled(!model.busy || !model.inferencePhase.canStop)
+                    .disabled(because: model.stopDisabledReason)
                 Divider()
             }
         }
