@@ -23,7 +23,7 @@ final class ExtensionBaselineTests: XCTestCase {
         try Data(text.utf8).write(to: url)
         return url
     }
-    private func capture() throws -> (items: [BaselineItem], flags: [BaselineFlag]) {
+    private func capture() throws -> (items: [BaselineItem], flags: [BaselineFlag], unreadable: [String]) {
         BaselineCapture(catalogue: try HarnessCatalogue.bundled(), home: home).capture()
     }
 
@@ -108,6 +108,53 @@ final class ExtensionBaselineTests: XCTestCase {
                 XCTAssertFalse(text.contains(secret), secret)
             }
         }
+    }
+
+    func testEmbeddedSecretsInsideLongerStringsAreRedacted() throws {
+        let json = """
+        {"mcpServers": {"z": {"url": "https://actions.example.com/mcp/sk-ak-zq9abc123/sse"},
+                        "y": {"command": "srv", "args": ["--header", "Authorization: Bearer zq9tokenzq9"]}},
+         "hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "curl -H 'x-api-key: sk-ant-zq9xyz' https://h.example"}]}]}}
+        """
+        let text = try XCTUnwrap(SettingsExtractor.extractJSON(Data(json.utf8)))
+        for secret in ["sk-ak-zq9abc123", "zq9tokenzq9", "sk-ant-zq9xyz"] { XCTAssertFalse(text.contains(secret), secret) }
+        XCTAssertTrue(text.contains("curl -H"))
+        XCTAssertTrue(text.contains("actions.example.com"))
+        let toml = SettingsExtractor.extractTOML("[mcp_servers.x]\ncommand = \"srv\"\nfoo.env.SOME_VAR = \"zq9dotted\"\nargs = [\"--auth\", \"Bearer zq9b\"]\n") ?? ""
+        XCTAssertFalse(toml.contains("zq9dotted"))
+        XCTAssertFalse(toml.contains("zq9b"))
+    }
+
+    func testLinkedSourceRootOutsideHomeIsFlaggedNotRead() throws {
+        try file("x/SKILL.md", "do not read\n", in: outside)
+        try fm.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent(".claude/skills").path, withDestinationPath: outside.path)
+        let result = try capture()
+        XCTAssertFalse(result.items.contains { $0.files.contains { $0.text.contains("do not read") } })
+        XCTAssertTrue(result.flags.contains { $0.placeLabel == "~/.claude/skills" })
+    }
+
+    func testLinkedParentFolderOutsideHomeIsNotRead() throws {
+        try file("agents/a.md", "do not read\n", in: outside)
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent(".claude").path, withDestinationPath: outside.path)
+        XCTAssertFalse(try capture().items.contains { $0.files.contains { $0.text.contains("do not read") } })
+    }
+
+    func testLinkedSourceRootInsideHomeIsRead() throws {
+        try file("dotfiles/skills/x/SKILL.md", "read me\n")
+        try fm.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent(".claude/skills").path, withDestinationPath: home.appendingPathComponent("dotfiles/skills").path)
+        XCTAssertTrue(try capture().items.contains { $0.placeLabel == "~/.claude/skills/x" })
+    }
+
+    func testUnreadableFolderIsReportedNotEmpty() throws {
+        try file(".claude/agents/a.md", "A\n")
+        let agents = home.appendingPathComponent(".claude/agents")
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: agents.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agents.path) }
+        let result = try capture()
+        XCTAssertEqual(result.unreadable, ["~/.claude/agents"])
+        XCTAssertTrue(result.flags.contains { $0.placeLabel == "~/.claude/agents" })
     }
 
     func testTOMLKeepsOnlyMcpAndHooksTables() throws {

@@ -81,6 +81,16 @@ public struct OnlineResult: Codable, Sendable {
 public enum HarnessEvidence {
     public static let maxHashBytes: Int64 = 512 * 1_048_576
 
+    /// Install methods whose copies carry the publisher's team signature: its own installer, a Homebrew cask,
+    /// an app bundle. Homebrew formulae (bottles are ad-hoc) and npm/Python packages do not.
+    static func publisherSigns(_ copy: HarnessCopy) -> Bool {
+        switch copy.method {
+        case .nativeInstaller, .applications: return true
+        case .homebrew: return copy.resolvedPath.contains("/Caskroom/")
+        default: return false
+        }
+    }
+
     public static func judge(copies: [HarnessCopy], catalogue: HarnessCatalogue, signatures: SignatureReader, records: HarnessRecords?,
                              online: [String: OnlineResult], now: Date = Date()) -> (verdicts: [CopyVerdict], records: HarnessRecords) {
         var updated = records ?? HarnessRecords()
@@ -115,6 +125,13 @@ public enum HarnessEvidence {
                     findings.append(CopyFinding(kind: .signatureInvalid, detail: "Its Apple code signature is broken."))
                 case .unsigned: evidence.append("No Apple signature")
                 case .unsupported, .unknown: evidence.append("Apple signature could not be read")
+                }
+                // Where the publisher always signs (its own installer, its cask, an app bundle), a copy with no
+                // team signature is not the publisher's build, whatever version folder it sits in.
+                if let expected = entry?.teamID, signature.teamID == nil, [.unsigned, .valid].contains(signature.state),
+                   publisherSigns(copy) {
+                    level = .failed
+                    findings.append(CopyFinding(kind: .wrongTeam, detail: "It has no publisher signature, but \(entry?.label ?? copy.harnessID) installed this way is signed by team \(expected)."))
                 }
             }
 

@@ -53,7 +53,7 @@ public struct BaselineCapture {
 
     public init(catalogue: HarnessCatalogue, home: URL) { self.catalogue = catalogue; self.home = home }
 
-    public func capture() -> (items: [BaselineItem], flags: [BaselineFlag]) {
+    public func capture() -> (items: [BaselineItem], flags: [BaselineFlag], unreadable: [String]) {
         var context = Context()
         for entry in catalogue.harnesses {
             for source in entry.extensionSources {
@@ -67,14 +67,35 @@ public struct BaselineCapture {
                 }
             }
         }
-        return (context.items, context.flags)
+        return (context.items, context.flags, context.unreadable)
     }
 
-    struct Context { var items: [BaselineItem] = []; var flags: [BaselineFlag] = [] }
+    struct Context { var items: [BaselineItem] = []; var flags: [BaselineFlag] = []; var unreadable: [String] = [] }
 
     private func label(_ path: String) -> String { HarnessCopyFinder.placeLabel(path, home: home) }
 
-    private func isInsideHome(_ path: String) -> Bool { path == home.path || path.hasPrefix(home.path + "/") }
+    private var canonicalHome: String {
+        guard let resolved = realpath(home.path, nil) else { return home.path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    private func isInsideHome(_ path: String) -> Bool {
+        let base = canonicalHome
+        return path == base || path.hasPrefix(base + "/")
+    }
+
+    /// A source root is read only when it, with every link along its path resolved, stays in the home folder.
+    /// A root that doesn't exist reads as nothing, silently.
+    private func readableRoot(_ path: String, _ context: inout Context) -> Bool {
+        guard kindOf(path) != nil, let resolved = realpath(path, nil) else { return false }
+        defer { free(resolved) }
+        guard isInsideHome(String(cString: resolved)) else {
+            context.flags.append(BaselineFlag(placeLabel: label(path), reason: "A link to a place outside your home folder; not read."))
+            return false
+        }
+        return true
+    }
 
     /// Resolves a link for reading: nil (with a flag) when it loops or leaves the home folder.
     private func follow(_ path: String, _ context: inout Context) -> String? {
@@ -96,11 +117,22 @@ public struct BaselineCapture {
         return lstat(path, &info) == 0 ? info.st_mode & S_IFMT : nil
     }
 
-    private func children(_ path: String) -> [String] { ((try? fileManager.contentsOfDirectory(atPath: path)) ?? []).sorted() }
+    /// A folder that exists but can't be listed is recorded as unreadable, never treated as empty.
+    private func children(_ path: String, _ context: inout Context) -> [String] {
+        do { return try fileManager.contentsOfDirectory(atPath: path).sorted() } catch {
+            var info = stat()
+            if stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
+                context.flags.append(BaselineFlag(placeLabel: label(path), reason: "Could not be read; its earlier copy is kept."))
+                context.unreadable.append(label(path))
+            }
+            return []
+        }
+    }
 
     /// Each folder (or link to one) under `path` is one item holding every text file inside it.
     private func folders(in path: String, harness: String, kind: ExtensionKind, prefix: String?, _ context: inout Context) {
-        for child in children(path) {
+        guard readableRoot(path, &context) else { return }
+        for child in children(path, &context) {
             let full = (path as NSString).appendingPathComponent(child)
             var root = full
             var targetLabel: String?
@@ -126,7 +158,7 @@ public struct BaselineCapture {
         var queue: [(path: String, relative: String, depth: Int, links: Int)] = [(root, "", 0, 0)]
         while !queue.isEmpty {
             let current = queue.removeFirst()
-            for child in children(current.path) {
+            for child in children(current.path, &context) {
                 let full = (current.path as NSString).appendingPathComponent(child)
                 let relative = current.relative.isEmpty ? child : "\(current.relative)/\(child)"
                 var target = full
@@ -172,11 +204,12 @@ public struct BaselineCapture {
 
     /// Each Markdown file at any depth (up to the walk limit) is one item named by its path without `.md`.
     private func markdownFiles(in path: String, harness: String, kind: ExtensionKind, prefix: String?, _ context: inout Context) {
+        guard readableRoot(path, &context) else { return }
         var queue: [(String, String, Int)] = [(path, "", 0)]
         var visited = Set<String>()
         while !queue.isEmpty {
             let (directory, relative, depth) = queue.removeFirst()
-            for child in children(directory) {
+            for child in children(directory, &context) {
                 let full = (directory as NSString).appendingPathComponent(child)
                 var target = full
                 var targetLabel: String?
@@ -202,13 +235,14 @@ public struct BaselineCapture {
     /// Claude Code's plugin cache: `<root>/<marketplace>/<plugin>/<version>/`. Only the most recently changed
     /// version of each plugin is read, so older cached versions don't read as conflicting copies.
     private func plugins(in root: String, harness: String, _ context: inout Context) {
-        for marketplace in children(root) {
+        guard readableRoot(root, &context) else { return }
+        for marketplace in children(root, &context) {
             let marketplacePath = (root as NSString).appendingPathComponent(marketplace)
             guard kindOf(marketplacePath) == S_IFDIR else { continue }
-            for plugin in children(marketplacePath) {
+            for plugin in children(marketplacePath, &context) {
                 let pluginPath = (marketplacePath as NSString).appendingPathComponent(plugin)
                 guard kindOf(pluginPath) == S_IFDIR else { continue }
-                let versions = children(pluginPath).map { (pluginPath as NSString).appendingPathComponent($0) }.filter { kindOf($0) == S_IFDIR }
+                let versions = children(pluginPath, &context).map { (pluginPath as NSString).appendingPathComponent($0) }.filter { kindOf($0) == S_IFDIR }
                 guard let latest = versions.max(by: { modified($0) < modified($1) }) else { continue }
                 let prefix = plugin
                 folders(in: (latest as NSString).appendingPathComponent("skills"), harness: harness, kind: .skill, prefix: prefix, &context)
@@ -228,6 +262,8 @@ public struct BaselineCapture {
     private func settings(at path: String, harness: String, _ context: inout Context) {
         var target = path
         guard let fileKind = kindOf(path) else { return }
+        // A linked parent folder must not lead outside home; a link at the file itself is flagged by `follow`.
+        guard readableRoot((path as NSString).deletingLastPathComponent, &context) else { return }
         if fileKind == S_IFLNK { guard let resolved = follow(path, &context) else { return }; target = resolved }
         guard kindOf(target) == S_IFREG else { return }
         var info = stat()
@@ -257,6 +293,39 @@ public struct StoredBaseline: Codable, Sendable {
     public var version: Int
     public var uid: UInt32
     public var items: [String: StoredItem]
+}
+
+/// What a baselined item looked like when the person last marked the baseline as reviewed.
+public struct ReviewedEntry: Codable, Sendable, Equatable {
+    public let sha256: String
+    public let name: String
+    public init(sha256: String, name: String) { self.sha256 = sha256; self.name = name }
+}
+
+/// The reviewed baseline (`harness-reviewed.json`, owner-only `AppDataFile`): new and changed items are listed
+/// against it, so a change stays listed until the person marks it reviewed. Written on the first check, like
+/// the exposure baseline, and never overwritten while unreadable.
+public struct ReviewedBaseline: Codable, Sendable {
+    public static let fileName = "harness-reviewed.json"
+    public var version: Int = 1
+    public var uid: UInt32 = getuid()
+    public var reviewedAt: Date
+    public var items: [String: ReviewedEntry]
+
+    public init(reviewedAt: Date, items: [String: ReviewedEntry]) { self.reviewedAt = reviewedAt; self.items = items }
+    public init(reviewedAt: Date, of items: [BaselineItem]) {
+        self.init(reviewedAt: reviewedAt, items: Dictionary(items.map { ($0.id, ReviewedEntry(sha256: $0.sha256, name: $0.name)) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    static var encoder: JSONEncoder { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]; return e }
+    static var decoder: JSONDecoder { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }
+
+    public static func load(from directory: URL) throws -> ReviewedBaseline? {
+        try AppDataFile.load(ReviewedBaseline.self, from: directory.appendingPathComponent(fileName), versions: [1], decoder: decoder)
+    }
+    public func save(to directory: URL) throws {
+        try AppDataFile.save(try Self.encoder.encode(self), to: directory.appendingPathComponent(Self.fileName))
+    }
 }
 
 /// The baseline folder next to the journal (0700), one owner-only `AppDataFile` per harness.
@@ -302,6 +371,8 @@ public struct BaselineStore {
             let data = try Self.encoder.encode(StoredBaseline(version: 1, uid: getuid(), items: stored))
             try AppDataFile.save(data, to: directory.appendingPathComponent("\(harness).json"))
         }
+        // Nothing captured at all is far likelier a read problem than every extension uninstalled: keep history.
+        guard !items.isEmpty else { return }
         for stale in existing.subtracting(byHarness.keys.map { "\($0).json" }) {
             try FileManager.default.removeItem(at: directory.appendingPathComponent(stale))
         }

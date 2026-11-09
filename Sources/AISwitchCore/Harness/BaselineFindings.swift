@@ -18,20 +18,26 @@ public enum BaselineFindings {
 
     /// Changes against the previous capture (none on the first capture), plus duplicates, name conflicts and risks.
     public static func compare(previous: StoredBaseline?, current: [BaselineItem]) -> [BaselineFinding] {
+        compare(reference: previous.map { $0.items.mapValues { ReviewedEntry(sha256: $0.current.sha256, name: $0.current.name) } },
+                current: current, since: "the last check")
+    }
+
+    /// Changes against `reference` (none when it is nil), plus duplicates, name conflicts and risks.
+    public static func compare(reference: [String: ReviewedEntry]?, current: [BaselineItem], since: String) -> [BaselineFinding] {
         var findings: [BaselineFinding] = []
-        if let previous {
+        if let reference {
             let now = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for item in current {
-                guard let before = previous.items[item.id] else {
-                    findings.append(.init(kind: .new, itemIDs: [item.id], rule: nil, line: nil, detail: "\(item.name) is new since the last check."))
+                guard let before = reference[item.id] else {
+                    findings.append(.init(kind: .new, itemIDs: [item.id], rule: nil, line: nil, detail: "\(item.name) is new since \(since)."))
                     continue
                 }
-                if before.current.sha256 != item.sha256 {
-                    findings.append(.init(kind: .changed, itemIDs: [item.id], rule: nil, line: nil, detail: "\(item.name) changed since the last check."))
+                if before.sha256 != item.sha256 {
+                    findings.append(.init(kind: .changed, itemIDs: [item.id], rule: nil, line: nil, detail: "\(item.name) changed since \(since)."))
                 }
             }
-            for (id, before) in previous.items.sorted(by: { $0.key < $1.key }) where now[id] == nil {
-                findings.append(.init(kind: .removed, itemIDs: [id], rule: nil, line: nil, detail: "\(before.current.name) is gone since the last check."))
+            for (id, before) in reference.sorted(by: { $0.key < $1.key }) where now[id] == nil {
+                findings.append(.init(kind: .removed, itemIDs: [id], rule: nil, line: nil, detail: "\(before.name) is gone since \(since)."))
             }
         }
         for (_, group) in Dictionary(grouping: current.filter { !$0.files.isEmpty }, by: \.sha256) where group.count > 1 {

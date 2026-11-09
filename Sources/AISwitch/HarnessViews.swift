@@ -167,6 +167,16 @@ struct HarnessesView: View {
             if result.baselineFindings.isEmpty {
                 Text("Nothing changed, nothing is duplicated, and no pattern rule matched.").foregroundStyle(.secondary)
             }
+            if result.baselineFindings.contains(where: { [.new, .changed, .removed].contains($0.kind) }) {
+                HStack {
+                    Text("New, changed and removed items stay listed until you mark them as reviewed.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Mark as Reviewed") { Task { await model.markHarnessesReviewed() } }
+                        .disabled(because: model.canWrite ? (model.harnessChecking ? "A check is already running." : nil)
+                                                          : "Recovery storage isn't writable, so the review can't be saved.")
+                }
+            }
             ForEach(Array(result.baselineFindings.enumerated()), id: \.offset) { _, finding in
                 VStack(alignment: .leading, spacing: 4) {
                     Label(finding.detail, systemImage: finding.kind == .looksRisky ? "exclamationmark.triangle" : "doc.text.magnifyingglass")

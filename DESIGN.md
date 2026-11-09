@@ -166,7 +166,7 @@ The Harnesses section (Advanced) reads in three parts.
   - the evidence sentences, any finding, and a "How to fix" disclosure.
 
   The level labels are exactly "Verified by publisher", "Unchanged since first seen", "Unverified" and "Failed". Only Failed uses red. A peer tool's result appears as "SonoYa also checked this: …" and never changes the row's level.
-- **Skills & agents.** The number of items captured, then each finding with its kind and place. A changed item has a "Show changes" diff, and items that weren't read sit behind a disclosure. "Worth reading" flags say a pattern matched, never that an item is harmful.
+- **Skills & agents.** The number of items captured, then each finding with its kind and place. A changed item has a "Show changes" diff, and items that weren't read sit behind a disclosure. "Worth reading" flags say a pattern matched, never that an item is harmful. When anything is new, changed or removed, a Mark as Reviewed button sits under the count. The diff compares the item with its reviewed text.
 - **Status.** The last check, whether online checks are on, the schedule sentence, and any problems, then `SplitActions` with Check Now and Clear Records… (confirmed).
 
 The online-checks toggle lives in Settings, and it names every host before it turns on.

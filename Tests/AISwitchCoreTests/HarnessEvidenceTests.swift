@@ -55,6 +55,30 @@ final class HarnessEvidenceTests: XCTestCase {
         XCTAssertTrue(v.evidence.contains("Ad-hoc signature, no developer team"))
     }
 
+    func testUnsignedCopyWherePublisherSignsFails() throws {
+        let c = try copy("versions/9.9.9", harness: "claude-code", version: "9.9.9", method: .nativeInstaller)
+        let v = try judge([c]).verdicts[0]
+        XCTAssertEqual(v.level, .failed)
+        XCTAssertEqual(v.findings.map(\.kind), [.wrongTeam])
+    }
+
+    func testAdhocCopyWherePublisherSignsFails() throws {
+        let c = try copy("versions/9.9.9", harness: "claude-code", version: "9.9.9", method: .nativeInstaller)
+        let v = try judge([c], FakeSignatures(readings: [c.resolvedPath: .init(state: .valid, teamID: nil)])).verdicts[0]
+        XCTAssertEqual(v.level, .failed)
+        XCTAssertEqual(v.findings.map(\.kind), [.wrongTeam])
+    }
+
+    func testUnsignedCaskCopyFails() throws {
+        let c = try copy("Caskroom/codex/1.0.0/codex", harness: "codex-cli", method: .homebrew)
+        XCTAssertEqual(try judge([c]).verdicts[0].level, .failed)
+    }
+
+    func testUnsignedNpmCopyOfASignedHarnessIsNotFailed() throws {
+        let c = try copy("lib/node_modules/@anthropic-ai/claude-code/cli.js", harness: "claude-code", method: .npmGlobal)
+        XCTAssertEqual(try judge([c]).verdicts[0].level, .unverified)
+    }
+
     func testInvalidSignatureFails() throws {
         let c = try copy("claude")
         let v = try judge([c], FakeSignatures(readings: [c.resolvedPath: .init(state: .invalid, teamID: nil)])).verdicts[0]

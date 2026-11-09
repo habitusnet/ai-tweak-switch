@@ -82,21 +82,54 @@ public actor HarnessService {
             baselineUsable = false
             problems.append("The saved skills baseline could not be read, so changes can't be listed. It was left as it is.")
         }
-        let findings = BaselineFindings.compare(previous: baselineUsable ? previous : nil, current: captured.items)
+        // A folder that couldn't be read keeps its earlier items: unreadable is not the same as removed.
+        var items = captured.items
+        if let previous, !captured.unreadable.isEmpty {
+            let present = Set(items.map(\.id))
+            for (id, stored) in previous.items.sorted(by: { $0.key < $1.key }) where !present.contains(id)
+                && captured.unreadable.contains(where: { stored.current.placeLabel == $0 || stored.current.placeLabel.hasPrefix($0 + "/") }) {
+                items.append(stored.current)
+            }
+        }
+
+        // Changes are listed against the reviewed baseline, so they stay listed until the person reviews them.
+        var reference: [String: ReviewedEntry]?
+        var since = "you last reviewed them"
+        do {
+            if let reviewed = try ReviewedBaseline.load(from: dataDirectory) {
+                reference = reviewed.items
+            } else if baselineUsable {
+                let initial = previous.map { ReviewedBaseline(reviewedAt: now, of: $0.items.values.map(\.current)) } ?? ReviewedBaseline(reviewedAt: now, of: items)
+                reference = initial.items
+                if persist {
+                    do { try initial.save(to: dataDirectory) } catch { problems.append("The reviewed skills state could not be saved.") }
+                }
+            }
+        } catch {
+            problems.append("The reviewed skills state could not be read, so changes are listed against the last check. It was left as it is.")
+            since = "the last check"
+            reference = baselineUsable ? previous.map { $0.items.mapValues { ReviewedEntry(sha256: $0.current.sha256, name: $0.current.name) } } : nil
+        }
+        let findings = BaselineFindings.compare(reference: reference, current: items, since: since)
         let touched = Set(findings.filter { $0.kind == .new || $0.kind == .changed }.flatMap(\.itemIDs))
-        let risky = findings.filter { $0.kind == .looksRisky && (previous == nil || touched.contains($0.itemIDs.first ?? "")) }.count
+        let risky = Set(findings.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first).filter(touched.contains)).count
         if persist, baselineUsable {
-            do { try store.save(captured.items, at: now) } catch { problems.append("The skills baseline could not be saved.") }
+            do { try store.save(items, at: now) } catch { problems.append("The skills baseline could not be saved.") }
         }
 
         if persist {
-            let report = HarnessReport.make(producer: producer, at: now, verdicts: judged.verdicts, items: captured.items, findings: findings)
+            let report = HarnessReport.make(producer: producer, at: now, verdicts: judged.verdicts, items: items, findings: findings)
             do { try HarnessReport.write(report, to: dataDirectory) } catch { problems.append("The shared report could not be written.") }
         }
 
+        // The text a changed item had when reviewed, when the stored history still holds it; else the last capture.
         var changedFrom: [String: BaselineItem] = [:]
-        for id in findings.filter({ $0.kind == .changed }).flatMap(\.itemIDs) { changedFrom[id] = previous?.items[id]?.current }
-        return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: captured.items, baselineFindings: findings, flags: captured.flags,
+        for id in findings.filter({ $0.kind == .changed }).flatMap(\.itemIDs) {
+            guard let stored = previous?.items[id] else { continue }
+            let copies = [stored.current] + stored.history
+            changedFrom[id] = copies.first { $0.sha256 == reference?[id]?.sha256 } ?? stored.current
+        }
+        return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: items, baselineFindings: findings, flags: captured.flags,
                                   peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
                                   changedFrom: changedFrom)
     }
@@ -106,6 +139,15 @@ public actor HarnessService {
         let method = copy.method == .oneOffRunner ? InstallMethod.npmGlobal : copy.method
         return entry.officialSources.first { $0.method == method && [.npm, .githubRelease].contains($0.kind) }
             ?? entry.officialSources.first { $0.kind == .githubRelease && method == .nativeInstaller }
+    }
+
+    public static let reviewedFileName = ReviewedBaseline.fileName
+
+    /// Marks the saved baseline as reviewed: its changes stop being listed as new or changed.
+    public func markReviewed(now: Date = Date()) throws {
+        let store = BaselineStore(directory: dataDirectory.appendingPathComponent(BaselineStore.folderName))
+        let items = try store.load()?.items.values.map(\.current) ?? []
+        try ReviewedBaseline(reviewedAt: now, of: items).save(to: dataDirectory)
     }
 
     /// Clears the first-seen records; the next check starts them again.

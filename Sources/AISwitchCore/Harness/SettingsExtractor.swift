@@ -53,9 +53,14 @@ public enum SettingsExtractor {
         secretName.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
     }
 
-    /// Strips URL userinfo and query, and replaces strings that look like credentials.
+    /// Strips URL userinfo and query, replaces strings that look like credentials, and replaces credential-shaped
+    /// spans inside longer strings (a key in a URL path, a header inside a hook command).
     static func redactString(_ string: String) -> String {
         if looksLikeSecret(string) { return marker }
+        return redactSpans(redactURL(string))
+    }
+
+    static func redactURL(_ string: String) -> String {
         guard string.contains("://"), var parts = URLComponents(string: string) else { return string }
         var changed = false
         if parts.user != nil || parts.password != nil { parts.user = nil; parts.password = nil; changed = true }
@@ -63,6 +68,25 @@ public enum SettingsExtractor {
         guard changed, let scheme = parts.scheme, let host = parts.host else { return string }
         let port = parts.port.map { ":\($0)" } ?? ""
         return "\(scheme)://\(marker)@\(host)\(port)\(parts.path)\(string.contains("?") ? "?" + marker : "")"
+    }
+
+    /// Credential-shaped spans: known token prefixes, and the value after "Bearer"/"Basic"/"Token".
+    static let spanRules: [(NSRegularExpression, String)] = [
+        (try! NSRegularExpression(pattern: #"\b(bearer|basic|token)\s+[^\s'"]+"#, options: [.caseInsensitive]), "$1 \(marker)"),
+        (try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9])(sk-|sk_|ghp_|gho_|ghu_|ghs_|github_pat_|xox[abposr]-|AKIA|eyJ|glpat-|hf_)[A-Za-z0-9._\-+=]{8,}"#), marker),
+    ]
+    static let longToken = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_\-+=])[A-Za-z0-9_\-+=]{32,}(?![A-Za-z0-9_\-+=])"#)
+
+    static func redactSpans(_ string: String) -> String {
+        var result = string
+        for (rule, template) in spanRules {
+            result = rule.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: template)
+        }
+        for match in longToken.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+            guard let range = Range(match.range, in: result), looksLikeSecret(String(result[range])) else { continue }
+            result.replaceSubrange(range, with: marker)
+        }
+        return result
     }
 
     static let secretPrefixes = ["sk-", "sk_", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "xoxa-", "AKIA", "eyJ", "Bearer ", "bearer ", "glpat-", "hf_"]
@@ -103,7 +127,8 @@ public enum SettingsExtractor {
         guard let equals = line.firstIndex(of: "=") else { return redactQuotedStrings(line) }
         let key = line[..<equals].trimmingCharacters(in: .whitespaces)
         let bare = key.replacingOccurrences(of: "\"", with: "")
-        if secretTable || secretContainers.contains(bare.lowercased()) || isSecretName(bare) {
+        let parts = bare.split(separator: ".").map(String.init)
+        if secretTable || parts.contains(where: { secretContainers.contains($0.lowercased()) || isSecretName($0) }) {
             return "\(key) = \"\(marker)\""
         }
         return "\(key) =" + redactQuotedStrings(String(line[line.index(after: equals)...]))

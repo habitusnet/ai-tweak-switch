@@ -10,6 +10,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 - Copies that come first on the search path but have weaker evidence than another copy, versions that changed without a visible update, copies in unexpected places, and traces of one-off `npx`/`bunx` runs are each called out.
 - A redacted baseline of skills, agents, commands, hooks and MCP entries shows what changed, what is installed twice, what shares a name with different content, and what a pattern rule found worth reading. Settings files keep only their hook and MCP entries, with secret values removed.
 - Optional online checks (Settings › Coding agents, off by default) compare copies with npm and GitHub release records, and ask Apple about notarization. Every host is named before they turn on.
+- New, changed and removed skills and agents stay listed until you choose Mark as Reviewed. The first check becomes the reviewed starting point, so it raises nothing on Overview.
 - Overview shows one line when a harness needs attention, and the menu shows it when a check failed. A newly failed copy can post one notification.
 - AI Switch writes a `HarnessIntegrity/v1` report that SonoYa can read, and shows SonoYa's report as "SonoYa also checked this" when present. Each tool's own verdict stays its own.
 

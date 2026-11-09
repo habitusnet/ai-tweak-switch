@@ -32,7 +32,7 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertEqual(AppModel.harnessAttention(result([], changed: 2, risky: 3)), .looksRisky(count: 3))
         XCTAssertEqual(AppModel.harnessAttention(result([], changed: 2)), .baselineChanged(count: 2))
         XCTAssertEqual(AppModel.harnessOverviewLine(.failed(count: 1)), "1 coding-agent copy failed its publisher check.")
-        XCTAssertEqual(AppModel.harnessOverviewLine(.baselineChanged(count: 2)), "2 skills or agents changed since the last check.")
+        XCTAssertEqual(AppModel.harnessOverviewLine(.baselineChanged(count: 2)), "2 skills or agents changed since you last reviewed them.")
     }
 
     func testOverviewCalmWithoutAttention() {
@@ -84,6 +84,25 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertTrue(export.contains("\"harnesses\""))
         XCTAssertFalse(export.contains("AGENTBODY"))
         XCTAssertFalse(export.contains("a.md"))
+    }
+
+    func testMarkReviewedClearsChangedAttention() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let home = directory.appendingPathComponent("home")
+        let agent = home.appendingPathComponent(".claude/agents/a.md")
+        try FileManager.default.createDirectory(at: agent.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("AGENTBODY\n".utf8).write(to: agent)
+        let service = HarnessService(catalogue: try HarnessCatalogue.bundled(), home: home, path: "", dataDirectory: directory,
+                                     signatures: SecStaticCodeReader(), systemRoot: home.path, peerURL: home.appendingPathComponent("none"), producer: "test")
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false, harnessService: service)
+        try await wait { model.canWrite }
+        await model.checkHarnesses()
+        try Data("CHANGED\n".utf8).write(to: agent)
+        await model.checkHarnesses()
+        XCTAssertEqual(AppModel.harnessAttention(model.harness), .baselineChanged(count: 1))
+        await model.markHarnessesReviewed()
+        XCTAssertNil(AppModel.harnessAttention(model.harness))
     }
 
     private func temporaryDirectory() -> URL {
