@@ -46,6 +46,10 @@ public struct HarnessCatalogue: Codable, Sendable {
     public let oneOffRunnerRoots: [String]
     public let harnesses: [HarnessEntry]
 
+    public init(version: Int, oneOffRunnerRoots: [String], harnesses: [HarnessEntry]) {
+        self.version = version; self.oneOffRunnerRoots = oneOffRunnerRoots; self.harnesses = harnesses
+    }
+
     public static func bundled() throws -> HarnessCatalogue {
         guard let url = Bundle.module.url(forResource: "Harnesses", withExtension: "json") else { throw CocoaError(.fileNoSuchFile) }
         return try decode(Data(contentsOf: url))

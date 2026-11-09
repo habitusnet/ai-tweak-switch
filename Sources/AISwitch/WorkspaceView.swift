@@ -70,6 +70,7 @@ struct WorkspaceView: View {
                         case .discover: discovery
                         case .privacy: privacy
                         case .localAI: inference
+                        case .harnesses: HarnessesView(model: model)
                         case .history: history
                         }
                     }
@@ -158,6 +159,7 @@ struct WorkspaceView: View {
         case .discover: return "Find useful capabilities and inspect their evidence, tradeoffs, and recovery limits."
         case .privacy: return "Review observed preferences and choose what this app stores."
         case .localAI: return "Prepare a model, run text inference locally, and release its resources when finished."
+        case .harnesses: return "See which coding agents are on this Mac, whether each matches its publisher, and what changed in their skills and agents."
         case .history: return "Inspect results and restore eligible changes without replaying old actions."
         }
     }

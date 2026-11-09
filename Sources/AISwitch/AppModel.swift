@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 enum WorkspaceSection: String, CaseIterable, Identifiable {
-    case overview = "Overview", discover = "Discover", privacy = "Privacy", localAI = "Local AI", history = "History"
+    case overview = "Overview", discover = "Discover", privacy = "Privacy", localAI = "Local AI", harnesses = "Harnesses", history = "History"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -16,6 +16,7 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
         case .discover: return "safari"
         case .privacy: return "hand.raised"
         case .localAI: return "bubble.left.and.text.bubble.right"
+        case .harnesses: return "checkmark.shield"
         case .history: return "clock.arrow.circlepath"
         }
     }
@@ -41,7 +42,12 @@ enum MessageSeverity: Equatable {
 }
 
 /// `nothingPending` is the normal state: Overview says so calmly instead of inventing a task.
-enum NextStep: Equatable { case reviewRecovery, activeWork, reviewChanges, continueLocal, nothingPending }
+enum NextStep: Equatable { case reviewRecovery, activeWork, reviewChanges, reviewHarnesses, continueLocal, nothingPending }
+
+/// The most pressing harness finding, for Overview's one line and the menu. Failed copies come first.
+enum HarnessAttention: Equatable {
+    case failed(count: Int), shadowed(count: Int), looksRisky(count: Int), baselineChanged(count: Int)
+}
 
 /// History rows: single records, or a run of consecutive resolved local generations shown together.
 enum HistoryEntry: Identifiable {
@@ -202,6 +208,13 @@ final class AppModel: ObservableObject {
     /// Set when identical message text must still announce again, such as consecutive saved answers.
     private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
+    /// The last harness check. Skill text in it stays in memory and in the owner-only baseline folder only.
+    @Published private(set) var harness: HarnessCheckResult?
+    @Published private(set) var harnessChecking = false
+    /// Off by default: turning it on lets checks contact the hosts `OnlineVerifier.disclosure` lists.
+    @Published var harnessOnlineChecks = false {
+        didSet { defaults.set(harnessOnlineChecks, forKey: "harnessOnlineChecks") }
+    }
     @Published private(set) var busy = false
     @Published private(set) var inferencePhase: InferencePhase = .idle
     var inferenceState: String { inferencePhase.rawValue }
@@ -272,6 +285,15 @@ final class AppModel: ObservableObject {
     private var lastPrompt = ""
     private var notificationPending = false
     private var quitting = false
+    private var harnessServiceOverride: HarnessService?
+    private lazy var harnessService: HarnessService = harnessServiceOverride ?? HarnessService(
+        catalogue: (try? HarnessCatalogue.bundled()) ?? HarnessCatalogue(version: 0, oneOffRunnerRoots: [], harnesses: []),
+        home: FileManager.default.homeDirectoryForCurrentUser,
+        path: HarnessService.searchPath(processPath: ProcessInfo.processInfo.environment["PATH"] ?? "",
+                                        home: FileManager.default.homeDirectoryForCurrentUser),
+        dataDirectory: journalDirectory, signatures: SecStaticCodeReader())
+    private var harnessSchedule: Task<Void, Never>?
+    static let harnessInterval: TimeInterval = 6 * 3600
     var quitApproved = false
     var openWorkspace: (() -> Void)?
     let os = SystemSettings.osVersion()
@@ -290,7 +312,9 @@ final class AppModel: ObservableObject {
          saveConfirmedSettings: @escaping @Sendable (ConfirmedSettings, URL) throws -> Void = { try $0.save(to: $1) },
          announcementSink: ((String, MessageSeverity) -> Void)? = nil,
          readSiriPreference: @escaping @Sendable () -> Bool? = { SystemSettings.siriEnabled() },
-         writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) }) {
+         writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) },
+         harnessService: HarnessService? = nil) {
+        harnessServiceOverride = harnessService
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.registerLoginItem = registerLoginItem
@@ -301,6 +325,7 @@ final class AppModel: ObservableObject {
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
+        harnessOnlineChecks = defaults.bool(forKey: "harnessOnlineChecks")
         if let data = defaults.data(forKey: "exposureAlertGate"), let gate = try? JSONDecoder().decode(ExposureAlertGate.self, from: data) {
             alertGate = gate
         } else if let signature = defaults.string(forKey: "notifiedExposureChanges") {
@@ -337,6 +362,14 @@ final class AppModel: ObservableObject {
         guard automaticMonitoring else { return }
         refresh()
         refreshPermissions()
+        // Harness checks run only while AI Switch is open: at launch, then every six hours. No helper.
+        harnessSchedule = Task { [weak self] in
+            await self?.journalOpening?.value
+            while !Task.isCancelled {
+                await self?.checkHarnesses()
+                try? await Task.sleep(for: .seconds(Self.harnessInterval))
+            }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -408,6 +441,7 @@ final class AppModel: ObservableObject {
         if inferencePhase.isWorking { return .activeWork }
         // What changed owns this step's action, so Overview shows no competing next step.
         if exposureReviewPending { return .reviewChanges }
+        if harnessAttention != nil { return .reviewHarnesses }
         if loadedName != nil { return .continueLocal }
         return .nothingPending
     }
@@ -1391,11 +1425,90 @@ final class AppModel: ObservableObject {
                     let answers = Dictionary(uniqueKeysWithValues: confirmedSettings.answers.map { ($0.key.rawValue, $0.value) })
                     export["confirmedSettings"] = try JSONSerialization.jsonObject(with: try encoder.encode(["answers": answers]))
                 }
+                if let harness {
+                    // Counts only: no paths, names, skill text or evidence sentences.
+                    let levels = Dictionary(grouping: harness.verdicts, by: \.level.rawValue).mapValues(\.count)
+                    let copyFindings = Dictionary(grouping: harness.verdicts.flatMap(\.findings), by: \.kind.rawValue).mapValues(\.count)
+                    let baselineFindings = Dictionary(grouping: harness.baselineFindings, by: \.kind.rawValue).mapValues(\.count)
+                    export["harnesses"] = ["copiesByLevel": levels, "copyFindings": copyFindings,
+                                           "baselineItems": harness.baselineItems.count, "baselineFindings": baselineFindings,
+                                           "onlineChecks": harnessOnlineChecks]
+                }
                 exportPreview = String(decoding: try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
             }
             catch { pendingSeverity = .failure; message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
         }
     }
+    // MARK: - Harnesses
+
+    var harnessAttention: HarnessAttention? { Self.harnessAttention(harness) }
+
+    static func harnessAttention(_ result: HarnessCheckResult?) -> HarnessAttention? {
+        guard let result else { return nil }
+        let failed = result.verdicts.filter { $0.level == .failed }.count
+        if failed > 0 { return .failed(count: failed) }
+        let shadowed = result.verdicts.filter { $0.findings.contains { $0.kind == .shadowing } }.count
+        if shadowed > 0 { return .shadowed(count: shadowed) }
+        if result.newlyRisky > 0 { return .looksRisky(count: result.newlyRisky) }
+        let changed = result.baselineFindings.filter { $0.kind == .changed }.count
+        return changed > 0 ? .baselineChanged(count: changed) : nil
+    }
+
+    static func harnessOverviewLine(_ attention: HarnessAttention) -> String {
+        switch attention {
+        case .failed(let n): return "\(n) coding-agent \(n == 1 ? "copy" : "copies") failed its publisher check."
+        case .shadowed(let n): return "Your PATH finds a less-proven copy of \(n == 1 ? "a coding agent" : "\(n) coding agents") first."
+        case .looksRisky(let n): return "\(n) new or changed \(n == 1 ? "skill or agent looks" : "skills or agents look") worth reading."
+        case .baselineChanged(let n): return "\(n) \(n == 1 ? "skill or agent" : "skills or agents") changed since the last check."
+        }
+    }
+
+    func harnessOnlineVerifier() -> OnlineVerifier? {
+        guard harnessOnlineChecks else { return nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.waitsForConnectivity = false
+        return OnlineVerifier(session: URLSession(configuration: configuration))
+    }
+
+    /// Runs one check now. App data is written only while recovery storage is writable.
+    func checkHarnesses() async {
+        guard !harnessChecking, !quitting else { return }
+        harnessChecking = true; defer { harnessChecking = false }
+        let service = harnessService
+        let result = await service.check(online: harnessOnlineVerifier(), persist: canWrite)
+        applyHarnessResult(result)
+        await notifyHarnessFailures(result)
+    }
+
+    func applyHarnessResult(_ result: HarnessCheckResult) { harness = result }
+
+    func resetHarnessRecords() {
+        let service = harnessService
+        Task {
+            do { try await service.resetRecords(); pendingSeverity = .success; message = "Harness records cleared. The next check starts them again." }
+            catch { pendingSeverity = .failure; message = "Harness records could not be cleared. \(error.localizedDescription)" }
+        }
+    }
+
+    /// Failed copies not yet announced; each failure (place and hash) is announced once.
+    static func newFailures(_ verdicts: [CopyVerdict], notified: inout Set<String>) -> [CopyVerdict] {
+        verdicts.filter { $0.level == .failed && notified.insert("\($0.copy.resolvedPath)|\($0.sha256 ?? "")").inserted }
+    }
+
+    private func notifyHarnessFailures(_ result: HarnessCheckResult) async {
+        guard automaticMonitoring else { return }
+        var notified = Set(defaults.stringArray(forKey: "harnessNotifiedFailures") ?? [])
+        let fresh = Self.newFailures(result.verdicts, notified: &notified)
+        defaults.set(Array(notified), forKey: "harnessNotifiedFailures")
+        guard !fresh.isEmpty else { return }
+        await readNotificationPermission()
+        guard notificationPermission.canDeliver, notificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = Self.harnessOverviewLine(.failed(count: fresh.count))
+        content.body = "Open Harnesses in AI Switch for what was checked and how to fix it."
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "harness-failures", content: content, trigger: nil))
+    }
+
     func saveText(_ text: String, name: String, type: UTType) {
         let panel = NSSavePanel(); panel.nameFieldStringValue = name; panel.allowedContentTypes = [type]
         if panel.runModal() == .OK, let url = panel.url {
@@ -1420,6 +1533,7 @@ final class AppModel: ObservableObject {
         }
         let activeTask = task
         activeTask?.cancel()
+        harnessSchedule?.cancel()
         quitting = true
         busy = true
         Task {
