@@ -94,7 +94,7 @@ public actor HarnessService {
 
         // Changes are listed against the reviewed baseline, so they stay listed until the person reviews them.
         var reference: [String: ReviewedEntry]?
-        var since = "you last reviewed them"
+        var since = "your last review"
         do {
             if let reviewed = try ReviewedBaseline.load(from: dataDirectory) {
                 reference = reviewed.items
