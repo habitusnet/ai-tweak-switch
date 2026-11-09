@@ -10,11 +10,13 @@ public struct HarnessCheckResult: Sendable {
     public let problems: [String]
     /// Risk findings on items that are new or changed in this check (every risk on the first capture).
     public let newlyRisky: Int
+    /// For each changed item, the copy it changed from, so its text can be compared. In memory only.
+    public let changedFrom: [String: BaselineItem]
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
-                peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int) {
+                peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:]) {
         self.verdicts = verdicts; self.baselineItems = baselineItems; self.baselineFindings = baselineFindings; self.flags = flags
-        self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky
+        self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky; self.changedFrom = changedFrom
     }
 }
 
@@ -92,8 +94,11 @@ public actor HarnessService {
             do { try HarnessReport.write(report, to: dataDirectory) } catch { problems.append("The shared report could not be written.") }
         }
 
+        var changedFrom: [String: BaselineItem] = [:]
+        for id in findings.filter({ $0.kind == .changed }).flatMap(\.itemIDs) { changedFrom[id] = previous?.items[id]?.current }
         return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: captured.items, baselineFindings: findings, flags: captured.flags,
-                                  peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky)
+                                  peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
+                                  changedFrom: changedFrom)
     }
 
     /// The official source an online check compares a copy with: the one for its install method, else npm or a release.

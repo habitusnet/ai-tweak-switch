@@ -94,6 +94,9 @@ public enum HarnessEvidence {
             if !copy.oneOffTrace {
                 let signature = signatures.read(copy.resolvedPath)
                 switch signature.state {
+                case .valid where signature.teamID == nil:
+                    // Ad-hoc (as Homebrew bottles are): intact, but no publisher to compare with.
+                    evidence.append("Ad-hoc signature, no developer team")
                 case .valid:
                     let team = signature.teamID ?? "none"
                     if let expected = entry?.teamID {

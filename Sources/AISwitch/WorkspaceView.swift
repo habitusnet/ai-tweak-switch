@@ -710,8 +710,18 @@ struct MenuSummary: View {
                 }
             }
             Divider()
-            if model.perspective == .advanced || model.loadedName != nil || model.busy || model.hasAwakeAssertion || !model.recoveryRecords.isEmpty {
+            if model.perspective == .advanced || model.loadedName != nil || model.busy || model.hasAwakeAssertion || !model.recoveryRecords.isEmpty
+                || model.harnessFailureLine != nil {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let line = model.harnessFailureLine {
+                        // The same line Overview shows, only for a failed publisher check.
+                        Button { model.show(.harnesses); openWorkspace() } label: {
+                            Label(line, systemImage: "xmark.octagon").font(.callout)
+                        }
+                        .buttonStyle(.link)
+                        .help("Review in Harnesses")
+                        .accessibilityHint("Opens Harnesses with what was checked and how to fix it.")
+                    }
                     if !model.recoveryRecords.isEmpty {
                         // The most urgent line in the menu is also the way to act on it.
                         Button { model.show(.history); openWorkspace() } label: {

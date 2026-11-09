@@ -1443,6 +1443,12 @@ final class AppModel: ObservableObject {
 
     var harnessAttention: HarnessAttention? { Self.harnessAttention(harness) }
 
+    /// The menu shows a harness line only for a failed publisher check.
+    var harnessFailureLine: String? {
+        if case .failed = harnessAttention, let attention = harnessAttention { return Self.harnessOverviewLine(attention) }
+        return nil
+    }
+
     static func harnessAttention(_ result: HarnessCheckResult?) -> HarnessAttention? {
         guard let result else { return nil }
         let failed = result.verdicts.filter { $0.level == .failed }.count

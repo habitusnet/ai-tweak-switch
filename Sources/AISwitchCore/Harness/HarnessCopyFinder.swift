@@ -81,7 +81,7 @@ public struct HarnessCopyFinder {
 
     // MARK: - Resolution
 
-    /// Follows the final component's links (at most `maxHops`), then canonicalizes; nil unless a regular file.
+    /// Follows the final component's links (at most `maxHops`), then canonicalizes; nil unless an executable regular file.
     func resolve(_ path: String) -> String? {
         var current = path
         for _ in 0...Self.maxHops {
@@ -92,7 +92,8 @@ public struct HarnessCopyFinder {
                 current = target.hasPrefix("/") ? target : ((current as NSString).deletingLastPathComponent as NSString).appendingPathComponent(target)
                 continue
             }
-            guard info.st_mode & S_IFMT == S_IFREG, let canonical = realpath(current, nil) else { return nil }
+            // A program has an execute bit; shell completions and docs named like the program do not.
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o111 != 0, let canonical = realpath(current, nil) else { return nil }
             defer { free(canonical) }
             return String(cString: canonical)
         }

@@ -47,6 +47,14 @@ final class HarnessEvidenceTests: XCTestCase {
         XCTAssertEqual(v.findings.map(\.kind), [.wrongTeam])
     }
 
+    func testAdhocSignatureIsNotWrongTeam() throws {
+        let c = try copy("opencode", harness: "opencode", method: .homebrew)
+        let v = try judge([c], FakeSignatures(readings: [c.resolvedPath: .init(state: .valid, teamID: nil)])).verdicts[0]
+        XCTAssertEqual(v.level, .unverified)
+        XCTAssertTrue(v.findings.isEmpty)
+        XCTAssertTrue(v.evidence.contains("Ad-hoc signature, no developer team"))
+    }
+
     func testInvalidSignatureFails() throws {
         let c = try copy("claude")
         let v = try judge([c], FakeSignatures(readings: [c.resolvedPath: .init(state: .invalid, teamID: nil)])).verdicts[0]

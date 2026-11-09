@@ -31,6 +31,10 @@ Every other harness has `teamID: null`, for one of two reasons:
 - No signed copy was available to read: cursor, hermes-agent, kiro and qoder.
 - The harness ships as JavaScript or Python, with no Apple signature: gemini-cli, pi-coding-agent and mistral-vibe.
 
+Readings from the owner's Mac, 2026-11-09, behind two catalogue choices:
+- The Homebrew/core `opencode` bottle (`/opt/homebrew/Cellar/opencode/2.2.6/bin/opencode`) has an ad-hoc signature: `Signature=adhoc`, `TeamIdentifier=not set`. Its install receipt says `built_as_bottle`. A valid signature without a team therefore reads as "no publisher signature", never as a wrong team. Only the `opencode-v2` cask carries Anomaly's team.
+- Hermes Agent's installer puts a 116-byte bash launcher at `~/.local/bin/hermes`. It ends `exec "$HOME/.hermes/hermes-agent/venv/bin/hermes" "$@"`, so that path is a native-installer place.
+
 ## Not established
 
 - qoder's executable name, `qodercli`, is unconfirmed. It has no official source, so its copies stay Unverified.

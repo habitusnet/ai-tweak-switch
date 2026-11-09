@@ -15,6 +15,7 @@ final class HarnessServiceTests: XCTestCase {
         try Data("SECRETTEXT agent body\n".utf8).write(to: home.appendingPathComponent(".claude/agents/helper.md"))
         try fm.createDirectory(at: home.appendingPathComponent("bin"), withIntermediateDirectories: true)
         try Data("#!/bin/sh\n".utf8).write(to: home.appendingPathComponent("bin/codex"))
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.appendingPathComponent("bin/codex").path)
     }
     override func tearDownWithError() throws { try? fm.removeItem(at: home.deletingLastPathComponent()) }
 

@@ -72,7 +72,8 @@
     {"id": "hermes-agent", "label": "Hermes Agent", "executables": ["hermes"], "teamID": null,
      "installPlaces": [
        {"method": "homebrew", "pattern": "/opt/homebrew/Cellar/hermes-agent"},
-       {"method": "nativeInstaller", "pattern": "~/.hermes"}],
+       {"method": "nativeInstaller", "pattern": "~/.hermes"},
+       {"method": "nativeInstaller", "pattern": "~/.local/bin/hermes"}],
      "officialSources": [
        {"method": "homebrew", "kind": "homebrewFormula", "name": "hermes-agent", "redirectHosts": ["formulae.brew.sh"]},
        {"method": "nativeInstaller", "kind": "githubRelease", "name": "NousResearch/hermes-agent", "redirectHosts": ["objects.githubusercontent.com", "release-assets.githubusercontent.com"]}],

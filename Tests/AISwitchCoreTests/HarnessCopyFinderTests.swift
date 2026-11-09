@@ -107,6 +107,21 @@ final class HarnessCopyFinderTests: XCTestCase {
         XCTAssertTrue(try finder(path: [home.appendingPathComponent("loop").path]).find().filter { $0.pathRank != nil }.isEmpty)
     }
 
+    func testNonExecutableFileIsNotACopy() throws {
+        try file("sysroot/opt/homebrew/Cellar/opencode/2.2.6/etc/bash_completion.d/opencode", "complete -F x opencode\n", executable: false)
+        try file("sysroot/opt/homebrew/Cellar/opencode/2.2.6/bin/opencode")
+        try file("plain/codex", "text", executable: false)
+        let copies = try finder(path: [home.appendingPathComponent("plain").path]).find()
+        XCTAssertEqual(copies.filter { $0.harnessID == "opencode" }.map { $0.resolvedPath.hasSuffix("bin/opencode") }, [true])
+        XCTAssertTrue(copies.filter { $0.harnessID == "codex-cli" }.isEmpty)
+    }
+
+    func testHermesInstallerLauncherIsAKnownPlace() throws {
+        try file(".local/bin/hermes", "#!/usr/bin/env bash\nexec x\n")
+        let copy = try XCTUnwrap(try finder(path: [home.appendingPathComponent(".local/bin").path]).find().first { $0.harnessID == "hermes-agent" })
+        XCTAssertEqual(copy.method, .nativeInstaller)
+    }
+
     func testNeverExecutes() throws {
         let marker = home.appendingPathComponent("ran")
         try file("bin/claude", "#!/bin/sh\ntouch \(marker.path)\n")

@@ -4,6 +4,15 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+### After the technical preview: coding-agent harnesses
+
+- New Harnesses section (Advanced). It lists each coding agent found on this Mac (Claude Code, Codex, Gemini CLI, OpenCode, GitHub Copilot and eight more), with its place, version and likely install method. Each copy gets one level: Verified by publisher, Unchanged since first seen, Unverified, or Failed. Each finding comes with steps to fix it, and AI Switch never changes a harness itself.
+- Copies that come first on the search path but have weaker evidence than another copy, versions that changed without a visible update, copies in unexpected places, and traces of one-off `npx`/`bunx` runs are each called out.
+- A redacted baseline of skills, agents, commands, hooks and MCP entries shows what changed, what is installed twice, what shares a name with different content, and what a pattern rule found worth reading. Settings files keep only their hook and MCP entries, with secret values removed.
+- Optional online checks (Settings › Coding agents, off by default) compare copies with npm and GitHub release records, and ask Apple about notarization. Every host is named before they turn on.
+- Overview shows one line when a harness needs attention, and the menu shows it when a check failed. A newly failed copy can post one notification.
+- AI Switch writes a `HarnessIntegrity/v1` report that SonoYa can read, and shows SonoYa's report as "SonoYa also checked this" when present. Each tool's own verdict stays its own.
+
 - When nothing is pending, Overview now says "Nothing needs your attention" instead of showing "Your next step" with a Review Privacy button. The map keeps a single link to Privacy.
 - History now starts with what needs your review, then the records (or the empty state). The note on how restoring works follows the records, behind a disclosure in Standard, and Preview Diagnostic Export and Clear Resolved History move to the end.
 - Stop, Clear Conversation, Save Conversation, Clear Resolved History, Unload Model, the preset controls, and the asset-folder Refresh now say why they are unavailable, in their tooltip and VoiceOver hint.
