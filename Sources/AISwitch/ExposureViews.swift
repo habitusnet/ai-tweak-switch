@@ -73,7 +73,7 @@ struct ExposureMapView: View {
         }
         .controlSize(.small)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Solid connections reflect On or enabled settings. Dashed connections show installed capabilities with an Off, not enabled, or Unknown source. Connections do not show current requests.")
+        .accessibilityLabel("Solid connections reflect On or enabled settings. Dashed connections show installed capabilities with an Off or not enabled source. Dotted connections with a question mark show a source whose setting is Unknown. Connections do not show current requests.")
     }
 
     @ViewBuilder
@@ -299,8 +299,6 @@ enum ReachTone: Equatable {
         default: .secondary
         }
     }
-    var dashed: Bool { self == .dormant || self == .unknown || self == .restricted }
-
     /// What a source's reach is drawn as: active and Unknown carry through, anything else reads as inactive.
     /// Unknown reach must never look like Off (the rule that Unknown is never Off).
     var reach: ReachTone { self == .active || self == .unknown ? self : .dormant }
