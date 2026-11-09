@@ -50,7 +50,7 @@ swift build                 # development compilation
 open "build/AI Switch.app"  # launch the packaged app
 ```
 
-`./build.sh --no-install` uses `swift build -c release --build-system swiftbuild`, which is required for the current MLX Metal resource packaging. It stages `build/AI Switch.app`, copies SwiftPM resource bundles, the model catalog, dependency lockfile, license notices, and `Icon/AppIcon.icns`, and refuses to package without `default.metallib`. It ad-hoc signs by default and runs strict signature verification. It leaves any installed app untouched.
+`./build.sh --no-install` uses `swift build -c release --build-system swiftbuild`, which is required for the current MLX Metal resource packaging. It stages `build/AI Switch.app`, copies SwiftPM resource bundles, the model catalog, dependency lockfile, license notices, and `Icon/AppIcon.icns`, and refuses to package without `default.metallib`, without an arm64-only `AISwitch` executable, or when any expected third-party license or NOTICE file is missing (top-level files from each checkout plus a reviewed list of licenses for native code vendored in mlx-swift's `Source/Cmlx`). It ad-hoc signs by default and runs strict signature verification. It leaves any installed app untouched.
 
 `./build.sh` performs the same build and then replaces `~/Applications/AI Switch.app`. It refuses installation while AISwitch is running. Quit the app and allow active work to settle before using this installing form.
 
