@@ -56,11 +56,11 @@ final class WorkspaceNavigationTests: XCTestCase {
 
 @MainActor
 final class OverviewNextStepTests: XCTestCase {
-    func testIdleOverviewPointsToPrivacy() {
+    func testIdleOverviewHasNothingPending() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
-        XCTAssertEqual(model.nextStep, .reviewPrivacy)
+        XCTAssertEqual(model.nextStep, .nothingPending)
     }
 }
 

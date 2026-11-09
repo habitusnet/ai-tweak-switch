@@ -527,15 +527,9 @@ struct WorkspaceView: View {
         let newestFirst = Array(model.records.reversed())
         let attention = newestFirst.filter(HistoryEntry.needsReview)
         let recent = HistoryEntry.entries(newestFirst.filter { !HistoryEntry.needsReview($0) })
+        // Reading order: what needs review, then the records (or the empty state), then how restoring works,
+        // then the housekeeping actions.
         return VStack(alignment: .leading, spacing: 20) {
-            SplitActions {
-                Button("Preview Diagnostic Export…") { model.previewExport() }
-            } trailing: {
-                Button("Clear Resolved History…") { showClearHistory = true }
-                    .disabled(because: model.mutationDisabledReason ?? (recent.isEmpty ? "There is no resolved history to clear." : nil))
-            }
-            Text("Original settings are retained before a change. Restoration compares the current value with the recorded change. Equal-value comparisons cannot detect an external change away and back again; inspect System Settings when unsure.")
-                .font(.callout).foregroundStyle(.secondary)
             if model.records.isEmpty {
                 ContentUnavailableView("No recorded operations", systemImage: "clock.arrow.circlepath", description: Text("Actions appear here with their verified outcomes and recovery options."))
             }
@@ -556,11 +550,33 @@ struct WorkspaceView: View {
                     }
                 }
             }
+            if !model.records.isEmpty {
+                // Standard keeps the caveat one click away; Advanced shows it in full.
+                if model.perspective == .standard {
+                    DisclosureGroup("How restoring works") {
+                        Text(Self.restorationCaveat).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    Text(Self.restorationCaveat).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            SplitActions {
+                Button("Preview Diagnostic Export…") { model.previewExport() }
+            } trailing: {
+                Button("Clear Resolved History…") { showClearHistory = true }
+                    .disabled(because: model.mutationDisabledReason ?? (recent.isEmpty ? "There is no resolved history to clear." : nil))
+            }
         }
         .confirmationDialog("Clear resolved history?", isPresented: $showClearHistory, titleVisibility: .visible) {
             Button("Clear Resolved History", role: .destructive) { model.clearHistory() }
         } message: { Text("Completed, cancelled, failed, and restored records are removed. Records that need recovery are kept.") }
     }
+
+    static let restorationCaveat = "Original settings are retained before a change. Restoration compares the current value with the recorded change. Equal-value comparisons cannot detect an external change away and back again; inspect System Settings when unsure."
 
     private func historyRow(_ record: OperationRecord) -> some View {
         HStack(alignment: .top, spacing: 14) {

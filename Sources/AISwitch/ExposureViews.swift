@@ -39,7 +39,10 @@ struct ExposureMapView: View {
                         Text("Readings not checked for macOS \(ExposureReader.minorVersion(model.os))")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Button("See all AI settings in Privacy") { model.show(.privacy) }.buttonStyle(.link)
+                    // One route to Privacy: the Standard unreadable line carries it when shown.
+                    if !(model.perspective == .standard && model.exposureSummary.flatMap(Self.unreadableLine) != nil) {
+                        Button("See all AI settings in Privacy") { model.show(.privacy) }.buttonStyle(.link)
+                    }
                     if Self.hasDormantReach(exposure) { legend }
                 }
                 // The full settings list lives in Privacy; Overview keeps the reach map.

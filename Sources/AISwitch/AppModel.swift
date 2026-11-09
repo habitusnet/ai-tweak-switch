@@ -40,7 +40,8 @@ enum MessageSeverity: Equatable {
     }
 }
 
-enum NextStep: Equatable { case reviewRecovery, activeWork, reviewChanges, continueLocal, reviewPrivacy }
+/// `nothingPending` is the normal state: Overview says so calmly instead of inventing a task.
+enum NextStep: Equatable { case reviewRecovery, activeWork, reviewChanges, continueLocal, nothingPending }
 
 /// History rows: single records, or a run of consecutive resolved local generations shown together.
 enum HistoryEntry: Identifiable {
@@ -408,7 +409,7 @@ final class AppModel: ObservableObject {
         // What changed owns this step's action, so Overview shows no competing next step.
         if exposureReviewPending { return .reviewChanges }
         if loadedName != nil { return .continueLocal }
-        return .reviewPrivacy
+        return .nothingPending
     }
 
     var nextStepLeads: Bool { nextStep == .reviewRecovery || nextStep == .activeWork }
