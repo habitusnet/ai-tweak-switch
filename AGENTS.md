@@ -4,16 +4,16 @@
 
 AI Switch is a native SwiftUI/AppKit macOS workbench for observing Siri and Apple Intelligence activity, inspecting AI-related exposure settings, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha, not a qualified public release. There is no application server or always-on privileged helper.
 
-The declared deployment target is macOS 14. The package uses Swift tools 6.3 with Swift 5 language mode. Current qualification evidence is for Xcode 27 / Swift 6.4 on Apple silicon; older macOS versions and Intel monitoring builds remain unqualified. Local MLX inference requires Apple silicon and a Metal device. The app bundle identifier is `ch.habitusnet.aiswitch`; `build.sh` is the source of truth for the generated version and build number.
+The package compiles with a macOS 14 floor for development and CI; packaged preview artifacts require macOS 27.0 or later on Apple silicon, set by `LSMinimumSystemVersion` in `build.sh`. The package uses Swift tools 6.3 with Swift 5 language mode. Current qualification evidence is for Xcode 27 / Swift 6.4 on Apple silicon; older macOS versions and Intel monitoring builds remain unqualified. Local MLX inference requires Apple silicon and a Metal device. The app bundle identifier is `ch.habitusnet.aiswitch`; `build.sh` is the source of truth for the generated version and build number.
 
 This guide describes the current working tree, which can contain uncommitted behavior. Check `git status` before assuming a fact is committed or reproducible from a branch. Keep facts shared with `CLAUDE.md` consistent when updating either file.
 
 ## Key Configuration and Dependencies
 
-- `Package.swift` is the build and dependency manifest. It declares the source and test targets, macOS 14, Swift 5 language mode, and exact direct dependency versions: `mlx-swift-lm` 3.32.3, `mlx-swift` 0.32.3, and `swift-transformers` 1.3.0.
+- `Package.swift` is the build and dependency manifest. It declares the source and test targets, the macOS 14 compilation floor, Swift 5 language mode, and exact direct dependency versions: `mlx-swift-lm` 3.32.3, `mlx-swift` 0.32.3, and `swift-transformers` 1.3.0.
 - `Package.resolved` locks the complete transitive dependency graph. Preserve immutable dependency and model revisions unless an intentional update is being made.
 - `Sources/AISwitchCore/Resources/Models.json` is the SwiftPM-processed model catalog. Each model has a pinned revision, file sizes, and SHA-256 or Git blob hashes.
-- `build.sh` creates the release app bundle and its `Info.plist`, including version, bundle identifier, minimum OS, icon, and agent-app settings.
+- `build.sh` creates the release app bundle and its `Info.plist`, including version, bundle identifier, the macOS 27.0 packaged launch floor, icon, and agent-app settings.
 - `.github/workflows/test.yml` is the only CI workflow. It runs tests; it is not a release pipeline.
 - `scripts/smoke.sh` and `scripts/notarize.sh` handle opt-in real-model lifecycle checks and release notarization respectively.
 - `Icon/AppIcon.svg` is the icon source and `Icon/AppIcon.icns` is generated output. Regenerate with `swift scripts/make-icon.swift` and keep both in sync.
@@ -29,9 +29,10 @@ SwiftPM defines two libraries, two executables, and two test targets:
   - `OperationJournal` and the serial `JournalService` actor provide durable operation intent, outcomes, single-writer coordination, pruning, restoration decisions, and redacted exports.
   - `ModelLibrary` validates pinned downloads and flat data-only imports, verifies artifact integrity, and enforces app-ownership receipts for cleanup.
   - `ExposureMap` contains read-only exposure readers, stable reader IDs, configuration-profile readings, settings-pane metadata, change detection, notification gating, and the reviewed baseline.
+  - `ConfirmedSettings` stores the user's answers for the settings AI Switch can't read, resolved against observations and the current macOS build; `AppDataFile` gives both it and the baseline atomic writes, owner-only permissions, symlink/UID/version rejection, and fail-closed loading.
   - `Capabilities` describes Observation / Control / Guidance entries; `WorkloadAssertion` owns the process-scoped IOKit idle-sleep assertion.
 - `Sources/AISwitchInference/` contains the actor protocol `InferenceRuntime` and `NativeRuntime`. The native implementation uses MLXLLM/MLXLMCommon, MLX, Metal, and Tokenizers. It owns one model and one chat session at a time, streams `InferenceEvent.text` and `.metrics`, validates bounded generation settings, resets cancelled context, and releases model/cache state on unload.
-- `Sources/AISwitch/` is the executable SwiftUI app. `AISwitchApp` declares a `Window`, native `Settings`, and a window-style `MenuBarExtra`, all sharing one `@MainActor AppModel`. The five sections are Overview, Discover, Privacy, Local AI, and History. Standard shows Overview, Privacy, and History; Advanced shows all five plus process and workload detail. `WorkspaceNavigation.swift` handles ephemeral task focus. `WorkloadSession.swift` contains inference phases, run/comparison values, and presets; views remain in the other workspace files.
+- `Sources/AISwitch/` is the executable SwiftUI app. `AISwitchApp` declares a `Window`, native `Settings`, and a window-style `MenuBarExtra`, all sharing one `@MainActor AppModel`. The five sections are Overview, Discover, Privacy, Local AI, and History. Standard shows Overview, Privacy, and History; Advanced shows all five plus process and workload detail. `WorkspaceNavigation.swift` handles ephemeral task focus. `GuidedReviewSession.swift` holds the ephemeral guided-review state machine and `GuidedReviewView.swift` the review entry and sheet. `WorkloadSession.swift` contains inference phases, run/comparison values, and presets; views remain in the other workspace files.
 - `Sources/AISwitchSmoke/` is a separate executable for explicit real-model checks. It uses an isolated model library and does not access system preferences or the user's recovery journal.
 
 `AppModel` orchestrates shared state and injects the runtime, journal directory, defaults, snapshot/exposure capture, resource capture, and login registration for tests. Blocking system calls run off the main actor, commonly with `Task.detached`; journal and runtime operations use actors/asynchronous APIs. UI state belongs on `@MainActor`; reusable system behavior belongs in Core, and inference-specific behavior belongs in Inference.
@@ -64,8 +65,8 @@ swift test
 swift test --filter CoreTests.testTopOutputParses  # example focused test
 ```
 
-- `Tests/AISwitchCoreTests/` contains `CoreTests`, `SafetyTests`, `HardeningTests`, and `ExposureMapTests`, with a baseline fixture under `Fixtures/`.
-- `Tests/AISwitchTests/` covers app-model lifecycle, workloads, perspectives, preference migration, menu/workspace layout and presentation, interface feedback, and accessibility text. Its files include `AppModelTests.swift`, `WorkloadTests.swift`, `PerspectiveTests.swift`, `PreferenceMigrationTests.swift`, `WorkspaceLayoutTests.swift`, `WorkspacePresentationTests.swift`, `MenuLayoutTests.swift`, and `InterfaceFeedbackTests.swift`.
+- `Tests/AISwitchCoreTests/` contains `CoreTests`, `SafetyTests`, `HardeningTests`, `ExposureMapTests`, and `ConfirmedSettingsTests`, with a baseline fixture under `Fixtures/`.
+- `Tests/AISwitchTests/` covers app-model lifecycle, workloads, perspectives, preference migration, guided review, menu/workspace layout and presentation, interface feedback, and accessibility text. Its files include `AppModelTests.swift`, `WorkloadTests.swift`, `PerspectiveTests.swift`, `PreferenceMigrationTests.swift`, `GuidedReviewTests.swift`, `WorkspaceLayoutTests.swift`, `WorkspacePresentationTests.swift`, `MenuLayoutTests.swift`, and `InterfaceFeedbackTests.swift`.
 - Add XCTest methods named `test<Behavior>` for changed behavior, particularly parsing, fail-closed boundaries, journal recovery, model validation, exposure changes, and workload lifecycle. There is no numeric coverage threshold.
 - Use temporary journal/model directories, `scratchDefaults()`, injected capture functions and runtimes, and `automaticMonitoring: false`. Do not turn ordinary tests into live Siri writes, helper termination, permission changes, or real model downloads.
 - The normal suite includes read-only live process, memory, exposure, and asset-folder probes. `CoreTests.testSnapshotSeesLiveCataloguedProcesses` skips when no catalogued process is running. `ExposureMapTests.testRealBaselineLoads` skips unless `AISWITCH_BASELINE_DIR` is explicitly set; run that release check with `AISWITCH_BASELINE_DIR=<dir> swift test --filter testRealBaselineLoads`.
@@ -116,9 +117,10 @@ The runner packages `AISwitchSmoke` with the release app's exact resources and c
 ### Exposure baseline, models, and private content
 
 - `exposure-baseline.json` is separate app data next to the journal, not an operation record. Version 2 stores reviewed values, reader IDs, owner, and OS build; version 1 remains readable. It is written on initial observation and Mark as Reviewed only when storage is writable. An unreadable baseline is reported and left untouched until the user reviews again. When renaming a persisted map label, add an `ExposureBaseline.renamedLabels` mapping.
+- `confirmed-settings.json` holds the user's answers for the seven unreadable settings (value, answered date, and answer macOS build per reader ID) under the same `AppDataFile` protections. Confirming or withdrawing an answer creates no operation record, never sets `busy`, and publishes only after a successful atomic save; a failed save leaves prior state and file bytes untouched, and an unreadable file is replaced by the next successful answer, never merged. An answer applies only when nothing was observed and its build matches the running macOS build; an observed reading always stays primary, a differing observation is a conflict, and answers from another build stay on disk but are expired. Guided-review session and visited state are ephemeral to the app run and never persisted.
 - Accept only safe, flat, data-only Llama/SmolLM2 and Qwen2 model layouts. Reject symlinks, missing/unsafe shards, malformed weights, executables, and custom-code layouts. The runtime also applies a conservative half-of-physical-RAM weight check.
 - Imported originals remain user-owned and are never removed by app cleanup. Delete only exact catalog-owned download/staging paths with a matching app ownership receipt.
-- Prompts, responses, transcript text, and in-memory prompt fingerprints must never enter operation history or diagnostic exports. Conversations and up to 20 workload summaries are ephemeral unless the user explicitly saves a conversation. Diagnostic export is previewed and redacted; it can include operation outcomes and reviewed exposure values/identifiers, but not prompts, responses, paths, or detailed errors.
+- Prompts, responses, transcript text, and in-memory prompt fingerprints must never enter operation history or diagnostic exports. Conversations and up to 20 workload summaries are ephemeral unless the user explicitly saves a conversation. Diagnostic export is previewed and redacted; it can include operation outcomes, reviewed exposure values/identifiers, and confirmed answers (reader IDs, values, answered dates, and answer macOS builds, never the storage UID), but not prompts, responses, paths, or detailed errors.
 - No remote analytics or automatic diagnostic upload is configured. App network access for models occurs only through explicit downloads. Idle-sleep prevention uses a process-scoped assertion and never writes persistent `pmset` settings.
 
 ## Release and Deployment
@@ -128,9 +130,19 @@ Development packaging is ad-hoc signed. A Developer ID release requires an exist
 ```sh
 SIGNING_IDENTITY='Developer ID Application: …' ./build.sh --no-install
 NOTARY_PROFILE=<existing-keychain-profile> ./scripts/notarize.sh
+SIGNING_IDENTITY='Developer ID Application: …' NOTARY_PROFILE=<existing-keychain-profile> ./scripts/make-dmg.sh
 ```
 
-The signing path enables the hardened runtime and needs no entitlements. The notarization script requires a Developer ID-signed bundle, creates a zip, submits it to Apple's notary service, staples and validates the ticket, and runs Gatekeeper assessment. These are credentialed, externally visible release actions, not ordinary validation commands.
+The signing path enables the hardened runtime and needs no entitlements. The notarization script requires a Developer ID-signed bundle, creates a zip, submits it to Apple's notary service, staples and validates the ticket, and runs Gatekeeper assessment. The DMG script accepts only that stapled app, validates it before checking credentials, derives the output name from its `CFBundleShortVersionString`, stages the app and an `/Applications` symlink, creates a UDZO image, signs it with a timestamp, waits for notarization, staples and validates the DMG, and prints its SHA-256 last.
+
+Credential-free DMG checks are `bash -n scripts/make-dmg.sh`, `./scripts/make-dmg.sh --help` (exit 0), `./scripts/make-dmg.sh --bogus` (exit 2), and these two ad-hoc-package refusals (both exit 1 at stapler validation):
+
+```sh
+env -u SIGNING_IDENTITY -u NOTARY_PROFILE ./scripts/make-dmg.sh
+SIGNING_IDENTITY=x NOTARY_PROFILE=y ./scripts/make-dmg.sh
+```
+
+Neither refusal may leave `build/dmg-staging` or `build/*.dmg`, and neither may reach signing or network activity. The credentialed release flow remains subject to the explicit owner-approval gates in `docs/superpowers/plans/2026-10-30-preview-qualification.md`; signing, notarization, and DMG creation are not ordinary validation commands.
 
 Distribution is direct with manual signed updates; there is no automatic updater. Notarized local output still requires downloaded/quarantined-copy launch validation before public distribution. Broader OS/hardware, permission failure, accessibility, lifecycle, and performance qualification remain explicit release gates. Consult `README.md`, `IMPLEMENTATION_PLAN.md`, and `VALIDATION.md` rather than treating a successful build or smoke run as public-release approval.
 

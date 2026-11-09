@@ -128,6 +128,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var reviewedThisSession = false
     /// Readings the last Mark as Reviewed included for the first time, for "N readings included in future comparisons".
     @Published private(set) var enrolledThisSession = 0
+    /// The user's answers for the settings AI Switch can't read; nil when none exist or the file can't be trusted.
+    @Published private(set) var confirmedSettings: ConfirmedSettings?
+    /// Set when saved answers exist but cannot be read or a new answer cannot be saved; a successful save clears it.
+    @Published private(set) var confirmedSettingsProblem: String?
+    /// True once the startup load finished, successfully or not; no answer applies before that.
+    @Published private(set) var confirmedSettingsLoaded = false
+    /// True while an answer save is being written; only one save runs at a time.
+    @Published private(set) var confirmedSettingsSaving = false
+    /// The open guided-review session, published only while the review sheet is open.
+    @Published private(set) var guidedReview: GuidedReviewSession?
+    /// The run's session, kept while the sheet is closed so Done for Now resumes; never persisted.
+    private var retainedGuidedReview: GuidedReviewSession?
     /// AI asset folder sizes from the last walk; measured once per launch when Privacy is first shown, and on Refresh.
     @Published private(set) var assetSizes: AssetFolderSizes?
     @Published private(set) var measuringAssets = false
@@ -180,11 +192,14 @@ final class AppModel: ObservableObject {
     @Published var message = "" {
         didSet {
             messageSeverity = pendingSeverity ?? .info; pendingSeverity = nil
-            if message != oldValue { announceStatus() }
+            if message != oldValue || forceAnnouncement { announceStatus() }
+            forceAnnouncement = false
         }
     }
     @Published private(set) var messageSeverity: MessageSeverity = .info
     private var pendingSeverity: MessageSeverity?
+    /// Set when identical message text must still announce again, such as consecutive saved answers.
+    private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
     @Published private(set) var busy = false
     @Published private(set) var inferencePhase: InferencePhase = .idle
@@ -223,6 +238,13 @@ final class AppModel: ObservableObject {
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
     private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
+    private let osBuild: @Sendable () -> String?
+    /// Writes confirmed answers off the main actor; tests gate the write or fail it after the content stage.
+    private let saveConfirmedSettings: @Sendable (ConfirmedSettings, URL) throws -> Void
+    /// When set, status announcements go here even with monitoring off (tests); otherwise VoiceOver posts.
+    private let announcementSink: ((String, MessageSeverity) -> Void)?
+    private let readSiriPreference: @Sendable () -> Bool?
+    private let writeSiriPreference: @Sendable (Bool) throws -> Void
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -262,11 +284,19 @@ final class AppModel: ObservableObject {
          captureResources: @escaping @Sendable () -> ResourceObservation = { ResourceObservation.capture() },
          captureSnapshot: @escaping @Sendable (Bool) -> SystemSnapshot = { SystemSnapshot.capture(systemFootprints: $0) },
          captureExposure: @escaping @Sendable (SystemSnapshot) -> ExposureState = {
-             ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) }) {
+             ExposureReader.capture(siri: $0.siri, appleIntelligence: $0.intelligence) },
+         osBuild: @escaping @Sendable () -> String? = { SystemSettings.osBuild() },
+         saveConfirmedSettings: @escaping @Sendable (ConfirmedSettings, URL) throws -> Void = { try $0.save(to: $1) },
+         announcementSink: ((String, MessageSeverity) -> Void)? = nil,
+         readSiriPreference: @escaping @Sendable () -> Bool? = { SystemSettings.siriEnabled() },
+         writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) }) {
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.registerLoginItem = registerLoginItem
         self.captureResources = captureResources; self.captureExposure = captureExposure; self.captureSnapshot = captureSnapshot
+        self.osBuild = osBuild
+        self.saveConfirmedSettings = saveConfirmedSettings; self.announcementSink = announcementSink
+        self.readSiriPreference = readSiriPreference; self.writeSiriPreference = writeSiriPreference
         self.journalDirectory = journalDirectory
         journal = JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
@@ -357,13 +387,15 @@ final class AppModel: ObservableObject {
 
     private func announceStatus() {
         announcementTask?.cancel()
-        guard automaticMonitoring, !message.isEmpty else { return }
+        guard !message.isEmpty, automaticMonitoring || announcementSink != nil else { return }
         let announcement = message
         announcementTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self, self.message == announcement else { return }
-            NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
-                userInfo: [.announcement: announcement, .priority: (self.messageSeverity == .failure || self.messageSeverity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
+            if let sink = self.announcementSink { sink(announcement, self.messageSeverity) } else {
+                NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
+                    userInfo: [.announcement: announcement, .priority: (self.messageSeverity == .failure || self.messageSeverity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
+            }
         }
     }
 
@@ -422,6 +454,15 @@ final class AppModel: ObservableObject {
     var modelRemovalDisabledReason: String? {
         mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before removing its files."
             : importedName != nil ? "Imported folders are user-owned and cannot be removed here." : nil)
+    }
+    /// Why the guided review can't open right now; nil when it can. Saving answers needs the startup
+    /// load settled, writable storage, and a readable macOS build — the same gates confirm applies.
+    /// Other work in progress doesn't close the review, just as confirm never sets `busy`.
+    var guidedReviewDisabledReason: String? {
+        if !confirmedSettingsLoaded { return "Saved answers are still loading." }
+        if !canWrite { return "Recovery storage cannot record new changes. Review Data and recovery in Settings." }
+        if osBuild() == nil { return "The macOS build could not be read, so answers cannot be saved." }
+        return nil
     }
     var generationDisabledReason: String? {
         if let reason = mutationDisabledReason { return reason }
@@ -547,8 +588,36 @@ final class AppModel: ObservableObject {
         return (exposure?.rows ?? []).filter { readers.contains($0.readerID) && seen.insert($0.readerID).inserted }.map(\.label)
     }
 
-    /// The count line: the pinned On/Off settings in exclusive buckets.
-    var exposureSummary: ExposureSummary? { exposure.map { ExposureSummary.buckets(rows: $0.rows) } }
+    /// The count line: the pinned On/Off settings in exclusive buckets, with applicable answers confirmed.
+    var exposureSummary: ExposureSummary? { exposure.map { ExposureSummary.buckets(rows: $0.rows, confirmed: confirmedReaderSet) } }
+
+    /// The standing of the stored answer for one reader against the current build and an optional observed
+    /// reading. An observed reading always stays primary; no answer applies before the startup load settles.
+    func confirmation(for reader: ExposureReaderID, observed: Bool? = nil) -> ConfirmedResolution {
+        confirmedSettings?.resolve(reader, observed: observed, currentBuild: osBuild()) ?? .none
+    }
+
+    /// The settings AI Switch can't read, in stable map order; these are the guided-review steps.
+    var reviewableReaders: [ExposureReaderID] { ExposureReaderID.allCases.filter(\.needsUserCheck) }
+
+    /// Readers whose answer applies right now; an expired, unreadable, or conflicting answer is not confirmed.
+    var confirmedReaderSet: Set<ExposureReaderID> {
+        Set(reviewableReaders.filter { confirmation(for: $0).confirmedValue != nil })
+    }
+
+    /// Confirmed and still-unchecked counts over the reviewable readers.
+    var confirmedReviewCounts: (confirmed: Int, remaining: Int) {
+        let confirmed = confirmedReaderSet.count
+        return (confirmed, reviewableReaders.count - confirmed)
+    }
+
+    /// The latest answer date among expired answers, for the expiry callout; nil when no answer has expired.
+    var expiredConfirmationDate: Date? {
+        reviewableReaders.compactMap { reader -> Date? in
+            guard case .expired(let answered) = confirmation(for: reader) else { return nil }
+            return answered
+        }.max()
+    }
 
     /// Whether every reader was checked on this macOS version (decision 10A).
     var osVerified: Bool { ExposureReader.isVerified(osVersion: os) }
@@ -623,6 +692,142 @@ final class AppModel: ObservableObject {
             case .failure(let error):
                 exposureBaselineProblem = "The saved review could not be read, so changes cannot be listed. Mark as Reviewed starts a new baseline. \(error.localizedDescription)"
             }
+            let answers = await Task.detached(priority: .utility) { Result { try ConfirmedSettings.load(from: directory) } }.value
+            switch answers {
+            case .success(let settings): confirmedSettings = settings
+            case .failure(let error):
+                confirmedSettingsProblem = "Your saved answers could not be read, so the settings they cover still need checking. Answering again replaces the unreadable answers. \(error.localizedDescription)"
+            }
+            confirmedSettingsLoaded = true
+        }
+    }
+
+    /// Confirms the user's answer for a setting AI Switch can't read. Answers are app data, not operation
+    /// records: no journal entry, and `busy` stays false, so Stop, Unload, and Clear Conversation remain
+    /// available. The answer publishes only after a successful save; a failed save changes nothing.
+    func confirm(_ reader: ExposureReaderID, value: Bool) { confirm(reader, value: value, completion: nil) }
+
+    /// Removes a saved answer, leaving the setting Needs checking. Like confirm, the removal publishes
+    /// only after it is saved, and never touches the journal or `busy`.
+    func withdraw(_ reader: ExposureReaderID) { withdraw(reader, completion: nil) }
+
+    /// Task 6 save-completion plumbing: the completion runs once, with true only after a successful save
+    /// has published, so the guided review advances only then. A blocked or failed attempt reports false.
+    /// An answer is refused before the initial load settles (a late load must not overwrite it), while
+    /// another save runs, for a reader AI Switch can observe, without a readable build, or when storage
+    /// is read-only.
+    private func confirm(_ reader: ExposureReaderID, value: Bool, completion: ((Bool) -> Void)?) {
+        guard confirmedSettingsLoaded, !confirmedSettingsSaving, reader.needsUserCheck, canWrite,
+              let build = osBuild() else { completion?(false); return }
+        // An unreadable saved file left confirmedSettings nil: the fresh save holds only the answers this
+        // session produced; content that could not be read is never merged.
+        var next = confirmedSettings ?? ConfirmedSettings()
+        next.set(reader, value: value, answered: Date(), osBuild: build)
+        saveConfirmedAnswers(next, success: "Answer saved for \(readerLabel(reader)). It applies on this macOS build; after an update the setting needs checking again.",
+                             completion: completion)
+    }
+
+    private func withdraw(_ reader: ExposureReaderID, completion: ((Bool) -> Void)?) {
+        guard confirmedSettingsLoaded, !confirmedSettingsSaving, reader.needsUserCheck, canWrite, osBuild() != nil,
+              var next = confirmedSettings, next.answer(for: reader) != nil else { completion?(false); return }
+        next.withdraw(reader)
+        saveConfirmedAnswers(next, success: "Answer removed for \(readerLabel(reader)). The setting needs checking again.", completion: completion)
+    }
+
+    /// The map label naming the setting in messages; the stable ID is a last resort before any row loads.
+    private func readerLabel(_ reader: ExposureReaderID) -> String {
+        exposure?.rows.first { $0.readerID == reader }?.label ?? reader.rawValue
+    }
+
+    /// Writes the mutated copy off the main actor and publishes it only when the write succeeds. A failure
+    /// leaves the published answers, the review position, and the file that could not be written untouched.
+    private func saveConfirmedAnswers(_ next: ConfirmedSettings, success: String, completion: ((Bool) -> Void)?) {
+        confirmedSettingsSaving = true
+        let directory = journalDirectory, perform = saveConfirmedSettings
+        Task {
+            let saved = await Task.detached(priority: .utility) { Result { try perform(next, directory) } }.value
+            switch saved {
+            case .success:
+                confirmedSettings = next
+                confirmedSettingsProblem = nil
+                confirmedSettingsSaving = false
+                forceAnnouncement = true
+                pendingSeverity = .success; message = success
+                completion?(true)
+            case .failure(let error):
+                confirmedSettingsSaving = false
+                confirmedSettingsProblem = "The answer could not be saved. Your previous answers are unchanged. \(error.localizedDescription)"
+                pendingSeverity = .failure; message = confirmedSettingsProblem ?? ""
+                completion?(false)
+            }
+        }
+    }
+
+    /// Opens the review sheet. A retained session resumes at its first unvisited step, or its first
+    /// unresolved step when every step was visited; a new session starts at the first step without a
+    /// live saved answer. Opening an already-open sheet leaves the position alone.
+    func openGuidedReview() {
+        guard guidedReview == nil, guidedReviewDisabledReason == nil else { return }
+        var session = retainedGuidedReview ?? GuidedReviewSession(answered: confirmedReaderSet)
+        if retainedGuidedReview != nil { session.resume(resolved: confirmedReaderSet) }
+        retainedGuidedReview = session
+        guidedReview = session
+    }
+
+    /// Done for Now: the sheet closes and the session is retained for the rest of the app run.
+    func closeGuidedReview() {
+        guidedReview = nil
+    }
+
+    /// Saves the answer for the current setting and advances only after the save publishes.
+    func guidedReviewAnswer(_ value: Bool) {
+        guard let session = guidedReview, !confirmedSettingsSaving else { return }
+        let reader = session.current
+        confirm(reader, value: value) { [weak self] saved in
+            guard let self, saved else { return }
+            advanceGuidedReview(past: reader)
+        }
+    }
+
+    /// Not sure withdraws an existing answer and advances only after that save succeeds; without an
+    /// answer it advances without writing anything.
+    func guidedReviewNotSure() {
+        guard let session = guidedReview, !confirmedSettingsSaving else { return }
+        let reader = session.current
+        guard confirmedSettings?.answer(for: reader) != nil else {
+            advanceGuidedReview(past: reader)
+            return
+        }
+        withdraw(reader) { [weak self] saved in
+            guard let self, saved else { return }
+            advanceGuidedReview(past: reader)
+        }
+    }
+
+    /// Skip records the current step as visited and moves on without saving an answer.
+    func guidedReviewSkip() {
+        guard let session = guidedReview, !confirmedSettingsSaving else { return }
+        advanceGuidedReview(past: session.current)
+    }
+
+    /// Back revisits the previous step; saved answers and the visited set are untouched.
+    func guidedReviewBack() {
+        guard var session = guidedReview, !confirmedSettingsSaving else { return }
+        session.back()
+        retainedGuidedReview = session
+        guidedReview = session
+    }
+
+    /// Advances the session past a step, whether the sheet is still open or the save finished after
+    /// Done for Now. A position that no longer matches, such as after navigation moved on, is left alone.
+    private func advanceGuidedReview(past reader: ExposureReaderID) {
+        if var session = guidedReview, session.current == reader {
+            session.markVisitedAndAdvance()
+            retainedGuidedReview = session
+            guidedReview = session
+        } else if guidedReview == nil, var session = retainedGuidedReview, session.current == reader {
+            session.markVisitedAndAdvance()
+            retainedGuidedReview = session
         }
     }
 
@@ -798,16 +1003,17 @@ final class AppModel: ObservableObject {
     func setSiri(_ value: Bool) {
         guard canAct, recoveryRecords.isEmpty else { return }
         busy = true; message = "Checking and recording the original Siri preference…"
+        let read = readSiriPreference, write = writeSiriPreference
         task = Task {
-            let original = await Task.detached { SystemSettings.siriEnabled() }.value
+            let original = await Task.detached { read() }.value
             guard let original else { pendingSeverity = .warning; message = "Siri is Unknown. Open System Settings; no preference was written."; busy = false; return }
             guard original != value else { message = "The preference already matches."; busy = false; refresh(); return }
             let record = OperationRecord(capability: "siri.preference", title: "Siri preference \(value ? "On" : "Off")", original: original, intended: value)
             do {
                 try await begin(record)
                 try await Task.detached {
-                    guard SystemSettings.siriEnabled() == original else { throw ControlError.message("Siri changed since the preview. Refresh before trying again.") }
-                    try SystemSettings.setSiri(value)
+                    guard read() == original else { throw ControlError.message("Siri changed since the preview. Refresh before trying again.") }
+                    try write(value)
                 }.value
                 pendingSeverity = .success; message = "Siri preference readback verified. Functional behavior is not independently verified. Restore is available in History."
                 await finish(record, state: .applied, detail: message)
@@ -822,12 +1028,13 @@ final class AppModel: ObservableObject {
     func restore(_ record: OperationRecord) {
         guard canAct, record.capability == "siri.preference", record.state.needsRecovery else { return }
         busy = true; message = "Checking the current value before restoring…"
+        let read = readSiriPreference, write = writeSiriPreference
         task = Task {
             do {
                 let result = try await Task.detached {
                     let decision = RestorationDecision.evaluate(original: record.original, applied: record.intended,
-                                                                 current: SystemSettings.siriEnabled())
-                    if case .restore(let value) = decision { try SystemSettings.setSiri(value) }
+                                                                 current: read())
+                    if case .restore(let value) = decision { try write(value) }
                     return decision
                 }.value
                 switch result {
@@ -1145,9 +1352,15 @@ final class AppModel: ObservableObject {
             do {
                 // Operation outcomes plus the reviewed exposure baseline (setting values and identifiers only).
                 var export: [String: Any] = ["operations": try JSONSerialization.jsonObject(with: try await journal.redactedExport())]
+                let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
                 if let exposureBaseline {
-                    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
                     export["exposureBaseline"] = try JSONSerialization.jsonObject(with: try encoder.encode(exposureBaseline))
+                }
+                if let confirmedSettings, !confirmedSettings.answers.isEmpty {
+                    // Only the approved answer data: reader IDs, values, answered dates, and the macOS
+                    // build each answer was given on. The version envelope and storage UID never export.
+                    let answers = Dictionary(uniqueKeysWithValues: confirmedSettings.answers.map { ($0.key.rawValue, $0.value) })
+                    export["confirmedSettings"] = try JSONSerialization.jsonObject(with: try encoder.encode(["answers": answers]))
                 }
                 exportPreview = String(decoding: try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
             }

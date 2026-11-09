@@ -1,6 +1,6 @@
 # Mac Control Platform — Implementation Plan
 
-Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates.
+Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates. Scope update 2026-10-30: the owner accepted the Evidence-Bound Technical Preview (`DECISIONS.md` amendment of the same date); section 7 classifies the remaining gates as preview or post-preview.
 
 Baseline: source at `fbec305`, inspected on 2026-10-13. `swift test` built the app and passed all six XCTest cases, including the live snapshot check, with no skips. The first sandboxed attempt failed on compiler-cache permissions; the permitted rerun passed. These tests establish the existing baseline, not expanded-platform readiness.
 
@@ -77,7 +77,7 @@ Upstream's current `mlx-swift-lm` main manifest requires Swift tools 6.2, while 
 
 The current `build.sh` only copies the executable. Upstream warns that command-line SwiftPM does not build its Metal shaders and describes Xcode-based builds. The spike must prove the selected version's resource/Metal build path, and run inference from the packaged `.app` outside the checkout before accepting the packaging approach. Preserve a convenient build entry even if its internals need `xcodebuild`. [MLX Swift build guidance](https://github.com/ml-explore/mlx-swift#swiftpm).
 
-Do not raise the deployment target or assume Intel support solely because a development machine succeeds. Record the tested OS/architecture/toolchain matrix. General monitoring remains available wherever its own adapters are supported; compile-time dependencies and runtime availability are tested separately.
+Do not raise the `Package.swift` macOS 14 compilation floor or assume Intel support solely because a development machine succeeds, and do not conflate that compilation floor with the packaged launch floor (`LSMinimumSystemVersion` in `build.sh`, 27.0 for the technical preview). Record the tested OS/architecture/toolchain matrix. General monitoring remains available wherever its own adapters are supported; compile-time dependencies and runtime availability are tested separately.
 
 ## 4. Dependency-Ordered Work Items
 
@@ -168,6 +168,14 @@ Six passing baseline tests do not exercise nonzero process exits, real restorati
 | Process/user ownership | Single-writer coordination, crash recovery and setting scope/acting identity | T23 and persistent mutation |
 | Model/runtime trust | Pinned sources/revisions, validation method, import boundaries and custom-code policy | T25/T15 production preparation |
 | Update/removal recovery | Active-session reconciliation, compatible migrations, manual recovery and selected update mechanism | T26 and public/update delivery |
+
+### Preview scope classification — 2026-10-30
+
+The owner accepted the Evidence-Bound Technical Preview on 2026-10-30 (`DECISIONS.md` amendment of the same date; [specification](docs/superpowers/specs/2026-10-30-evidence-bound-technical-preview-design.md)). Feature scope freezes after build 13; subsequent changes address release-blocking defects or qualification findings. For this preview, the open gates are the ones in [docs/superpowers/plans/2026-10-30-preview-qualification.md](docs/superpowers/plans/2026-10-30-preview-qualification.md): packaged-app accessibility, keyboard, and appearance acceptance; supervised Siri mutation/recovery and permission qualification; final-model smoke and sustained inference checks; numerical operating budgets; the Developer ID–signed, notarized DMG and its genuine Safari-downloaded installation and upgrade validation; and the owner's support, privacy, and download destinations.
+
+The following are **post-preview** work, not preview blockers: general multi-action dependency planning (T06), elevated or privileged reclamation (the T10 privileged-execution boundary), broader OS capability coverage and additional privacy controls beyond the bounded catalog (further T11/T13 entries), and older-OS/Intel qualification. Where dated entries in section 9 or in `VALIDATION.md` list these among remaining gates, they record their date's state and stay historical.
+
+The two floors are intentional and distinct: `Package.swift` keeps the macOS 14 **compilation floor** so development and CI keep building there, while packaged preview artifacts carry the **launch floor** `LSMinimumSystemVersion` 27.0 from `build.sh` and advertise macOS 27.0 or later on Apple silicon. Compiling at the macOS 14 floor does not qualify launching on macOS 14, and the 27.0 launch floor does not raise the compilation floor; a later cleanup must not silently align or widen either.
 
 These gates do not block unrelated core contracts, parser fixes, observation work, or runtime research. Core observation, restoration, and inference stay independently testable.
 
@@ -290,3 +298,12 @@ A high-effort code review of PR #6 (diff `8ea7481...a340803`) reported 10 unveri
   - Carrying reader IDs on `ExposureChange`. Removed rows exist only as baseline labels, so the label mapping stays until a baseline format change.
   - Pane deep links for Notifications and Privacy & Security. Decision 2A requires verifying each pane on the running macOS first; that remains a manual gate.
 - **Checked in the packaged app (2026-11-06, PR #8):** the notification-click and What changed placement fixes passed. A click before any window has appeared since launch, including `bc2e23b`, wasn't reached, and Privacy's "None" row Changed tags remain unverified. See the PR #7 entry in VALIDATION.md.
+
+### Guided review — build 13 (implemented on `evidence-bound-technical-preview`, merged with `main` on 2026-11-09)
+
+[docs/superpowers/specs/2026-10-30-evidence-bound-technical-preview-design.md](docs/superpowers/specs/2026-10-30-evidence-bound-technical-preview-design.md) is the accepted design; [docs/superpowers/plans/2026-10-30-guided-review.md](docs/superpowers/plans/2026-10-30-guided-review.md) is the task plan. Implemented with unit tests:
+
+- **Core:** `ConfirmedSettings` (versioned answers per reader ID: value, answered date, and answer macOS build, bound to the owner UID) persisted through `AppDataFile` — atomic saves through a finalized temporary sibling, 0600 inside the 0700 journal directory, symlink/non-regular-file/UID/version rejection, and fail-closed decoding that never overwrites an untrusted file. `ConfirmedResolution` keeps an observed reading primary: observed equal needs no answer, observed different is a conflict, an unreadable current build applies nothing, and another build's answers are expired but stay on disk. Each manual-check reader carries a review instruction and answer labels (On/Off; Yes/No for App Access).
+- **App:** answers load once with the first observation and settle even when the file fails. Confirm/withdraw mutate a copy, save off the main actor, and publish only after a successful save — never an operation record, never `busy`, so Stop, Unload, and Clear Conversation stay available. A failed save leaves published state and prior file bytes untouched; an unreadable file is replaced by the next successful answer and never merged. The ephemeral `GuidedReviewSession` is never persisted; Done for Now retains it for the app run and reopening resumes at the first unvisited, then first unresolved, step. The Privacy entry sits between the settings map and the asset folders; the sheet advances only after the answer's save publishes, focuses its step heading for VoiceOver, closes on Escape, never answers on Return, and keeps its step when a settings pane opens. Confirmed provenance and conflict captions join the settings-map rows, the summary buckets, and the review-topic counts, with observed readings primary throughout. The diagnostic export preview includes saved answers (reader ID, value, answered date, answer build) without the storage UID, prompts, paths, or detailed errors, and its disclosure says so.
+
+Evidence: the two XCTest bundles pass 146 cases (one opt-in skip, zero failures). Remaining before build 13 ships: packaged-app checks of the guided review — VoiceOver speech and focus order, full keyboard traversal, minimum size, appearance variants, Reduce Motion, and real pane wording — supervised by [docs/superpowers/plans/2026-10-30-preview-qualification.md](docs/superpowers/plans/2026-10-30-preview-qualification.md); the build-12 gates above (pane paths on screen, the Siri AI enabled candidate, `make-dmg.sh`) also remain. Version/build and launch-floor metadata belong to [docs/superpowers/plans/2026-10-30-release-support-and-dmg.md](docs/superpowers/plans/2026-10-30-release-support-and-dmg.md), not this effort.

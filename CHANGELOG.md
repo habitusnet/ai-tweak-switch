@@ -4,6 +4,15 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+## 0.6.0 build 13 — 2026-10-31 (ad-hoc internal checkpoint)
+
+- **Guided review** in Privacy walks you through the seven AI settings AI Switch can't read — notification, Mail and Safari summaries, Writing Tools, Image Playground and Genmoji, the Apple Intelligence Report, and the apps Siri can learn from — one setting per step, with where to look and, where the setting lives in System Settings, a button that opens it (Mail and Safari show their paths without a link). Answering records what you saw on this Mac; it changes no system setting. Done for Now is always available; Back and Skip wait only while an answer is being saved, and Back is unavailable on the first step. Return never answers for you, and Not sure removes a saved answer for that setting. Reopening the sheet during the same app run continues at the first step not yet visited this run — or the first step still without an answer once every step has been visited — which can differ from the step you closed on; nothing about the session is kept after you quit.
+- A confirmed setting shows "You confirmed" with the date beside its reading, counts as confirmed in the Overview summary ("Observed: 2 On, 1 Off · 2 you confirmed · 5 need checking"), and leaves the review topics. An answer applies only on the macOS build where you gave it: after a macOS update the answers stay saved, those settings read Needs checking again, and Privacy says the answers expired. If an observed reading ever disagrees with a saved answer, the observed reading stays primary and the row says it differs from your answer.
+- Your answers live in `confirmed-settings.json` next to the recovery journal, with the same owner-only protections. A file AI Switch can't read is reported and left untouched; answering again replaces only what couldn't be read. The diagnostic export preview now includes saved answers — the setting, your answer, when you answered, and the macOS build you answered on — never prompts, responses, paths, or the storage's user ID.
+
+## 0.5.0 build 12 — 2026-10-30 (ad-hoc internal checkpoint)
+
+- Packaged builds now require macOS 27.0 or later on Apple silicon to launch. Development and CI still compile with a macOS 14 floor; this is the launch requirement for preview artifacts, not a final qualification claim.
 - `./scripts/smoke.sh`, `./build.sh`, and `./scripts/notarize.sh` answer `-h`/`--help` and reject unknown options. Before, `smoke.sh --help` started a full model run.
 - An offline smoke run without prepared models names the `--download` command to run first instead of crashing.
 - GitHub Actions runs `swift test` for pull requests on the `xcode-27` runner image.

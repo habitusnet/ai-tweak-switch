@@ -145,6 +145,7 @@ struct WorkloadResultsView: View {
                 Button("Repeat Prompt with Current Settings") { model.generate(repeatLast: true) }
                     .disabled(because: model.repeatPromptDisabledReason)
             }
+            if let reason = model.generationDisabledReason { Text(reason).font(.callout) }
             Text("Same Conditions uses recorded settings and the idle-sleep option with fresh context; your draft is kept. Current Settings explores a change. Earlier output remains available for inspecting answer quality.")
                 .font(.caption).foregroundStyle(.secondary)
             if model.comparisonReference?.freshContext == false {

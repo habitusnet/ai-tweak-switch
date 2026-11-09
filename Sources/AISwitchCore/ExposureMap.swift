@@ -226,6 +226,29 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
     }
 }
 
+extension ExposureReaderID {
+    /// How to check the setting by hand, for the readers AI Switch can't read; nil for observed readers.
+    /// Wording follows the panes as of macOS 27.0.1 and is rechecked during packaged-app acceptance.
+    public var reviewInstruction: String? {
+        switch self {
+        case .notificationSummaries: "Check whether notification summaries are on under System Settings › Notifications › Summarize Notifications."
+        case .mailSummaries: "Check message summaries and smart replies under Mail › Settings."
+        case .safariSummaries: "Check webpage summaries under Safari › Settings."
+        case .writingTools: "Check the Writing Tools allowed control under Screen Time › Content & Privacy › Intelligence & Siri."
+        case .imageCreation: "Check the Image Creation allowed control under Screen Time › Content & Privacy › Intelligence & Siri."
+        case .intelligenceReport: "Check the report under Privacy & Security › Apple Intelligence Report."
+        case .appAccess: "Check which apps Siri can learn from under Apple Intelligence & Siri."
+        default: nil
+        }
+    }
+
+    /// The two answers a manual check offers. App Access is per app and reads Yes/No; everything else
+    /// reads On/Off. The labels are presentation only: a stored answer stays a Boolean.
+    public var answerLabels: (yes: String, no: String) {
+        self == .appAccess ? (yes: "Yes", no: "No") : (yes: "On", no: "Off")
+    }
+}
+
 /// A place where AI settings are changed. Only a verified link opens its pane; any other opens System
 /// Settings, and the path names the pane (decision 2A), because opening an unknown pane fails silently.
 public enum SettingsPane: String, CaseIterable, Sendable {

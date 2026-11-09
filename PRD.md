@@ -81,7 +81,7 @@ Repository implementation already provides:
 - Keep-off warnings with notification tracking per OS version.
 - Optional launch at login.
 
-It does not yet implement a capability registry, persistent change journal, tuning sessions, discovery catalog, MLX runtime, model library, inference sessions, detailed main window, or expanded privacy workspace. The current package targets macOS 14 or later; new capability requirements must be assessed separately.
+It does not yet implement a capability registry, persistent change journal, tuning sessions, discovery catalog, MLX runtime, model library, inference sessions, detailed main window, or expanded privacy workspace. The current package compiles with a macOS 14 floor for development and CI, while packaged preview artifacts require macOS 27.0 or later on Apple silicon; new capability requirements must be assessed separately.
 
 ## 5. Functional Requirements and Acceptance Criteria
 

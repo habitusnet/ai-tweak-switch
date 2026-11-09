@@ -46,6 +46,7 @@ struct LoginPreferences: View {
                 .disabled(because: model.loginDisabledReason)
             EvidenceValue(label: "Login-item status", value: model.loginItemState.label)
             Text(model.loginItemState.explanation).font(.callout).foregroundStyle(.secondary)
+            if let reason = model.permissionDisabledReason { Text(reason).font(.callout) }
             AdaptiveActions {
                 Button("Open Login Items…") { model.openLoginSettings() }
                 Button("Refresh Status") { model.refreshPermissions() }

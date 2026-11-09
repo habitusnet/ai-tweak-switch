@@ -140,7 +140,7 @@ It stays read-only, so an IT admin, a privacy consultant, or a household can rel
 - whether the running version is in `verifiedVersions`
 - the current rows (readerID, value, isUnknown)
 - each model folder's walk result (a size, or "unreadable")
-- confirmed answers (build 13)
+- confirmed answers (build 13, implemented): only the approved answer data — reader ID, value, answered date, and answer macOS build; never the storage UID, the version envelope, prompts, or paths
 
 As today, the export never includes prompts, transcripts, or account identifiers.
 
@@ -1267,6 +1267,21 @@ Ticked tasks are implemented on `build-12-settings-map` with unit tests; see IMP
 - **T4:** pane paths and links still need checking on screen.
 
 None of the new views has been seen in a packaged-app check yet (T12).
+
+## Build 13 implementation status (2026-10-30)
+
+Implemented on `evidence-bound-technical-preview` with unit tests; see IMPLEMENTATION_PLAN.md for the remaining gates.
+
+- **Storage:** `ConfirmedSettings` (version 1 answers: value, answered date, answer macOS build, bound to the owner UID) persisted through `AppDataFile` — atomic saves through a finalized temporary sibling, 0600 inside the 0700 journal directory, symlink/non-regular-file/UID/version rejection, and fail-closed decoding that never overwrites an untrusted file.
+- **Resolution (R3 and the States table's observed-primary rules):** observed equal needs no answer, observed different is a conflict that keeps the observed reading primary, a nil build applies nothing, and another build's answers are expired but stay on disk.
+- **Fail-closed publication:** confirm/withdraw mutate a copy and publish only after a successful save — no operation record, no `busy`. Pre-load, overlapping, unwritable-storage, and unreadable-build attempts are refused; a failed save leaves published state and prior file bytes untouched, and Not sure withdraws through the same path (R16).
+- **Ephemeral session (R17):** `GuidedReviewSession.steps` are the seven `needsUserCheck` readers in map order; visited state is never persisted; Done for Now retains the session for the app run, and reopening resumes at the first unvisited step, then the first unresolved step.
+- **Sheet (6A, 7A, 11A):** the entry sits between the settings map and the asset folders only; the step heading takes VoiceOver focus on appear and step change; Escape/Done for Now close and Return never answers; pane links neither advance nor dismiss, and Mail/Safari steps show their app Settings paths without a link; step changes animate opacity only (0.25 s, 0.15 s under Reduce Motion); the sheet is fixed at 680 × 600 points and its adaptive action groups stack when the available width runs out (the 840-point minimum belongs to the main workspace, not the sheet); each saved answer announces exactly once.
+- **Provenance:** "You confirmed · date" rows, the summary buckets' "you confirmed" (2A), review-topic counts, and the conflict caption (T3, now implemented) that supplements the observed value instead of replacing it.
+- **Diagnostic export (8A):** a top-level `confirmedSettings` carries the approved answer data when answers exist, and the export sheet's disclosure names it.
+- **Test gate (6A):** `ConfirmedSettingsTests` covers round-trip, ignored unknown reader IDs, and fail-closed corrupt/version/UID/symlink loads, plus resolution order, review instructions, and Yes/No storage mapping. `GuidedReviewTests` covers load failure, summary counts, expiry, conflict, save/withdraw races, blocked attempts, resume, sheet navigation, provenance, review topics, and the export privacy boundary; the planned `AppModelTests.testGuidedReviewResumesAtFirstUnansweredRow` landed there as `testGuidedReviewResumesAtFirstUnansweredRow`.
+
+Remaining before build 13 ships: the packaged-app checks from 11A (VoiceOver speech and focus order, full keyboard traversal, minimum size, long labels, light/dark, Increase Contrast, Reduce Motion) and real pane wording, supervised by `docs/superpowers/plans/2026-10-30-preview-qualification.md`. Version/build and launch-floor metadata stay with `docs/superpowers/plans/2026-10-30-release-support-and-dmg.md`.
 
 ## Second design review and eng re-review (2026-11-02/03)
 

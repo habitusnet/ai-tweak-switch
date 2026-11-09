@@ -81,8 +81,10 @@ struct PrivacyReviewTopic: Identifiable {
     let pane: SettingsPane
     var id: SettingsPane { pane }
 
-    static func pending(in exposure: ExposureState) -> [PrivacyReviewTopic] {
-        let pending = Set(exposure.rows.filter { $0.readerID.needsUserCheck && $0.value == ExposureSummary.needsChecking }.map(\.readerID))
+    static func pending(in exposure: ExposureState, excluding: Set<ExposureReaderID> = []) -> [PrivacyReviewTopic] {
+        let pending = Set(exposure.rows.filter {
+            $0.readerID.needsUserCheck && $0.value == ExposureSummary.needsChecking && !excluding.contains($0.readerID)
+        }.map(\.readerID))
         return all.filter { $0.readers.contains(where: pending.contains) }
     }
 
@@ -91,8 +93,10 @@ struct PrivacyReviewTopic: Identifiable {
         "\(count) \(count == 1 ? "setting" : "settings") AI Switch can't read"
     }
 
-    func count(in exposure: ExposureState) -> Int {
-        exposure.rows.filter { readers.contains($0.readerID) && $0.value == ExposureSummary.needsChecking }.count
+    func count(in exposure: ExposureState, excluding: Set<ExposureReaderID> = []) -> Int {
+        exposure.rows.filter {
+            readers.contains($0.readerID) && $0.value == ExposureSummary.needsChecking && !excluding.contains($0.readerID)
+        }.count
     }
 
     private static let all: [PrivacyReviewTopic] = [

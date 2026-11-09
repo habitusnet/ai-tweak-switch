@@ -270,6 +270,29 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: target), Data(#"{"version":1}"#.utf8), "The link target is untouched")
     }
 
+    func testAppDataFileSaveIsAllOrNothingThroughFinalization() throws {
+        struct Failed: Error {}
+        let directory = temporaryDirectory()
+        let url = directory.appendingPathComponent("data.json")
+        try AppDataFile.save(Data("first".utf8), to: url)
+        let prior = try Data(contentsOf: url)
+
+        // A finalizer that fails after the content is written must leave the prior file in place:
+        // reporting failure while the new bytes are already on disk desynchronizes the caller.
+        XCTAssertThrowsError(try AppDataFile.save(Data("second".utf8), to: url, finalize: { _ in throw Failed() })) {
+            XCTAssertTrue($0 is Failed, "The finalizer's error reaches the caller")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), prior, "A failed finalization keeps the prior bytes")
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["data.json"],
+                       "No temporary file remains after a failed save")
+
+        try AppDataFile.save(Data("second".utf8), to: url)
+        XCTAssertEqual(try Data(contentsOf: url), Data("second".utf8))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600,
+                       "The finalized permissions are in place before the replacement")
+    }
+
     /// The release check on the owner's real baseline: `AISWITCH_BASELINE_DIR=<dir> swift test --filter testRealBaselineLoads`.
     func testRealBaselineLoads() throws {
         guard let path = ProcessInfo.processInfo.environment["AISWITCH_BASELINE_DIR"] else { throw XCTSkip("AISWITCH_BASELINE_DIR not set") }

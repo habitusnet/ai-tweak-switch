@@ -127,6 +127,9 @@ struct WorkspaceView: View {
             }.padding(24).frame(width: 640, height: 460)
                 .accessibilityAction(.escape) { model.exportPreview = nil }
         }
+        .sheet(isPresented: Binding(get: { model.guidedReview != nil }, set: { if !$0 { model.closeGuidedReview() } })) {
+            GuidedReviewSheet(model: model)
+        }
     }
 
     private var heading: some View {
@@ -292,6 +295,7 @@ struct WorkspaceView: View {
     private var allPrivacy: some View {
         VStack(alignment: .leading, spacing: 28) {
             SettingsMapView(model: model)
+            GuidedReviewEntry(model: model)
             AssetFoldersView(model: model)
             siriControl
             privacyPermissions
@@ -368,6 +372,7 @@ struct WorkspaceView: View {
                     ForEach(ModelDescriptor.catalog) { item in Text(item.name).tag(item.id) }
                 }.frame(maxWidth: 360, alignment: .leading).disabled(because: model.modelSelectionDisabledReason)
                     .onChange(of: model.selectedModelID) { _, _ in model.selectCatalogModel() }
+                if let reason = model.modelSelectionDisabledReason { Text(reason).font(.callout) }
                 if let name = model.importedName {
                     value("Imported folder", name)
                     Button("Use selected catalog model") { model.selectCatalogModel() }.disabled(because: model.modelSelectionDisabledReason)
@@ -394,6 +399,7 @@ struct WorkspaceView: View {
                             Button("Remove Selected Download…", role: .destructive) { showDelete = true }
                                 .disabled(because: model.modelRemovalDisabledReason)
                         }
+                        if let reason = model.modelRemovalDisabledReason { Text(reason).font(.callout) }
                     }.padding(.top, 8)
                 }
                 value("Session", model.loadedName.map { "\($0) · \(model.inferenceState)" } ?? model.inferenceState)
@@ -469,6 +475,7 @@ struct WorkspaceView: View {
                         Button("Clear Conversation") { model.clearConversation() }.disabled(!model.canRelease || model.transcript.isEmpty)
                         Button("Save Conversation…") { model.saveTranscript() }.disabled(model.busy || model.transcript.isEmpty)
                     }
+                    if let reason = model.generationDisabledReason { Text(reason).font(.callout) }
                 }
                 block("Measured runs") { WorkloadResultsView(model: model) }
             }
