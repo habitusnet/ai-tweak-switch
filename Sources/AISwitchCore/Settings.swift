@@ -16,9 +16,19 @@ public enum SystemSettings {
 
     /// Flip Siri through `defaults` (so cfprefsd sees it) and restart the Siri agent so it rereads.
     public static func setSiri(_ on: Bool) throws {
-        try run("/usr/bin/defaults", ["write", siriDomain, siriKey, "-bool", on ? "true" : "false"])
-        _ = try? run("/usr/bin/killall", ["Siri"])
-        guard siriEnabled() == on else {
+        try setSiri(on,
+                    write: { try run("/usr/bin/defaults", ["write", siriDomain, siriKey, "-bool", $0 ? "true" : "false"]) },
+                    restartAgent: { _ = try? run("/usr/bin/killall", ["Siri"]) },
+                    read: siriEnabled)
+    }
+
+    /// The write, agent restart, and stored-value readback behind `setSiri(_:)`, with each step injectable so
+    /// tests can check the readback rule without a live preference write. A readback that is not exactly the
+    /// requested value, including Unknown, throws.
+    static func setSiri(_ on: Bool, write: (Bool) throws -> Void, restartAgent: () -> Void, read: () -> Bool?) throws {
+        try write(on)
+        restartAgent()
+        guard read() == on else {
             throw ControlError.message("Siri preference readback did not match. Inspect System Settings before retrying.")
         }
     }

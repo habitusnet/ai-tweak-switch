@@ -333,14 +333,221 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(persisted.records.last?.state, .needsReview)
     }
 
+    func testSiriIntentIsDurableBeforeTheWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let spy = SiriMutationSpy(value: true, writeBehavior: .succeed)
+        let onDisk = SiriTestBox<[String]?>(nil)
+        let file = directory.appendingPathComponent("operations.json")
+        let model = makeSiriModel(directory: directory, spy: spy, write: { value in
+            // What a crash at this instant would leave behind: the journal file as written so far.
+            let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            let records = json?["records"] as? [[String: Any]] ?? []
+            onDisk.value = records.map { "\($0["capability"] as? String ?? "?"):\($0["state"] as? String ?? "?")" }
+            try spy.write(value)
+        })
+        try await wait { model.canWrite }
+
+        model.setSiri(false)
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(onDisk.value, ["siri.preference:prepared"], "The prepared intent is on disk before the write starts")
+        XCTAssertEqual(spy.writeAttempts, 1)
+        XCTAssertEqual(spy.value, false)
+        XCTAssertEqual(model.records.count, 1)
+        XCTAssertEqual(model.records.last?.state, .applied)
+        XCTAssertEqual(model.records.last?.original, true)
+        XCTAssertEqual(model.records.last?.intended, false)
+        XCTAssertEqual(try OperationJournal(directory: directory).records.last?.state, .applied)
+    }
+
+    func testSiriChangedSinceThePreviewIsNotWritten() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let spy = SiriMutationSpy(value: true, writeBehavior: .succeed)
+        // The first read is the preview's original; every later read sees another change to Off.
+        let reads = SiriTestBox(0)
+        let model = makeSiriModel(directory: directory, spy: spy, read: {
+            reads.value += 1
+            return reads.value == 1 ? true : false
+        })
+        try await wait { model.canWrite }
+
+        model.setSiri(false)
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(spy.writeAttempts, 0, "A stale preview never reaches the write")
+        XCTAssertEqual(spy.value, true)
+        XCTAssertEqual(model.records.count, 1, "The recorded intent stays for review")
+        XCTAssertEqual(model.records.last?.state, .needsReview)
+        XCTAssertTrue(model.message.contains("changed since the preview"), model.message)
+        XCTAssertEqual(try OperationJournal(directory: directory).records.last?.state, .needsReview)
+    }
+
+    func testSiriReadbackThatDisagreesEndsNeedsReview() async throws {
+        for readback in [Optional(true), nil] {
+            let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let spy = SiriMutationSpy(value: true, writeBehavior: .succeed)
+            let stored = SiriTestBox<Bool?>(true)
+            let writes = SiriTestBox(0)
+            // The production write path's readback rule over a store that accepts the write but reads back
+            // the old value (or Unknown) afterwards.
+            let model = makeSiriModel(directory: directory, spy: spy, read: { stored.value }, write: { value in
+                try SystemSettings.setSiri(value, write: { _ in writes.value += 1; stored.value = readback },
+                                           restartAgent: {}, read: { stored.value })
+            })
+            try await wait { model.canWrite }
+
+            model.setSiri(false)
+            try await wait { !model.busy && !model.refreshing }
+
+            XCTAssertEqual(writes.value, 1)
+            XCTAssertEqual(model.records.count, 1)
+            XCTAssertEqual(model.records.last?.state, .needsReview, "Readback \(String(describing: readback)) is not success")
+            XCTAssertTrue(model.message.contains("readback did not match"), model.message)
+            XCTAssertEqual(try OperationJournal(directory: directory).records.last?.state, .needsReview)
+        }
+    }
+
+    func testSiriJournalBeginFailureMeansNoWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let spy = SiriMutationSpy(value: true, writeBehavior: .succeed)
+        let model = makeSiriModel(directory: directory, spy: spy)
+        try await wait { model.canWrite }
+        // The journal can no longer replace its file, so recording the intent fails.
+        let file = directory.appendingPathComponent("operations.json")
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        model.setSiri(false)
+        try await wait { !model.busy }
+
+        XCTAssertEqual(spy.writeAttempts, 0)
+        XCTAssertEqual(spy.value, true)
+        XCTAssertTrue(model.records.isEmpty)
+        XCTAssertFalse(model.canWrite, "A failed intent write blocks further changes")
+    }
+
+    func testSiriRestoreWithoutTheAppliedValueDoesNotWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // The app turned Siri Off; something else has already turned it back On.
+        var changedBack = OperationRecord(capability: "siri.preference", title: "Siri preference Off", original: true, intended: false)
+        changedBack.state = .applied
+        // A record whose applied value can't be the current one either way (a hand-made, inconsistent record).
+        var inconsistent = OperationRecord(capability: "siri.preference", title: "Siri preference On", original: true, intended: true)
+        inconsistent.state = .applied
+        do {
+            let journal = try OperationJournal(directory: directory)
+            try journal.append(changedBack); try journal.append(inconsistent)
+        }
+        let spy = SiriMutationSpy(value: true, writeBehavior: .succeed)
+        let model = makeSiriModel(directory: directory, spy: spy)
+        try await wait { model.canWrite && model.records.count == 2 }
+
+        model.restore(changedBack)
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(spy.writeAttempts, 0)
+        XCTAssertEqual(model.records.first { $0.id == changedBack.id }?.state, .restored, "Already the original value; nothing to write")
+
+        spy.setValue(false)
+        model.restore(inconsistent)
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(spy.writeAttempts, 0)
+        XCTAssertEqual(spy.value, false)
+        XCTAssertEqual(model.records.first { $0.id == inconsistent.id }?.state, .conflict)
+        XCTAssertEqual(model.records.count, 2, "Restoration updates existing records and appends none")
+    }
+
+    func testSiriRestoreWithUnknownCurrentValueDoesNotWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var record = OperationRecord(capability: "siri.preference", title: "Siri preference Off", original: true, intended: false)
+        record.state = .applied
+        do { try OperationJournal(directory: directory).append(record) }
+        let spy = SiriMutationSpy(value: false, writeBehavior: .succeed)
+        let model = makeSiriModel(directory: directory, spy: spy, read: { nil })
+        try await wait { model.canWrite && model.records.count == 1 }
+
+        model.restore(record)
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(spy.writeAttempts, 0, "Unknown is never treated as the applied value")
+        XCTAssertEqual(model.records.count, 1)
+        XCTAssertEqual(model.records.last?.id, record.id)
+        XCTAssertEqual(model.records.last?.state, .conflict)
+        XCTAssertEqual(try OperationJournal(directory: directory).records.last?.state, .conflict)
+    }
+
+    func testSiriRestoreWritesTheOriginalAndUpdatesTheSameRecord() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var record = OperationRecord(capability: "siri.preference", title: "Siri preference Off", original: true, intended: false)
+        record.state = .applied
+        do { try OperationJournal(directory: directory).append(record) }
+        let spy = SiriMutationSpy(value: false, writeBehavior: .succeed)
+        let model = makeSiriModel(directory: directory, spy: spy)
+        try await wait { model.canWrite && model.records.count == 1 }
+
+        model.restore(record)
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(spy.writeAttempts, 1)
+        XCTAssertEqual(spy.value, true, "The original value is written back")
+        XCTAssertEqual(model.records.map(\.id), [record.id])
+        XCTAssertEqual(model.records.last?.state, .restored)
+        let persisted = try OperationJournal(directory: directory)
+        XCTAssertEqual(persisted.records.map(\.id), [record.id])
+        XCTAssertEqual(persisted.records.last?.state, .restored)
+    }
+
+    func testKeepCurrentDismissesOnlyASiriRecordAwaitingRecovery() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var pending = OperationRecord(capability: "siri.preference", title: "Siri preference Off", original: true, intended: false)
+        pending.state = .needsReview
+        var resolved = OperationRecord(capability: "siri.preference", title: "Siri preference On", original: false, intended: true)
+        resolved.state = .restored
+        do {
+            let journal = try OperationJournal(directory: directory)
+            try journal.append(pending); try journal.append(resolved)
+        }
+        let spy = SiriMutationSpy(value: false, writeBehavior: .succeed)
+        let model = makeSiriModel(directory: directory, spy: spy)
+        try await wait { model.canWrite && model.records.count == 2 }
+
+        // A resolved record, a stale caller copy of it that still claims recovery, and a record of another
+        // capability are all ignored.
+        model.keepCurrent(resolved)
+        var staleCopy = resolved; staleCopy.state = .needsReview
+        model.keepCurrent(staleCopy)
+        model.keepCurrent(OperationRecord(capability: "helpers.reclaim", title: "Request helper termination"))
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.records.first { $0.id == resolved.id }?.state, .restored)
+        XCTAssertEqual(model.records.count, 2)
+
+        model.keepCurrent(pending)
+        try await wait { !model.busy }
+        XCTAssertEqual(model.records.first { $0.id == pending.id }?.state, .completed)
+        XCTAssertEqual(spy.writeAttempts, 0, "Keeping the current value writes no preference")
+        XCTAssertTrue(model.recoveryRecords.isEmpty)
+        let persisted = try OperationJournal(directory: directory)
+        XCTAssertEqual(persisted.records.first { $0.id == resolved.id }?.state, .restored)
+        XCTAssertEqual(persisted.records.first { $0.id == pending.id }?.state, .completed)
+    }
+
     private func makeSiriModel(directory: URL, spy: SiriMutationSpy,
-                               defaults: UserDefaults? = nil, legacyDefaults: UserDefaults? = nil) -> AppModel {
+                               defaults: UserDefaults? = nil, legacyDefaults: UserDefaults? = nil,
+                               read: (@Sendable () -> Bool?)? = nil,
+                               write: (@Sendable (Bool) throws -> Void)? = nil) -> AppModel {
         AppModel(journalDirectory: directory, defaults: defaults ?? scratchDefaults(),
                  legacyDefaults: legacyDefaults, automaticMonitoring: false,
                  captureSnapshot: { _ in Self.siriSnapshot(spy.value) },
                  captureExposure: { _ in Self.siriExposure(spy.value) },
-                 readSiriPreference: { spy.read() },
-                 writeSiriPreference: { try spy.write($0) })
+                 readSiriPreference: read ?? { spy.read() },
+                 writeSiriPreference: write ?? { try spy.write($0) })
     }
 
     nonisolated private static func siriSnapshot(_ value: Bool?) -> SystemSnapshot {
@@ -443,6 +650,12 @@ private final class SiriMutationSpy: @unchecked Sendable {
         return attempts
     }
 
+    func setValue(_ value: Bool) {
+        lock.lock()
+        storedValue = value
+        lock.unlock()
+    }
+
     func setWriteBehavior(_ behavior: WriteBehavior) {
         lock.lock()
         writeBehavior = behavior
@@ -464,5 +677,15 @@ private final class SiriMutationSpy: @unchecked Sendable {
             storedValue = value
             throw ControlError.message("Injected Siri verification failure.")
         }
+    }
+}
+
+private final class SiriTestBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
     }
 }

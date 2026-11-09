@@ -1050,8 +1050,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Dismisses only a Siri record that is still awaiting recovery, judged by the journal's current copy rather
+    /// than the caller's possibly stale value, so a resolved or non-Siri record is never rewritten as Completed.
     func keepCurrent(_ record: OperationRecord) {
-        guard canAct else { return }
+        guard canAct, recoveryRecords.contains(where: { $0.id == record.id }) else { return }
         busy = true
         task = Task {
             await finish(record, state: .completed, detail: "User kept the current preference and dismissed restoration. No setting was changed.")
