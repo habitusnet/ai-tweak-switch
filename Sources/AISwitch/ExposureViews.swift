@@ -24,7 +24,13 @@ struct ExposureMapView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Self.summary(exposure)).font(.title3).fixedSize(horizontal: false, vertical: true)
                     if model.perspective == .standard {
-                        PrivacyReviewTopics(exposure: exposure, excluding: model.confirmedReaderSet) { model.reveal(.settingsPane($0)) }
+                        // One line; the topics themselves live in Privacy (design D3/D4).
+                        if let line = model.exposureSummary.flatMap(Self.unreadableLine) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(line + " ·").font(.callout).foregroundStyle(.secondary)
+                                Button("Check in Privacy") { model.show(.privacy) }.buttonStyle(.link).font(.callout)
+                            }
+                        }
                     } else if let summary = model.exposureSummary, !summary.text.isEmpty {
                         Text(summary.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel(summary.spoken)
@@ -91,7 +97,7 @@ struct ExposureMapView: View {
 
     @ViewBuilder
     private func apple(_ exposure: ExposureState, changed: Set<String>) -> some View {
-        ReachConnection(.appleIntelligence(exposure, warning: model.warning), changed: changed.contains("Apple Intelligence"))
+        ReachConnection(.appleIntelligence(exposure, warning: model.warning), changedLabels: changed)
         ExposureRow(label: "Siri AI (Beta)", value: ExposureReader.betaLabel(exposure.siriAIBeta, installed: exposure.siriAIAppInstalled),
                     changed: changed.contains("Siri AI (Beta)"))
         ProfileRestrictions(exposure: exposure, os: model.os, changed: changed)
@@ -99,8 +105,7 @@ struct ExposureMapView: View {
 
     @ViewBuilder
     private func siri(_ exposure: ExposureState, changed: Set<String>) -> some View {
-        ReachConnection(.siri(exposure), changed: changed.contains("Siri"), reachChanged: changed.contains("Siri actions installed for"),
-                        empty: "No catalogued system extensions")
+        ReachConnection(.siri(exposure), changedLabels: changed, empty: "No catalogued system extensions")
         let hiddenLabel = "Apps hidden from Siri suggestions"
         if let hidden = exposure.hiddenFromSiriSuggestions, !hidden.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -122,8 +127,7 @@ struct ExposureMapView: View {
         let sources = ReachSource.providers(exposure)
         if !sources.isEmpty {
             ForEach(sources) { source in
-                ReachConnection(source, changed: changed.contains("\(source.name) extension"),
-                                reachChanged: changed.contains("\(source.name) can be used in"),
+                ReachConnection(source, changedLabels: changed,
                                 empty: exposure.providers?.first { $0.name == source.name }?.features == nil ? "Features Unknown" : "No features listed")
             }
         } else {
@@ -142,6 +146,15 @@ struct ExposureMapView: View {
     static func hasDormantReach(_ exposure: ExposureState) -> Bool {
         (exposure.siri != true && !exposure.siriDataReach.isEmpty)
             || (exposure.providers ?? []).contains { $0.enabled != true && $0.features?.isEmpty != true }
+    }
+
+    /// Standard's count line: the settings AI Switch can't read, plus readers that failed (Unknown). Both
+    /// come from the summary buckets, so Standard and Advanced count the same settings. nil when both are 0.
+    static func unreadableLine(_ summary: ExposureSummary) -> String? {
+        var parts: [String] = []
+        if summary.needsChecking > 0 { parts.append(PrivacyReviewTopic.unreadableCount(summary.needsChecking)) }
+        if summary.unknown > 0 { parts.append("\(summary.unknown) Unknown") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// One plain sentence per source, built only from the readings shown below it.
@@ -211,6 +224,9 @@ struct ProfileRestrictions: View {
     let exposure: ExposureState
     let os: String
     let changed: Set<String>
+    /// Overview's compact rows for the download server and marker; Privacy passes false and lists them as
+    /// SettingRows with visible provenance (design D16).
+    var showsRows = true
     private var major: String { os.split(separator: ".").first.map(String.init) ?? os }
     var body: some View {
         let profile = "Restricted by a configuration profile"
@@ -227,13 +243,15 @@ struct ProfileRestrictions: View {
             ExposureRow(label: profile, value: exposure.blockedByProfile == nil ? "Unknown" : "No forced restrictions found",
                         changed: changed.contains(profile))
         }
-        if !exposure.downloadOverrides.isEmpty {
+        if showsRows, let overrides = exposure.downloadOverrides, !overrides.isEmpty {
             let label = "Download server set by a profile"
-            ExposureRow(label: label, value: exposure.downloadOverrides.map { ExposureReader.assetFolderNames[$0] ?? $0 }.joined(separator: ", "),
+            ExposureRow(label: label, value: overrides.map { ExposureReader.assetFolderNames[$0] ?? $0 }.joined(separator: ", "),
                         changed: changed.contains(label), provenance: .profile)
         }
-        if exposure.removeMacAIMarker {
-            ExposureRow(label: "RemoveMacAI marker", value: "Found", changed: changed.contains("RemoveMacAI marker"), provenance: .profile)
+        if showsRows, exposure.removeMacAIMarker != false {
+            let found = exposure.removeMacAIMarker == true
+            ExposureRow(label: "RemoveMacAI marker", value: found ? "Found" : "Unknown", changed: changed.contains("RemoveMacAI marker"),
+                        provenance: found ? .profile : .unknown)
         }
     }
 }
@@ -336,7 +354,24 @@ struct ReachSource: Identifiable {
     }
 }
 
+extension ReachSource {
+    /// The change labels for a source: its own reading, then what it reaches. Overview and Privacy both use
+    /// these, so a change is tagged the same way on each screen.
+    static func changeFlags(_ name: String, in changed: Set<String>) -> (source: Bool, reach: Bool) {
+        switch name {
+        case "Apple Intelligence": (changed.contains(name), false)
+        case "Siri": (changed.contains(name), changed.contains("Siri actions installed for"))
+        default: (changed.contains("\(name) extension"), changed.contains("\(name) can be used in"))
+        }
+    }
+}
+
 extension ReachConnection {
+    init(_ source: ReachSource, changedLabels: Set<String>, empty: String? = nil) {
+        let flags = ReachSource.changeFlags(source.name, in: changedLabels)
+        self.init(source, changed: flags.source, reachChanged: flags.reach, empty: empty)
+    }
+
     init(_ source: ReachSource, changed: Bool = false, reachChanged: Bool = false, empty: String? = nil) {
         self.init(source: .init(name: source.name, symbol: source.symbol, state: source.state, tone: source.tone, changed: changed),
                   reachLabel: source.reachLabel, reach: source.reach, reachChanged: reachChanged, empty: empty,
@@ -733,7 +768,7 @@ struct PrivacyReviewTopics: View {
         if !topics.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 let count = topics.reduce(0) { $0 + $1.count(in: exposure, excluding: excluding) }
-                Text("\(count) settings need checking").font(.callout.weight(.medium))
+                Text(PrivacyReviewTopic.unreadableCount(count)).font(.callout.weight(.medium))
                 Text("AI Switch can't read these settings. Choose a topic for guidance in Apple's controls.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .leading)], alignment: .leading, spacing: 12) {
@@ -778,8 +813,7 @@ struct SettingsMapView: View {
                 if let observed { Text("Observed \(observed)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true) }
             }
             if focusedPane == nil, model.perspective == .standard, let exposure = model.exposure {
-                Text(Self.observedPreferences(exposure)).font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Each reading appears once, in its pane group below (design D5).
                 PrivacyReviewTopics(exposure: exposure, excluding: model.confirmedReaderSet) { model.reveal(.settingsPane($0)) }
             } else if focusedPane == nil, let summary = model.exposureSummary, !summary.text.isEmpty {
                 Text(summary.text).font(.callout)
@@ -795,13 +829,24 @@ struct SettingsMapView: View {
                           exposure: exposure, changed: changed)
                 } else if model.perspective == .standard {
                     group(.intelligenceAndSiri, rows: exposure.rows.filter { $0.readerID.pane == .intelligenceAndSiri }, exposure: exposure, changed: changed)
+                    // A forced or unreadable profile restriction overrides the user's own settings, so it isn't folded away (D7).
+                    if Self.promotesDeviceManagement(exposure) {
+                        group(.deviceManagement, rows: exposure.rows.filter { $0.readerID.pane == .deviceManagement }, exposure: exposure, changed: changed)
+                    }
                     DisclosureGroup("More AI settings on this Mac", isExpanded: $showMoreSettings) {
-                        paneGroups(exposure, changed: changed, excludingPrimary: true)
+                        paneGroups(exposure, panes: Self.morePanes(exposure), changed: changed)
                             .padding(.top, 16)
                     }
-                    .help("Review writing and image limits, Dictation, notifications, Mail, Safari, and profile restrictions.")
+                    .help("Review writing and image limits, notifications, Mail, Safari, and profile restrictions.")
                 } else {
-                    paneGroups(exposure, changed: changed, excludingPrimary: false)
+                    paneGroups(exposure, panes: SettingsPane.allCases, changed: changed)
+                }
+                if focusedPane == nil {
+                    // App preferences follow the observed OS settings instead of sitting among them (D6).
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("AI Switch warnings").font(.headline).accessibilityAddTraits(.isHeader)
+                        warning
+                    }
                 }
             } else {
                 ProgressView("Reading observed AI settings…").controlSize(.small)
@@ -814,11 +859,6 @@ struct SettingsMapView: View {
     private var observed: String? {
         guard model.exposure != nil, let date = model.snapshot?.date else { return nil }
         return date.formatted(date: .omitted, time: .shortened)
-    }
-
-    static func observedPreferences(_ exposure: ExposureState) -> String {
-        exposure.rows.filter { $0.readerID.countsInSummary && !$0.readerID.needsUserCheck }
-            .map { "\($0.label): \($0.value)" }.joined(separator: " · ")
     }
 
     static func settingRow(for row: ExposureState.Section.Row, in model: AppModel, changed: Bool,
@@ -854,9 +894,20 @@ struct SettingsMapView: View {
         }
     }
 
-    private func paneGroups(_ exposure: ExposureState, changed: Set<String>, excludingPrimary: Bool) -> some View {
+    /// Standard shows Device Management outside the More disclosure when a restriction is forced or unreadable.
+    static func promotesDeviceManagement(_ exposure: ExposureState) -> Bool { exposure.blockedByProfile?.isEmpty != true }
+
+    /// The panes Standard folds under More: not the primary pane, not Keyboard (its only reading, Dictation,
+    /// already appears in the primary group), and not a promoted Device Management.
+    static func morePanes(_ exposure: ExposureState) -> [SettingsPane] {
+        SettingsPane.allCases.filter {
+            $0 != .intelligenceAndSiri && $0 != .keyboard && !($0 == .deviceManagement && promotesDeviceManagement(exposure))
+        }
+    }
+
+    private func paneGroups(_ exposure: ExposureState, panes: [SettingsPane], changed: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            ForEach(SettingsPane.allCases.filter { !excludingPrimary || $0 != .intelligenceAndSiri }, id: \.self) { pane in
+            ForEach(panes, id: \.self) { pane in
                 let rows = exposure.rows.filter { $0.readerID.pane == pane }
                 if !rows.isEmpty { group(pane, rows: rows, exposure: exposure, changed: changed) }
             }
@@ -882,7 +933,7 @@ struct SettingsMapView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(ReachSource.all(exposure, warning: model.warning)) { source in
                         VStack(alignment: .leading, spacing: 6) {
-                            ReachConnection(source, changed: changed.contains(source.name) || changed.contains("\(source.name) extension"),
+                            ReachConnection(source, changedLabels: changed,
                                             empty: source.name == "Siri" ? "No catalogued system extensions"
                                                 : exposure.providers?.first(where: { $0.name == source.name })?.features == nil ? "Features Unknown" : "No features listed")
                             if let note = source.reachNote {
@@ -894,6 +945,16 @@ struct SettingsMapView: View {
                         SettingRow(label: "Outside AI providers", value: exposure.providers == nil ? "Unknown" : "None",
                                    provenance: exposure.providers == nil ? .unknown : .observed,
                                    changed: changed.contains("Outside AI providers"))
+                    }
+                    // Dictation is changed in Keyboard, so it keeps that path and its own link (D5, D19).
+                    if let dictation = exposure.rows.first(where: { $0.readerID == .dictation }) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            SettingRow(label: dictation.label, value: dictation.value, provenance: Provenance.of(dictation),
+                                       changed: changed.contains(dictation.label))
+                            Text(SettingsPane.keyboard.path).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            link(.keyboard)
+                        }
                     }
                 }
                 if exposure.providers?.isEmpty == false {
@@ -907,11 +968,6 @@ struct SettingsMapView: View {
             } else {
                 readings(pane, rows: rows, exposure: exposure, changed: changed)
             }
-            if pane == .intelligenceAndSiri, focusedPane == nil {
-                Divider().padding(.vertical, 4)
-                Text("AI Switch warnings").font(.headline).accessibilityAddTraits(.isHeader)
-                warning
-            }
             Divider().padding(.top, 8)
         }
         .accessibilityElement(children: .contain)
@@ -922,21 +978,25 @@ struct SettingsMapView: View {
         VStack(alignment: .leading, spacing: 12) {
             if pane == .deviceManagement {
                 if let restricted = exposure.blockedByProfile, !restricted.isEmpty {
-                    ProfileRestrictions(exposure: exposure, os: model.os, changed: changed)
+                    ProfileRestrictions(exposure: exposure, os: model.os, changed: changed, showsRows: false)
                 } else {
                     let label = "Restricted by a configuration profile"
                     SettingRow(label: label, value: exposure.blockedByProfile == nil ? "Unknown" : "No forced restrictions found",
                                provenance: exposure.blockedByProfile == nil ? .unknown : .observed, changed: changed.contains(label))
-                    ForEach(rows.filter { $0.readerID != .profileRestrictions && $0.value != "None" }, id: \.label) { row in
-                        SettingRow(label: row.label, value: row.value, provenance: Provenance.of(row), changed: changed.contains(row.label))
-                    }
                 }
-                if exposure.downloadOverrides.isEmpty {
-                    SettingRow(label: "Download server set by a profile", value: "None", provenance: .observed, changed: false)
+                // Set by a profile only for a positive reading; Unknown stays Unknown (Provenance.of).
+                ForEach(rows.filter { $0.readerID != .profileRestrictions && $0.value != "None" }, id: \.label) { row in
+                    SettingRow(label: row.label, value: row.value, provenance: Provenance.of(row), changed: changed.contains(row.label))
                 }
-                if !exposure.removeMacAIMarker {
-                    SettingRow(label: "RemoveMacAI marker", value: "None", provenance: .observed, changed: false)
-                } else {
+                // An Unknown reading (folders not listable) is shown with the other rows above.
+                if exposure.downloadOverrides?.isEmpty == true {
+                    let label = "Download server set by a profile"
+                    SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
+                }
+                if exposure.removeMacAIMarker == false {
+                    let label = "RemoveMacAI marker"
+                    SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
+                } else if exposure.removeMacAIMarker == true {
                     Text("The marker names RemoveMacAI's own profile; it doesn't show who installed it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -978,10 +1038,16 @@ struct SettingsMapView: View {
     private func link(_ pane: SettingsPane) -> some View {
         if pane.inSystemSettings {
             // An unverified pane opens System Settings; the path above names the pane (decision 2A).
-            Button(pane.url == nil ? "Open System Settings…" : "Open \(pane.title) Settings…") { model.openPane(pane) }
+            Button(Self.linkTitle(pane)) { model.openPane(pane) }
                 .buttonStyle(.link)
                 .help(pane.url == nil ? "Opens System Settings. Follow the path above to reach \(pane.title)." : "Opens \(pane.path).")
         }
+    }
+
+    /// A verified pane opens directly; any other opens System Settings, so the label says so and still
+    /// names the pane (design D15), which keeps every link distinct for VoiceOver.
+    static func linkTitle(_ pane: SettingsPane) -> String {
+        pane.url == nil ? "Open System Settings for \(pane.title)…" : "Open \(pane.title) Settings…"
     }
 
     /// A material limitation of a reading, shown after its provenance.

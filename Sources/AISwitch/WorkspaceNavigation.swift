@@ -1,5 +1,16 @@
 import AISwitchCore
 
+/// Where the workspace is: a section, an optional focused task, and the perspective. It identifies the
+/// detail scroll position and is the one-entry history Back returns to.
+struct WorkspaceLocation: Hashable {
+    let section: WorkspaceSection
+    let focus: WorkspaceFocus?
+    let perspective: Perspective
+
+    /// What "Back to …" names: the task when one was focused, otherwise the section.
+    var title: String { focus?.title ?? section.rawValue }
+}
+
 /// A specific task inside a workspace section. These are ephemeral navigation, not saved settings.
 enum WorkspaceFocus: Hashable {
     case memory, processes, reclamation, aiSettings, settingsPane(SettingsPane), siri, permissions, keepAwake
@@ -75,6 +86,11 @@ struct PrivacyReviewTopic: Identifiable {
             $0.readerID.needsUserCheck && $0.value == ExposureSummary.needsChecking && !excluding.contains($0.readerID)
         }.map(\.readerID))
         return all.filter { $0.readers.contains(where: pending.contains) }
+    }
+
+    /// "1 setting AI Switch can't read" / "7 settings AI Switch can't read": a limit of the app, not a fault.
+    static func unreadableCount(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "setting" : "settings") AI Switch can't read"
     }
 
     func count(in exposure: ExposureState, excluding: Set<ExposureReaderID> = []) -> Int {

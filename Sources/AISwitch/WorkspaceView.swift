@@ -3,12 +3,6 @@ import AISwitchInference
 import AppKit
 import SwiftUI
 
-private struct WorkspaceLocation: Hashable {
-    let section: WorkspaceSection
-    let focus: WorkspaceFocus?
-    let perspective: Perspective
-}
-
 struct WorkspaceView: View {
     @ObservedObject var model: AppModel
     @State private var search = ""
@@ -27,6 +21,8 @@ struct WorkspaceView: View {
             List(model.visibleSections, selection: $model.section) { section in
                 Label(section.rawValue, systemImage: section.symbol).tag(section)
                     .padding(.vertical, 3)
+                    // List doesn't report choosing the row that is already selected; that shows all of it.
+                    .simultaneousGesture(TapGesture().onEnded { model.selectSection(section) })
             }
             .navigationTitle("AI Switch")
             .navigationSplitViewColumnWidth(min: 175, ideal: 195, max: 240)
@@ -55,13 +51,19 @@ struct WorkspaceView: View {
                     VStack(alignment: .leading, spacing: 28) {
                         heading
                         if !model.canWrite { RecoveryStorageNotice(model: model) }
-                        if model.focusedTarget != nil {
-                            Button { model.showFullSection() } label: {
-                                Label("Back to \(model.section.rawValue)", systemImage: "chevron.backward")
+                        if let focus = model.focusedTarget {
+                            HStack(spacing: 16) {
+                                Button { model.goBack() } label: {
+                                    Label("Back to \(model.origin?.title ?? model.section.rawValue)", systemImage: "chevron.backward")
+                                }
+                                .keyboardShortcut("[", modifiers: .command)
+                                .help("Return to \(model.origin?.title ?? model.section.rawValue) (⌘[).")
+                                if model.origin?.section != model.section || model.origin?.focus != nil {
+                                    Button("Show all of \(model.section.rawValue)") { model.showFullSection() }
+                                        .help("Show the complete \(model.section.rawValue) section instead of \(focus.title).")
+                                }
                             }
                             .buttonStyle(.link)
-                            .keyboardShortcut("[", modifiers: .command)
-                            .help("Show the complete \(model.section.rawValue) section (⌘[).")
                         }
                         switch model.section {
                         case .overview: overview
@@ -111,7 +113,7 @@ struct WorkspaceView: View {
         .sheet(isPresented: Binding(get: { model.exportPreview != nil }, set: { if !$0 { model.exportPreview = nil } })) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Preview diagnostic export").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text("Includes redacted operation dates, capability IDs, and outcomes. When available, also includes your reviewed AI setting values, provider and app identifiers, local user ID, and macOS version/build. Settings you confirmed in the guided review are included with their answer, answer date, and the macOS build you answered on. Excludes prompts, responses, file paths, and detailed errors. Review the JSON before sharing.")
+                Text("Includes redacted operation dates, capability IDs, and outcomes. When available, also includes your reviewed AI setting values, provider and app identifiers, local user ID, and macOS version/build. Excludes prompts, responses, file paths, and detailed errors. Review the JSON before sharing.")
                 ScrollView { Text(model.exportPreview ?? "").font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 HStack {
                     Button("Cancel") { model.exportPreview = nil }
@@ -141,12 +143,12 @@ struct WorkspaceView: View {
                 // Only a new navigation location mounts this heading. Sampling and status updates
                 // retain the same location and must not pull VoiceOver away from the user's reading.
                 .onAppear { readingFocus = location }
-            Text(subtitle).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // A focused task names itself on screen, matching what VoiceOver hears in the heading.
+            Text(model.focusedTarget.map { "\($0.title) · one part of \(model.section.rawValue)" } ?? subtitle)
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
-    private var location: WorkspaceLocation {
-        .init(section: model.section, focus: model.focusedTarget, perspective: model.perspective)
-    }
+    private var location: WorkspaceLocation { model.location }
     private var subtitle: String {
         switch model.section {
         case .overview: return model.perspective == .advanced
@@ -182,7 +184,13 @@ struct WorkspaceView: View {
             if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
             if model.perspective == .advanced { advancedOverview }
         }
-        .onAppear { changesLead = model.takeChangesRequest() || model.exposureReviewPending }
+        // The view remounts on every location change, including a perspective switch or Back, so keep the
+        // lead for the rest of the Overview visit and drop it only when the user leaves Overview.
+        .onAppear {
+            let requested = model.takeChangesRequest()
+            changesLead = requested || model.exposureReviewPending || changesLead
+        }
+        .onDisappear { if model.section != .overview { changesLead = false } }
         .onChange(of: model.exposureReviewPending) { _, pending in
             if pending { changesLead = true }
         }
@@ -232,8 +240,7 @@ struct WorkspaceView: View {
             ForEach(targets) { target in
                 value(target.name, model.footprint(target))
             }
-            Button("Review and Reclaim…") { showReclaim = true }.disabled(!model.canAct || targets.isEmpty)
-                .disabledReason(targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
+            Button("Review and Reclaim…") { showReclaim = true }.disabled(because: targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
             ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
                 Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }
@@ -321,8 +328,7 @@ struct WorkspaceView: View {
                 siriTarget = !(model.snapshot?.siri ?? false)
                 showSiri = true
             }
-            .disabled(!model.canAct || model.snapshot?.siri == nil || !model.recoveryRecords.isEmpty)
-            .disabledReason(!model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
+            .disabled(because: !model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
                 : model.snapshot?.siri == nil ? "The Siri preference reads as Unknown, so no change can be prepared."
                 : model.canAct ? nil : unavailableReason)
             if !model.recoveryRecords.isEmpty { Button("Review existing change first") { model.show(.history) } }
@@ -340,7 +346,7 @@ struct WorkspaceView: View {
         Group {
             if model.focusedTarget == .keepAwake {
                 block("Keep awake during generation") { keepAwakeControls }
-                    .disabled(!model.canAct).disabledReason(model.mutationDisabledReason)
+                    .disabled(because: model.mutationDisabledReason)
             } else {
                 fullInference
             }
@@ -358,17 +364,18 @@ struct WorkspaceView: View {
     private var fullInference: some View {
         VStack(alignment: .leading, spacing: 28) {
             if let reason = NativeRuntime.readiness { Label(reason, systemImage: "exclamationmark.triangle") }
+            // Active work or quitting blocks every model action; said once here. A storage failure already
+            // has its notice above, and preconditions such as "Unload first" stay in tooltips (design D10).
+            if model.canWrite, let reason = model.mutationDisabledReason { Label(reason, systemImage: "exclamationmark.circle") }
             block("Model library") {
                 Picker("Model", selection: $model.selectedModelID) {
                     ForEach(ModelDescriptor.catalog) { item in Text(item.name).tag(item.id) }
-                }.frame(maxWidth: 360, alignment: .leading).disabled(!model.canAct || model.loadedName != nil)
-                    .disabledReason(model.modelSelectionDisabledReason)
+                }.frame(maxWidth: 360, alignment: .leading).disabled(because: model.modelSelectionDisabledReason)
                     .onChange(of: model.selectedModelID) { _, _ in model.selectCatalogModel() }
                 if let reason = model.modelSelectionDisabledReason { Text(reason).font(.callout) }
                 if let name = model.importedName {
                     value("Imported folder", name)
-                    Button("Use selected catalog model") { model.selectCatalogModel() }.disabled(!model.canAct || model.loadedName != nil)
-                        .disabledReason(model.modelSelectionDisabledReason)
+                    Button("Use selected catalog model") { model.selectCatalogModel() }.disabled(because: model.modelSelectionDisabledReason)
                 } else if let item = model.selectedModel {
                     Text(item.note).font(.callout).foregroundStyle(.secondary)
                     Text("\(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)) download · \(item.license) · Pinned revision \(item.revision.prefix(12))")
@@ -390,8 +397,7 @@ struct WorkspaceView: View {
                         AdaptiveActions {
                             SettingsLink { Text("Change in Settings…") }
                             Button("Remove Selected Download…", role: .destructive) { showDelete = true }
-                                .disabled(!model.canAct || model.loadedName != nil || model.importedName != nil)
-                                .disabledReason(model.modelRemovalDisabledReason)
+                                .disabled(because: model.modelRemovalDisabledReason)
                         }
                         if let reason = model.modelRemovalDisabledReason { Text(reason).font(.callout) }
                     }.padding(.top, 8)
@@ -424,7 +430,7 @@ struct WorkspaceView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start each generation with fresh context", isOn: $model.freshContext)
                 keepAwakeControls
-            }.disabled(!model.canAct).disabledReason(model.mutationDisabledReason)
+            }.disabled(because: model.mutationDisabledReason)
             if model.loadedName == nil, model.transcript.isEmpty, model.runs.isEmpty {
                 LocalAIPlanView(model: model)
             } else {
@@ -458,13 +464,11 @@ struct WorkspaceView: View {
                     Text("Prompt").font(.callout.weight(.medium))
                     TextEditor(text: $model.prompt).font(.body).frame(height: 90)
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                        .accessibilityLabel("Prompt").disabled(!model.canGenerate)
-                        .disabledReason(model.generationDisabledReason)
+                        .accessibilityLabel("Prompt").disabled(because: model.generationDisabledReason)
                     SplitActions {
                         Button("Generate") { model.generate() }.buttonStyle(.borderedProminent)
                             .keyboardShortcut(.return, modifiers: [.command])
-                            .disabled(!model.canGenerate || model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .disabledReason(model.generationDisabledReason
+                            .disabled(because: model.generationDisabledReason
                             ?? (model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Enter a prompt first." : nil))
                         Button("Stop") { model.stop() }.disabled(!model.busy || !model.inferencePhase.canStop)
                     } trailing: {
@@ -486,24 +490,19 @@ struct WorkspaceView: View {
     @ViewBuilder private var modelActions: some View {
         AdaptiveActions {
             if model.loadedName != nil {
-                Button("Unload") { model.unload() }.disabled(!model.canRelease)
-                    .disabledReason(model.canRelease ? nil : "Wait for active work to settle before unloading.")
+                Button("Unload") { model.unload() }.disabled(because: model.canRelease ? nil : "Wait for active work to settle before unloading.")
             } else if model.canLoad {
                 Button("Load Model") { model.loadModel() }.buttonStyle(.borderedProminent)
                 if model.importedName == nil {
-                    Button("Verify Files") { model.downloadModel() }.disabled(!model.canAct)
-                        .disabledReason(model.mutationDisabledReason)
+                    Button("Verify Files") { model.downloadModel() }.disabled(because: model.mutationDisabledReason)
                 }
-                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
-                    .disabledReason(model.modelSelectionDisabledReason)
+                Button("Import Folder…") { model.importModel() }.disabled(because: model.modelSelectionDisabledReason)
             } else {
                 Button(model.selectedModel.map { "Download (\(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file)))" } ?? "Download") {
                     model.downloadModel()
                 }.buttonStyle(.borderedProminent)
-                    .disabled(!model.canAct || model.importedName != nil || NativeRuntime.readiness != nil)
-                    .disabledReason(NativeRuntime.readiness ?? (model.importedName != nil ? "An imported folder is selected. Use the catalog model to download." : model.canAct ? nil : unavailableReason))
-                Button("Import Folder…") { model.importModel() }.disabled(!model.canAct)
-                    .disabledReason(model.modelSelectionDisabledReason)
+                    .disabled(because: NativeRuntime.readiness ?? (model.importedName != nil ? "An imported folder is selected. Use the catalog model to download." : model.canAct ? nil : unavailableReason))
+                Button("Import Folder…") { model.importModel() }.disabled(because: model.modelSelectionDisabledReason)
             }
         }
     }
@@ -577,9 +576,12 @@ struct WorkspaceView: View {
             if record.capability == "siri.preference", record.state.needsRecovery {
                 AdaptiveActions {
                     Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
+                        .disabled(because: model.mutationDisabledReason)
                     Button("Keep Current; Dismiss Recovery") { model.keepCurrent(record) }
+                        .disabled(because: model.mutationDisabledReason)
+                    // Only opens System Settings, so it stays available as the manual route (design D9).
                     Button("Open Settings…") { model.openSettings() }
-                }.disabled(!model.canAct)
+                }
             }
         }
         .padding(.bottom, 14)
@@ -692,8 +694,7 @@ struct MenuSummary: View {
                     }
                     if model.hasAwakeAssertion { Label("Keeping awake for generation", systemImage: "sun.max").font(.caption) }
                     if model.busy, model.inferencePhase.canStop || model.inferencePhase == .stopping {
-                        Button("Stop Work") { model.stop() }.disabled(model.inferencePhase == .stopping)
-                            .disabledReason(model.inferencePhase == .stopping ? "Waiting for runtime work to settle." : nil)
+                        Button("Stop Work") { model.stop() }.disabled(because: model.inferencePhase == .stopping ? "Waiting for runtime work to settle." : nil)
                     }
                 }
             }

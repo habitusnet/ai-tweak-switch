@@ -164,6 +164,13 @@ final class ExposureMapTests: XCTestCase {
         let unknown = ExposureState(appleIntelligence: true, siri: true, siriAIBeta: nil, siriAIAppInstalled: false,
                                     providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [], blockedByProfile: nil)
         XCTAssertEqual(unknown.observations.first { $0.label == "Restricted by a configuration profile" }?.value, "Unknown")
+
+        // Booleans: only exact 0 or 1 numbers count; a fraction is not a Boolean preference.
+        func forcedGenmoji(_ value: Any) -> [String]? { ExposureReader.blocked { $0 == "allowGenmoji" ? (value, true) : (nil, false) } }
+        XCTAssertNil(forcedGenmoji(NSNumber(value: 0.5)), "0.5 must not read as allowed")
+        XCTAssertNil(forcedGenmoji(NSNumber(value: 1.5)))
+        XCTAssertEqual(forcedGenmoji(NSNumber(value: 1.0)), [], "1.0 is allowed")
+        XCTAssertEqual(forcedGenmoji(NSNumber(value: 0)), ["Genmoji"])
     }
 
     private static let version1Readers: Set<ExposureReaderID> = [.appleIntelligence, .siriAIBeta, .profileRestrictions, .providers,
@@ -427,6 +434,14 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertEqual(relaunched.step(aiOn: false, changes: a).changes, a)
     }
 
+    func testAIOnWarningReplacesOnlyTheAppleIntelligenceChange() {
+        let ai = ExposureChange(kind: .changed, label: "Apple Intelligence", before: "Off", after: "On")
+        let siri = ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")
+        XCTAssertEqual(ExposureAlertGate.changesToPost([ai, siri], warned: true), [siri], "The warning already covers Apple Intelligence")
+        XCTAssertEqual(ExposureAlertGate.changesToPost([ai, siri], warned: false), [ai, siri])
+        XCTAssertEqual(ExposureAlertGate.changesToPost([ai], warned: true), [])
+    }
+
     func testAlertGateWarnsAboutAIOnAfterTwoRefreshesWithoutABaselineChange() {
         // First launch: the baseline records On, so there is no change, yet the warning applies.
         var firstLaunch = ExposureAlertGate()
@@ -512,6 +527,19 @@ final class ExposureMapTests: XCTestCase {
         state.downloadOverrides = ["FM_GenerativeModels"]; state.removeMacAIMarker = true
         XCTAssertEqual(state.observations.first { $0.label == "Download server set by a profile" }?.value, "FM_GenerativeModels")
         XCTAssertEqual(state.observations.first { $0.label == "RemoveMacAI marker" }?.value, "Found")
+        // Folders that can't be listed can't show which asset types are overridden: Unknown, not None.
+        XCTAssertNil(ExposureReader.downloadOverrides(assetFolders: nil) { _ in true })
+        state.downloadOverrides = nil
+        XCTAssertEqual(state.observations.first { $0.label == "Download server set by a profile" }?.value, "Unknown")
+        // RemoveMacAI's own key format (Catalog.swift): every asset type is dotted, so FM_GenerativeModels maps to FM.GenerativeModels.
+        // A forced marker counts only when it is a Boolean; any other forced value is Unknown, never None.
+        XCTAssertEqual(ExposureReader.removeMacAIMarker(isForced: true, value: true), true)
+        XCTAssertEqual(ExposureReader.removeMacAIMarker(isForced: true, value: false), false)
+        XCTAssertNil(ExposureReader.removeMacAIMarker(isForced: true, value: "yes"))
+        XCTAssertNil(ExposureReader.removeMacAIMarker(isForced: true, value: 2))
+        XCTAssertEqual(ExposureReader.removeMacAIMarker(isForced: false, value: "yes"), false)
+        state.removeMacAIMarker = nil
+        XCTAssertEqual(state.observations.first { $0.label == "RemoveMacAI marker" }?.value, "Unknown")
     }
 
     func testBuild11ProfileLabelIsRenamedNotChanged() throws {

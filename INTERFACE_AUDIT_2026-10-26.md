@@ -1,6 +1,6 @@
 # Native interface audit — 2026-10-26
 
-**Current status:** all four findings below are implemented in the working tree. The original assessment is preserved; implementation and verification are recorded in the follow-up at the end and in VALIDATION.md.
+**Current status:** all four findings below are implemented and, with the later follow-ups in this file, were merged to `main` in PR #6. Mentions of the working tree or uncommitted work below describe the state when each section was written. The original assessment is preserved; implementation and verification are recorded in the follow-up at the end and in VALIDATION.md.
 
 **Latest verification:** the native read-only review now works through a temporary review copy. All five sections, Settings, keyboard navigation/search, and diagnostic preview dismissal were inspected. One remaining contradictory prerequisite instruction was corrected. See the native follow-up below for its scope and remaining gates.
 

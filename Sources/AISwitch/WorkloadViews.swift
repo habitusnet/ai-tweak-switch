@@ -141,11 +141,9 @@ struct WorkloadResultsView: View {
             AdaptiveActions {
                 Button(model.comparisonReference?.freshContext == false ? "Start Fresh Reference" : "Repeat Same Conditions") {
                     model.repeatSameConditions()
-                }.disabled(!model.canRepeatConditions)
-                    .disabledReason(model.repeatConditionsDisabledReason)
+                }.disabled(because: model.repeatConditionsDisabledReason)
                 Button("Repeat Prompt with Current Settings") { model.generate(repeatLast: true) }
-                    .disabled(!model.canGenerate || !model.hasLastPrompt)
-                    .disabledReason(model.repeatPromptDisabledReason)
+                    .disabled(because: model.repeatPromptDisabledReason)
             }
             if let reason = model.generationDisabledReason { Text(reason).font(.callout) }
             Text("Same Conditions uses recorded settings and the idle-sleep option with fresh context; your draft is kept. Current Settings explores a change. Earlier output remains available for inspecting answer quality.")

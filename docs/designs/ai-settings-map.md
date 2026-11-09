@@ -109,7 +109,7 @@ It stays read-only, so an IT admin, a privacy consultant, or a household can rel
    - **Data.** `ExposureBaseline.osVersion` already exists, and the What changed panel already notes "macOS has been updated since then" (ExposureViews.swift:525).
    - **Granularity (decision 10A).** The banner compares the running major.minor version, for example `27.0`, with `verifiedVersions`. A point update such as 27.0.2 doesn't show it; 27.1 does. Re-verification happens once per minor release. The exact build (`osBuild`) is still recorded for confirmed-answer expiry and for diagnostics.
    - **New behaviour.** When the running major.minor version is not in the global `verifiedVersions` set, show one plain banner: "This macOS version hasn't been checked with AI Switch; some readings may be incomplete."
-   - **Build source.** `SystemSettings.osVersion()` returns only the marketing version (`27.0.1`). Add a build reader using `sysctl kern.osversion` (`26A434` today) and a single global `verifiedVersions` set in code. The banner uses the major.minor version (decision 10A); the build is used only for confirmed-answer expiry and diagnostics. The baseline gets a v2 schema that adds `osBuild` and the reader-ID set. `osBuild` lets What changed say "macOS build changed since your review". `ExposureBaseline.load` must accept both v1 and v2. Today it throws on any version mismatch (ExposureMap.swift:287). A v1 file decodes with `osBuild = nil` and an empty reader set, which means every reader counts as known, so nothing is newly suppressed. It is rewritten as v2 only on Mark as Reviewed. The existing marketing-version note stays.
+   - **Build source.** `SystemSettings.osVersion()` returns only the marketing version (`27.0.1`). Add a build reader using `sysctl kern.osversion` (`26A434` today) and a single global `verifiedVersions` set in code. The banner uses the major.minor version (decision 10A); the build is used only for confirmed-answer expiry and diagnostics. The baseline gets a v2 schema that adds `osBuild` and the reader-ID set. `osBuild` lets What changed say "macOS build changed since your review". `ExposureBaseline.load` must accept both v1 and v2. Today it throws on any version mismatch (ExposureMap.swift:287). A v1 file decodes with `osBuild = nil`, and its reader set comes from a fixed table that maps v1 labels to reader IDs (OV1, `ExposureReaderID.v1(label:)`); readers missing from it count as new and aren't compared until the next review. It is rewritten as v2 only on Mark as Reviewed. The existing marketing-version note stays.
    - **Per-row states.** These are unchanged. Readers keep today's behaviour: a nil, wrong-type, or undecodable value shows Unknown. CFPreferences can't tell "unset" from "failed", so the self-check adds no new per-row rule. It adds only the banner, which never changes a reading.
    - **Confirmed answers.** These expire as described in item 5.
 8. **Profile blocks, fallback only (D8).** Each profile-originated block row shows:
@@ -1282,3 +1282,30 @@ Implemented on `evidence-bound-technical-preview` with unit tests; see IMPLEMENT
 - **Test gate (6A):** `ConfirmedSettingsTests` covers round-trip, ignored unknown reader IDs, and fail-closed corrupt/version/UID/symlink loads, plus resolution order, review instructions, and Yes/No storage mapping. `GuidedReviewTests` covers load failure, summary counts, expiry, conflict, save/withdraw races, blocked attempts, resume, sheet navigation, provenance, review topics, and the export privacy boundary; the planned `AppModelTests.testGuidedReviewResumesAtFirstUnansweredRow` landed there as `testGuidedReviewResumesAtFirstUnansweredRow`.
 
 Remaining before build 13 ships: the packaged-app checks from 11A (VoiceOver speech and focus order, full keyboard traversal, minimum size, long labels, light/dark, Increase Contrast, Reduce Motion) and real pane wording, supervised by `docs/superpowers/plans/2026-10-30-preview-qualification.md`. Version/build and launch-floor metadata stay with `docs/superpowers/plans/2026-10-30-release-support-and-dmg.md`.
+
+## Second design review and eng re-review (2026-11-02/03)
+
+The interface-audit work (INTERFACE_AUDIT_2026-10-26.md) changed Standard Overview and Privacy without a recorded decision. A second design review (score 6/10 → 8/10) approved these amendments individually. They supersede the parts of 1A, 2A, 7A and 13A they name.
+
+- **Overview (amends 1A/2A; D3, D4).** In Standard, one `.callout` line follows the summary sentence: "7 settings AI Switch can't read · 1 Unknown · Check in Privacy". The Unknown part appears only when a counted reader fails. Both counts come from `ExposureSummary`, so Standard and Advanced count the same settings, and a test keeps the topic readers equal to every `needsUserCheck` reader (D18). The reach map is the screen's anchor again; the topic links live in Privacy only.
+- **Privacy, Standard (D5, D6, D7, D19).**
+  - Each reading appears once. The "Apple Intelligence: On · Siri: On · Dictation: Off" line is gone.
+  - Dictation is a row in the Apple Intelligence & Siri group, with its "System Settings › Keyboard › Dictation" path and its own "Open System Settings for Keyboard…" link. The Keyboard pane is therefore not repeated under **More AI settings on this Mac**.
+  - **AI Switch warnings** follows all the pane groups, so an app preference never sits among the OS settings.
+  - Device Management is shown above the More disclosure whenever a restriction is forced or can't be read.
+- **Guided review (amends 7A; D8).** In build 13 the sheet's entry and its "confirmed" count attach to the Privacy topics block; there is no second entry.
+- **Pane links (amends 13A; D15).** A pane without a verified URL is labelled "Open System Settings for Screen Time…". The label is truthful, still names the pane, and stays distinct for VoiceOver.
+- **Provenance (8A; D16).** Privacy draws the download-server and RemoveMacAI rows as `SettingRow`. "Set by a profile" appears only for a positive reading; Unknown stays Unknown and none stays Observed. The restriction itself keeps the 9A node, and Overview keeps its compact rows.
+- **Change tags (D12).** Overview and Privacy take a source's change flags from one helper, so a reach change is tagged on both screens.
+- **Disabled reasons (D9, D10, D11).**
+  - A blocking state (quitting, recovery storage, active work, a permission request) is printed once per surface: at the top of the Settings form and at the top of Local AI. A storage failure in the workspace keeps its existing notice.
+  - Preconditions such as "Unload the current model first" are tooltips and VoiceOver hints only.
+  - Every disabled control uses `disabled(because:)`, so it can't be disabled without a reason.
+  - In Settings the storage reason ends "See Data and recovery below."
+  - History's Siri recovery actions give their reason; **Open Settings…** is never disabled.
+- **Navigation (D13, D14, D17).**
+  - Revealing one task records where it was opened from. **Back to …** (⌘[) returns there, including undoing an automatic switch to Advanced; **Show all of <section>** shows the whole section.
+  - `reveal()` captures the origin before changing perspective or section and publishes it afterwards, because both changes clear focus (a correction from the Codex outside voice).
+  - While a task is shown, the subtitle reads "<task> · one part of <section>".
+  - Choosing the selected section in the sidebar shows all of it.
+  - Scroll position is not restored on Back, since asynchronous programmatic scrolling is ruled out.

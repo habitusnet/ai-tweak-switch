@@ -63,14 +63,51 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertEqual(ReachConnection(unknown).spoken, "Unbekannt 🌐: Unknown. What can be checked?")
     }
 
-    func testStandardNamesEveryCountedPreferenceAndEveryManualCheck() {
+    func testStandardOverviewCountsWhatCantBeReadAndWhatFailed() {
+        XCTAssertNil(ExposureMapView.unreadableLine(ExposureSummary(observedOn: 2)), "Nothing to check: no line")
+        XCTAssertEqual(ExposureMapView.unreadableLine(ExposureSummary(needsChecking: 1)), "1 setting AI Switch can't read")
+        XCTAssertEqual(ExposureMapView.unreadableLine(ExposureSummary(needsChecking: 7)), "7 settings AI Switch can't read")
+        XCTAssertEqual(ExposureMapView.unreadableLine(ExposureSummary(needsChecking: 7, unknown: 1)),
+                       "7 settings AI Switch can't read · 1 Unknown", "A failed reader is shown in Standard too")
+        XCTAssertEqual(ExposureMapView.unreadableLine(ExposureSummary(unknown: 2)), "2 Unknown")
+        // The line counts the same settings as Privacy's topics.
+        let summary = ExposureSummary.buckets(rows: Self.exposure.rows)
+        let topics = PrivacyReviewTopic.pending(in: Self.exposure)
+        XCTAssertEqual(summary.needsChecking, topics.reduce(0) { $0 + $1.count(in: Self.exposure) })
+    }
+
+    func testStandardPrivacyShowsEachReadingOnceAndKeepsRestrictionsVisible() {
         var exposure = Self.exposure
-        exposure.appleIntelligence = nil
-        exposure.siri = nil
-        let readings = SettingsMapView.observedPreferences(exposure)
-        XCTAssertTrue(readings.contains("Apple Intelligence: Unknown"))
-        XCTAssertTrue(readings.contains("Siri: Unknown"))
-        XCTAssertTrue(readings.contains("Dictation: On"))
+        // Dictation is in the primary group, so Keyboard (which holds only Dictation) isn't folded under More.
+        XCTAssertEqual(exposure.rows.filter { $0.readerID.pane == .keyboard }.map(\.readerID), [.dictation])
+        XCTAssertFalse(SettingsMapView.morePanes(exposure).contains(.keyboard))
+        XCTAssertFalse(SettingsMapView.morePanes(exposure).contains(.intelligenceAndSiri))
+        // Device Management leaves the disclosure when a restriction is forced or can't be read.
+        exposure.blockedByProfile = []
+        XCTAssertFalse(SettingsMapView.promotesDeviceManagement(exposure))
+        XCTAssertTrue(SettingsMapView.morePanes(exposure).contains(.deviceManagement))
+        exposure.blockedByProfile = ["Genmoji"]
+        XCTAssertTrue(SettingsMapView.promotesDeviceManagement(exposure))
+        XCTAssertFalse(SettingsMapView.morePanes(exposure).contains(.deviceManagement))
+        exposure.blockedByProfile = nil
+        XCTAssertTrue(SettingsMapView.promotesDeviceManagement(exposure), "Unknown is not folded away as if nothing were set")
+    }
+
+    func testPaneLinksNameTheirDestinationAndChangesTagBothScreens() {
+        XCTAssertEqual(SettingsMapView.linkTitle(.intelligenceAndSiri), "Open Apple Intelligence & Siri Settings…")
+        XCTAssertEqual(SettingsMapView.linkTitle(.keyboard), "Open System Settings for Keyboard…")
+        let titles = SettingsPane.allCases.filter(\.inSystemSettings).map(SettingsMapView.linkTitle)
+        XCTAssertEqual(Set(titles).count, titles.count, "Every pane link is distinct for VoiceOver")
+
+        let changed: Set<String> = ["Siri actions installed for", "ChatGPT can be used in", "Apple Intelligence"]
+        XCTAssertTrue(ReachSource.changeFlags("Siri", in: changed) == (false, true))
+        XCTAssertTrue(ReachSource.changeFlags("ChatGPT", in: changed) == (false, true))
+        XCTAssertTrue(ReachSource.changeFlags("Apple Intelligence", in: changed) == (true, false))
+        XCTAssertTrue(ReachSource.changeFlags("ChatGPT", in: ["ChatGPT extension"]) == (true, false))
+    }
+
+    func testStandardNamesEveryManualCheck() {
+        let exposure = Self.exposure
         let topics = PrivacyReviewTopic.pending(in: exposure)
         XCTAssertEqual(topics.reduce(0) { $0 + $1.count(in: exposure) }, 7)
         let actual = Set(topics.flatMap(\.readers))
@@ -105,6 +142,56 @@ final class WorkspacePresentationTests: XCTestCase {
         model.reveal(.memory)
         model.requestChangesOnOverview()
         XCTAssertNil(model.focusedTarget, "Reviewing changes must exit a focused Overview task")
+        XCTAssertNil(model.origin)
+    }
+
+    func testBackReturnsToWhereTheTaskWasOpenedFrom() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+
+        // Across sections: the origin survives reveal()'s own section change.
+        model.perspective = .advanced
+        model.show(.discover)
+        model.reveal(.siri)
+        XCTAssertEqual(model.origin, WorkspaceLocation(section: .discover, focus: nil, perspective: .advanced))
+        model.goBack()
+        XCTAssertEqual(model.section, .discover)
+        XCTAssertNil(model.focusedTarget)
+        XCTAssertNil(model.origin)
+
+        // An automatic switch to Advanced is undone by Back.
+        model.perspective = .standard
+        model.reveal(.memory)
+        XCTAssertEqual(model.perspective, .advanced)
+        XCTAssertEqual(model.origin?.perspective, .standard, "The origin survives reveal()'s perspective change")
+        model.goBack()
+        XCTAssertEqual(model.perspective, .standard)
+        XCTAssertEqual(model.section, .overview)
+
+        // Any other navigation drops the origin.
+        model.reveal(.settingsPane(.mail))
+        model.show(.history)
+        XCTAssertNil(model.origin)
+        model.reveal(.settingsPane(.mail))
+        model.perspective = .advanced
+        XCTAssertNil(model.origin)
+
+        // Show all of the section keeps the old behaviour: same section, no task.
+        model.reveal(.settingsPane(.mail))
+        model.showFullSection()
+        XCTAssertEqual(model.section, .privacy)
+        XCTAssertNil(model.focusedTarget)
+        XCTAssertNil(model.origin)
+
+        // Choosing the current section in the sidebar shows the whole section.
+        model.reveal(.settingsPane(.mail))
+        model.selectSection(.privacy)
+        XCTAssertEqual(model.section, .privacy)
+        XCTAssertNil(model.focusedTarget)
+        XCTAssertNil(model.origin)
+        model.selectSection(.history)
+        XCTAssertEqual(model.section, .history)
     }
 
     func testReadingDescriptionsRetainLimitsWithoutDuplicatingUnknown() {
@@ -185,6 +272,14 @@ final class WorkspacePresentationTests: XCTestCase {
         let content = try XCTUnwrap(window.contentView)
         // The minimum is usable workspace content; the native toolbar occupies additional height.
         let chrome = content.bounds.height - window.contentLayoutRect.height
+        // A small display (such as a CI runner's virtual screen) clamps the window, so the requested
+        // size can't be measured there. Skip only this size; the other sizes in the test still run.
+        let needed = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height + chrome)).size
+        if let screen = window.screen?.visibleFrame.size ?? NSScreen.main?.visibleFrame.size,
+           needed.width > screen.width || needed.height > screen.height {
+            print("Skipping \(name): needs \(Int(needed.width))×\(Int(needed.height)), screen offers \(Int(screen.width))×\(Int(screen.height))")
+            return
+        }
         window.setContentSize(.init(width: size.width, height: size.height + chrome))
         try await Task.sleep(for: .milliseconds(100))
         content.layoutSubtreeIfNeeded()

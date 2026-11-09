@@ -77,8 +77,10 @@ struct SplitActions<Leading: View, Trailing: View>: View {
 }
 
 extension View {
-    /// Explains why a control is unavailable, as a tooltip and a VoiceOver hint. Pass nil when it is available.
-    @ViewBuilder func disabledReason(_ reason: String?) -> some View {
-        if let reason { help(reason).accessibilityHint(reason) } else { self }
+    /// Disables a control exactly when there is a reason, and gives that reason as a tooltip and a VoiceOver
+    /// hint. One value drives both, so a control can't be disabled without saying why. No branch: an
+    /// enabled control keeps the same view identity, and an empty help or hint string shows nothing.
+    func disabled(because reason: String?) -> some View {
+        disabled(reason != nil).help(reason ?? "").accessibilityHint(reason ?? "")
     }
 }

@@ -13,6 +13,9 @@ final class AppModelTests: XCTestCase {
         defaults.set("Siri=On", forKey: "notifiedExposureChanges")
         _ = AppModel(journalDirectory: directory, defaults: defaults, automaticMonitoring: false)
         XCTAssertNil(defaults.string(forKey: "notifiedExposureChanges"))
+        // The migrated gate is saved at once, so quitting before the next announcement can't lose it.
+        let saved = try? JSONDecoder().decode(ExposureAlertGate.self, from: defaults.data(forKey: "exposureAlertGate") ?? Data())
+        XCTAssertEqual(saved, ExposureAlertGate(announced: ["Siri=On"]))
         var gate = ExposureAlertGate(announced: ["Siri=On"])
         let siri = [ExposureChange(kind: .changed, label: "Siri", before: "Off", after: "On")]
         _ = gate.step(aiOn: false, changes: siri)
@@ -36,6 +39,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.generationDisabledReason)
         XCTAssertTrue(model.libraryDisabledReason?.contains("Unload") == true)
         XCTAssertTrue(model.modelSelectionDisabledReason?.contains("Unload") == true)
+        // A loaded model is a precondition for some controls, not a blocking state: no blocking line (design D10).
+        XCTAssertNil(model.mutationDisabledReason)
+        XCTAssertNil(model.permissionDisabledReason)
         model.prompt = "Hello 世界 👋 مرحبا"
         model.generate()
         // A second submission while preparation is awaiting disk must not be admitted.
@@ -48,6 +54,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.repeatPromptDisabledReason?.contains("Recovery storage") == true)
         XCTAssertTrue(model.repeatConditionsDisabledReason?.contains("Recovery storage") == true)
         XCTAssertTrue(model.permissionDisabledReason?.contains("Recovery storage") == true)
+        // Settings points below to its own Data and recovery section; the workspace points to Settings (design D11).
+        XCTAssertTrue(model.permissionDisabledReason?.hasSuffix("See Data and recovery below.") == true)
+        XCTAssertTrue(model.libraryDisabledReason?.hasSuffix("See Data and recovery below.") == true)
+        XCTAssertTrue(model.mutationDisabledReason?.hasSuffix("Review Data and recovery in Settings.") == true)
         XCTAssertTrue(model.canRelease)
         let count = await runtime.generatedCount
         let sawIntent = await runtime.sawPreparedIntent
@@ -156,7 +166,7 @@ final class AppModelTests: XCTestCase {
     func testActiveCancellationIsDistinctFromFailureAndNextTurnStartsFresh() async throws {
         let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = AppModel(runtime: TestRuntime(failingJournal: nil), journalDirectory: directory,
+        let model = AppModel(runtime: TestRuntime(failingJournal: nil, holdsFirstGeneration: true), journalDirectory: directory,
             defaults: scratchDefaults(), automaticMonitoring: false)
         try await wait { model.canWrite }
         model.importModel(from: try makeModel(in: directory)); try await wait { !model.busy }
@@ -367,11 +377,15 @@ final class AppModelTests: XCTestCase {
 
 private actor TestRuntime: InferenceRuntime {
     let failingJournal: URL?
+    /// Holds the first generation until it is cancelled, so a test can stop it without racing its completion.
+    let holdsFirstGeneration: Bool
     var generatedCount = 0
     var unloadedCount = 0
     var clearedCount = 0
     var sawPreparedIntent = false
-    init(failingJournal: URL?) { self.failingJournal = failingJournal }
+    init(failingJournal: URL?, holdsFirstGeneration: Bool = false) {
+        self.failingJournal = failingJournal; self.holdsFirstGeneration = holdsFirstGeneration
+    }
     func load(directory: URL) async throws {}
     func generate(prompt: String, settings: InferenceSettings,
                   onEvent: @Sendable (InferenceEvent) async -> Void) async throws {
@@ -384,7 +398,7 @@ private actor TestRuntime: InferenceRuntime {
             try FileManager.default.moveItem(at: file, to: root.appendingPathComponent("preserved.json"))
             try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
         }
-        try await Task.sleep(for: .milliseconds(30))
+        try await Task.sleep(for: holdsFirstGeneration && generatedCount == 1 ? .seconds(60) : .milliseconds(30))
         await onEvent(.text("A local test response"))
         await onEvent(.metrics(InferenceMetrics(tokens: 10, tokensPerSecond: 100, seconds: 0.1, activeBytes: 10, cacheBytes: 5)))
     }

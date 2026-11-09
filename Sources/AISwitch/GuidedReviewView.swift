@@ -44,8 +44,7 @@ struct GuidedReviewEntry: View {
             Button(counts.remaining == 0 ? "Review Saved Answers…" : "Start Guided Review…") {
                 model.openGuidedReview()
             }
-            .disabled(disabledReason != nil)
-            .disabledReason(disabledReason)
+            .disabled(because: disabledReason)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -139,26 +138,20 @@ struct GuidedReviewSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 AdaptiveActions {
                     Button(labels.yes) { model.guidedReviewAnswer(true) }
-                        .disabled(model.confirmedSettingsSaving || model.guidedReviewDisabledReason != nil)
-                        .disabledReason(savingReason ?? model.guidedReviewDisabledReason)
+                        .disabled(because: savingReason ?? model.guidedReviewDisabledReason)
                     Button(labels.no) { model.guidedReviewAnswer(false) }
-                        .disabled(model.confirmedSettingsSaving || model.guidedReviewDisabledReason != nil)
-                        .disabledReason(savingReason ?? model.guidedReviewDisabledReason)
+                        .disabled(because: savingReason ?? model.guidedReviewDisabledReason)
                     Button("Not sure") { model.guidedReviewNotSure() }
-                        .disabled(model.confirmedSettingsSaving
-                            || (model.confirmedSettings?.answer(for: reader) != nil && model.guidedReviewDisabledReason != nil))
-                        .disabledReason(savingReason ?? (model.confirmedSettings?.answer(for: reader) != nil
+                        .disabled(because: savingReason ?? (model.confirmedSettings?.answer(for: reader) != nil
                             ? model.guidedReviewDisabledReason : nil))
                 }
             }
             Divider()
             SplitActions {
                 Button("Back") { model.guidedReviewBack() }
-                    .disabled(session.isFirst || model.confirmedSettingsSaving)
-                    .disabledReason(savingReason)
+                    .disabled(because: savingReason ?? (session.isFirst ? "This is the first setting." : nil))
                 Button("Skip") { model.guidedReviewSkip() }
-                    .disabled(model.confirmedSettingsSaving)
-                    .disabledReason(savingReason)
+                    .disabled(because: savingReason)
             } trailing: {
                 Button("Done for Now") { model.closeGuidedReview() }
                     .keyboardShortcut(.cancelAction)

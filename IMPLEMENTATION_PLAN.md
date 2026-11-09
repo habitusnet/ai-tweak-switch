@@ -222,7 +222,7 @@ Evidence: 34 passing tests, successful local packaging/strict signature verifica
 
 Build 11 (Developer ID–signed, notarized, and stapled) carries everything after build 10: `top` sampling only while Advanced is on screen, occlusion-based on-screen checks, What changed staying in place after review, and state-feedback motion; see VALIDATION.md. The open-window and menu-panel sampling paths were checked on build 11 (15 s while shown, none when hidden). The map now draws each AI source connected to what it reaches, with active reach solid and inactive reach dashed, and list changes show added or removed chips. It was checked in offscreen light captures at 1060 and 840 points; dark mode was later checked on screen (see VALIDATION.md). Advanced Overview's memory is now a memory map: the AI helpers' share of this Mac as a bar zoomed into the helpers that make it up, merged copies (three `TGOnDeviceInferenceProviderService` copies held 283 MB of 541 MB on the owner's Mac on 2026-10-17), and insight lines. Memory in use comes from `host_statistics64` (app, wired, and compressed pages). That approximates Activity Monitor's Memory Used by inference from the formula, not by comparison with Activity Monitor; `top` reported a higher figure (22 GB against 18.6 GB) because it counts cached pages.
 
-### AI-settings map — build 12 (in progress on `build-12-settings-map`)
+### AI-settings map — build 12 (merged in PR #6; not yet released)
 
 [docs/designs/ai-settings-map.md](docs/designs/ai-settings-map.md) is the reviewed plan; [docs/designs/ai-settings-coverage.md](docs/designs/ai-settings-coverage.md) is the owner-approved coverage table (2026-10-23). Implemented so far, with unit tests:
 - **Core:** reader IDs, fail-closed readers, `AppDataFile`, baseline v2 with v1 loading, new readers (Dictation, Improve Siri & Dictation, asset-folder count, download-server override, RemoveMacAI marker), seven Needs checking rows kept out of the baseline, summary buckets, Unknown transition wording, the notification body, `ExposureAlertGate`, asset-folder sizes with staleness, panes and sources per reader, and `verifiedVersions`.
@@ -249,25 +249,57 @@ Deferred by the 2026-10-18 CEO review (not scheduled):
 
 ### Interface audit follow-up — 2026-10-26
 
-All four technical audit findings are implemented in the working tree: truthful diagnostic export disclosure, shared workspace/Settings action feedback, availability-aware memory summaries, and state-specific disabled prerequisites. The two XCTest bundles passed 100 cases (one skipped, zero failures); release packaging and ad-hoc signature verification passed. Light/dark fixture renders were inspected, but packaged native inspection timed out and keyboard/VoiceOver/menu checks remain open. See `INTERFACE_AUDIT_2026-10-26.md` and the current entry in `VALIDATION.md`. No broader design critique or release-gate completion is claimed.
+All four technical audit findings are implemented (now on `main`): truthful diagnostic export disclosure, shared workspace/Settings action feedback, availability-aware memory summaries, and state-specific disabled prerequisites. The two XCTest bundles passed 100 cases (one skipped, zero failures); release packaging and ad-hoc signature verification passed. Light/dark fixture renders were inspected, but packaged native inspection timed out and keyboard/VoiceOver/menu checks remain open. See `INTERFACE_AUDIT_2026-10-26.md` and the current entry in `VALIDATION.md`. No broader design critique or release-gate completion is claimed.
 
 The subsequent native pass used a separately identified review copy after finding that the existing development process predated today's rebuild. All five sections, Settings, export/Escape, Discover search focus/empty recovery, and the measured-memory map were inspected in read-only states. A residual download/import instruction now respects `canAct`. The original session was preserved. Full keyboard/VoiceOver, minimum-size/appearance/menu, and writable-session checks remain open; the native pass does not close those gates or add a whole-interface score.
 
 ### Main workspace refinement — 2026-10-27
 
-Standard Privacy now explains source-to-feature/data relationships visually, with plain pane purposes and native disclosures for full evidence and additional settings. Advanced keeps all panes/readings open. Pane actions lead, list values stack, repeated caveats remain accessible, app warnings are distinguished from OS readings, and Unknown reach stays Unknown in speech. Initial baseline creation also waits for recovery startup to avoid a false storage warning. The final 106-case suite passed (one skipped, zero failures); packaging/signature verification and a current native walkthrough of all five sections passed for the inspected states. Full keyboard/VoiceOver and broader appearance/runtime qualification remain open. See the main-workspace entries in `VALIDATION.md` and `INTERFACE_AUDIT_2026-10-26.md`; independent scored critique is pending its explicit reviewer choice. The working tree remains uncommitted and the installed app unchanged.
+Standard Privacy now explains source-to-feature/data relationships visually, with plain pane purposes and native disclosures for full evidence and additional settings. Advanced keeps all panes/readings open. Pane actions lead, list values stack, repeated caveats remain accessible, app warnings are distinguished from OS readings, and Unknown reach stays Unknown in speech. Initial baseline creation also waits for recovery startup to avoid a false storage warning. The final 106-case suite passed (one skipped, zero failures); packaging/signature verification and a current native walkthrough of all five sections passed for the inspected states. Full keyboard/VoiceOver and broader appearance/runtime qualification remain open. See the main-workspace entries in `VALIDATION.md` and `INTERFACE_AUDIT_2026-10-26.md`; independent scored critique is pending its explicit reviewer choice. The installed app was left unchanged. This work was later committed and merged in PR #6.
 
 
 ### Independent critique repair follow-up — 2026-10-27
 
-The independent workspace critique is complete at a historical pre-repair score of 26/40. Its five priorities are implemented: precise configuration/evidence labels, named Standard checks, urgent next actions before the map, Apple Intelligence scope guidance, and focused capability navigation with return/reset behavior. The final 109-test suite completed with one skip and no failures; release packaging/signature verification passed. Fourteen light/dark fixture configurations support the repair review. After an initial aborted inspector attempt and a slow recovered launch, native screenshot/AX checks confirmed Standard topic guidance and return, Siri app-learning focus, Discover process-list focus and return, and perspective reset. All five priorities are addressed; the storage close helper returned exit 2, so snapshot closure is unconfirmed. Full keyboard/VoiceOver and broader qualification remain open. See the current repair entry in VALIDATION.md. This supersedes the preceding pending-reviewer note. The installed copy is unchanged and work remains uncommitted.
+The independent workspace critique is complete at a historical pre-repair score of 26/40. Its five priorities are implemented: precise configuration/evidence labels, named Standard checks, urgent next actions before the map, Apple Intelligence scope guidance, and focused capability navigation with return/reset behavior. The final 109-test suite completed with one skip and no failures; release packaging/signature verification passed. Fourteen light/dark fixture configurations support the repair review. After an initial aborted inspector attempt and a slow recovered launch, native screenshot/AX checks confirmed Standard topic guidance and return, Siri app-learning focus, Discover process-list focus and return, and perspective reset. All five priorities are addressed; the storage close helper returned exit 2, so snapshot closure is unconfirmed. Full keyboard/VoiceOver and broader qualification remain open. See the current repair entry in VALIDATION.md. This supersedes the preceding pending-reviewer note. The installed copy was left unchanged. This work was later committed and merged in PR #6.
 
 
 ### Keyboard and accessibility hardening — 2026-10-28
 
 Implemented Command-[ for focused Back navigation, a VoiceOver heading-focus request keyed to section/task/perspective, explicit export-sheet Escape/Return/accessibility-escape actions, and scope-complete source speech without doubled sentence boundaries. The final 110-test suite passed with one skip and zero failures; release packaging and signature verification also passed. Native computer use is currently unavailable (`native pipe startup failed`), so actual traversal, focus rings, spoken output, modal return focus, and the earlier menu keyboard issue remain open. See VALIDATION.md for the exact source/test evidence and interactive checklist. This is a source-level hardening result, not completed accessibility qualification.
 
-### Guided review — build 13 (in progress on `evidence-bound-technical-preview`)
+### Second design review and eng re-review — 2026-11-03
+
+Implemented on `build-12-settings-map` and merged in PR #6:
+- **From the 2026-11-01 eng review:**
+  - Change sets and the Apple Intelligence warning are tried once per set or macOS version, and the warning's overlap is filtered by reader (`ExposureAlertGate.changesToPost`).
+  - The download-server reading is Unknown when folders can't be listed.
+  - Boolean preferences accept only exact 0 or 1.
+  - Every disabled control uses `disabled(because:)`.
+- **From the second design review (D3–D17) and the eng re-review (D18, D19):** the Standard Overview count line, one reading per row in Privacy, Device Management promotion, pane-link labels, profile provenance, shared change tags, blocking reasons printed once per surface, the History recovery reasons, Back to origin, the focused subtitle, and sidebar re-selection. See the "Second design review" section of `docs/designs/ai-settings-map.md`.
+- **Tests:** 53 + 63 XCTest cases passed (one skip, zero failures), and `./build.sh --no-install` packaged and verified the app. Isolated test mode no longer reads notification permission before posting a change notification.
+
+Open gates:
+- Packaged-app check that an enabled `disabled(because:)` control shows no tooltip and VoiceOver reads no hint (eng T4, VALIDATION.md).
+- VoiceOver and keyboard pass at 840 × 610: ⌘[ Back, sidebar arrow keys with the new tap gesture, Open Settings… while recovery storage can't be written, and the profile provenance caption (design T9).
+
+### Build 12 code review follow-up — 2026-11-04
+
+A high-effort code review of PR #6 (diff `8ea7481...a340803`) reported 10 unverified findings. Each was checked against the code before any change:
+- **Fixed:**
+  - The build 11 notification signature is saved into the alert gate before the legacy key is removed.
+  - The menu bar icon wires workspace opening at launch, so a notification click opens a window even if none has appeared yet.
+  - A forced RemoveMacAI marker that isn't a Boolean reads Unknown.
+  - Privacy's "None" profile rows carry Changed tags.
+  - What changed keeps its lead for the whole Overview visit.
+  - Changes and uncompared readers are computed once per reading or review, and the MobileAsset domain is synchronized once per refresh.
+  - CLAUDE.md now describes the version 2 baseline fields.
+- **Not changed:**
+  - Download-override keys. The finding was a false positive: RemoveMacAI's `Catalog.swift` uses dotted asset types such as `com.apple.MobileAsset.UAF.FM.GenerativeModels`, which is what the underscore-to-dot mapping produces.
+  - Carrying reader IDs on `ExposureChange`. Removed rows exist only as baseline labels, so the label mapping stays until a baseline format change.
+  - Pane deep links for Notifications and Privacy & Security. Decision 2A requires verifying each pane on the running macOS first; that remains a manual gate.
+- **Checked in the packaged app (2026-11-06, PR #8):** the notification-click and What changed placement fixes passed. A click before any window has appeared since launch, including `bc2e23b`, wasn't reached, and Privacy's "None" row Changed tags remain unverified. See the PR #7 entry in VALIDATION.md.
+
+### Guided review — build 13 (implemented on `evidence-bound-technical-preview`, merged with `main` on 2026-11-09)
 
 [docs/superpowers/specs/2026-10-30-evidence-bound-technical-preview-design.md](docs/superpowers/specs/2026-10-30-evidence-bound-technical-preview-design.md) is the accepted design; [docs/superpowers/plans/2026-10-30-guided-review.md](docs/superpowers/plans/2026-10-30-guided-review.md) is the task plan. Implemented with unit tests:
 

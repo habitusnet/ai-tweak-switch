@@ -93,20 +93,35 @@ struct ChatLine: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published var section: WorkspaceSection = .overview {
-        didSet { if oldValue != section { focusedTarget = nil } }
+        didSet { if oldValue != section { clearFocus() } }
     }
     @Published private(set) var focusedTarget: WorkspaceFocus?
+    /// Where a revealed task was opened from; Back returns there. One entry, cleared by any other navigation.
+    @Published private(set) var origin: WorkspaceLocation?
+    var location: WorkspaceLocation { .init(section: section, focus: focusedTarget, perspective: perspective) }
     @Published var perspective: Perspective = .standard {
         didSet {
-            focusedTarget = nil
+            clearFocus()
             defaults.set(perspective.rawValue, forKey: "perspective")
             if !perspective.sections.contains(section) { section = .overview }
             refreshIfNeeded()
         }
     }
     var visibleSections: [WorkspaceSection] { perspective.sections }
-    @Published private(set) var exposure: ExposureState?
-    @Published private(set) var exposureBaseline: ExposureBaseline?
+    @Published private(set) var exposure: ExposureState? { didSet { compareExposure() } }
+    @Published private(set) var exposureBaseline: ExposureBaseline? { didSet { compareExposure() } }
+    /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
+    /// Computed once per new reading or review, because views read it many times per render.
+    private(set) var exposureChanges: [ExposureChange] = []
+    /// Readers whose rows the saved review didn't include, so they aren't compared until the next review.
+    private(set) var uncomparedReaders: Set<ExposureReaderID> = []
+
+    private func compareExposure() {
+        guard let exposure, let exposureBaseline else { exposureChanges = []; uncomparedReaders = []; return }
+        let rows = exposure.rows
+        exposureChanges = ExposureChange.between(exposureBaseline, current: rows)
+        uncomparedReaders = ExposureChange.uncompared(exposureBaseline, current: rows)
+    }
     /// Set when a saved review exists but cannot be trusted; changes are not listed until the user reviews again.
     @Published private(set) var exposureBaselineProblem: String?
     @Published private(set) var baselineRecordedThisSession = false
@@ -130,23 +145,42 @@ final class AppModel: ObservableObject {
     @Published private(set) var measuringAssets = false
     /// Navigates to a section, switching to Advanced first when Standard hides it.
     func show(_ destination: WorkspaceSection) {
-        focusedTarget = nil
+        clearFocus()
         if !perspective.sections.contains(destination) { perspective = .advanced }
         section = destination
     }
 
+    /// Shows one task. The origin is captured before the transition and published after it, because
+    /// changing perspective or section clears both the task and the origin.
     func reveal(_ target: WorkspaceFocus) {
+        let from = location
         if target.requiresAdvanced, perspective != .advanced { perspective = .advanced }
         show(target.section)
+        origin = from
         focusedTarget = target
     }
+
+    /// Back (⌘[): returns to the origin, undoing an automatic switch to Advanced.
+    func goBack() {
+        guard let from = origin else { clearFocus(); return }
+        perspective = from.perspective
+        section = from.section
+        focusedTarget = from.focus
+    }
+
+    /// The sidebar: choosing the section already shown shows all of it, as in Mail and Finder.
+    func selectSection(_ destination: WorkspaceSection) {
+        if destination == section { clearFocus() } else { section = destination }
+    }
+
+    private func clearFocus() { focusedTarget = nil; origin = nil }
 
     func openCapability(_ capability: Capability) {
         if let target = capability.workspaceFocus { reveal(target) }
         else { show(WorkspaceSection(rawValue: capability.destination) ?? .overview) }
     }
 
-    func showFullSection() { focusedTarget = nil }
+    func showFullSection() { clearFocus() }
     @Published private(set) var snapshot: SystemSnapshot?
     @Published private(set) var refreshing = false
     private var refreshQueued = false
@@ -269,9 +303,11 @@ final class AppModel: ObservableObject {
         if let data = defaults.data(forKey: "exposureAlertGate"), let gate = try? JSONDecoder().decode(ExposureAlertGate.self, from: data) {
             alertGate = gate
         } else if let signature = defaults.string(forKey: "notifiedExposureChanges") {
+            // Save the migrated gate before removing the legacy key, so a relaunch can't notify the same set again.
             alertGate = ExposureAlertGate(announced: [signature])
+            if let data = try? JSONEncoder().encode(alertGate) { defaults.set(data, forKey: "exposureAlertGate") }
         }
-        defaults.removeObject(forKey: "notifiedExposureChanges")
+        if defaults.data(forKey: "exposureAlertGate") != nil { defaults.removeObject(forKey: "notifiedExposureChanges") }
         perspective = Perspective(rawValue: defaults.string(forKey: "perspective") ?? "") ?? .standard
         libraryRoot = defaults.url(forKey: "modelLibrary")
             ?? journalDirectory.appendingPathComponent("Models", isDirectory: true)
@@ -387,21 +423,30 @@ final class AppModel: ObservableObject {
         notificationPermission.canDeliver && !notificationsEnabled ? "Allowed; delivery is disabled" : notificationPermission.label
     }
     var canGenerate: Bool { canAct && inferencePhase == .ready && loadedName != nil && NativeRuntime.readiness == nil }
-    /// Match the action gates so help doesn't send a user to an unrelated prerequisite.
-    var mutationDisabledReason: String? {
+    /// Where a reason is shown, so it can point to Data and recovery from where the user is (design D11).
+    enum ReasonSurface { case workspace, settings }
+
+    /// Match the action gates so help doesn't send a user to an unrelated prerequisite. These block every
+    /// change, so each surface prints them once; per-control preconditions stay in tooltips (design D10).
+    func mutationDisabledReason(in surface: ReasonSurface) -> String? {
         if quitting { return "AI Switch is stopping work before quitting." }
-        if !canWrite { return "Recovery storage cannot record new changes. Review Data and recovery in Settings." }
+        if !canWrite {
+            return "Recovery storage cannot record new changes. "
+                + (surface == .settings ? "See Data and recovery below." : "Review Data and recovery in Settings.")
+        }
         if busy { return "Wait for active work to finish, or use Stop Work when available." }
         return nil
     }
+    var mutationDisabledReason: String? { mutationDisabledReason(in: .workspace) }
+    /// The Settings window's blocking reason, which is also the one line it prints.
     var permissionDisabledReason: String? {
-        permissionsBusy ? "Wait for the permission request to finish." : mutationDisabledReason
+        permissionsBusy ? "Wait for the permission request to finish." : mutationDisabledReason(in: .settings)
     }
     var loginDisabledReason: String? {
         permissionDisabledReason ?? (loginItemState.canRequest ? nil : loginItemState.explanation)
     }
     var libraryDisabledReason: String? {
-        mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before changing the library location." : nil)
+        mutationDisabledReason(in: .settings) ?? (loadedName != nil ? "Unload the current model before changing the library location." : nil)
     }
     var modelSelectionDisabledReason: String? {
         mutationDisabledReason ?? (loadedName != nil ? "Unload the current model before selecting or importing another model." : nil)
@@ -536,12 +581,6 @@ final class AppModel: ObservableObject {
         return snapshot?.systemFootprints == false && value.unavailable > 0 ? "Measuring…" : value.summary
     }
 
-    /// Readers whose rows the saved review didn't include, so they aren't compared until the next review.
-    var uncomparedReaders: Set<ExposureReaderID> {
-        guard let exposure, let exposureBaseline else { return [] }
-        return ExposureChange.uncompared(exposureBaseline, current: exposure.rows)
-    }
-
     /// Display labels of the readings not compared yet, in map order.
     var uncomparedLabels: [String] {
         let readers = uncomparedReaders
@@ -610,12 +649,6 @@ final class AppModel: ObservableObject {
     func takeChangesRequest() -> Bool {
         defer { changesRequested = false }
         return changesRequested
-    }
-
-    /// Observed rows that differ from the last reviewed baseline; empty without a trusted baseline.
-    var exposureChanges: [ExposureChange] {
-        guard let exposure, let exposureBaseline else { return [] }
-        return ExposureChange.between(exposureBaseline, current: exposure.rows)
     }
 
     struct ExposureChangeGroup: Equatable {
@@ -829,14 +862,16 @@ final class AppModel: ObservableObject {
 
     /// Both notifiers pass through one gate per refresh: each posts only after its reading holds for two
     /// refreshes. When the AI-On warning posts, the change notification leaves out Apple Intelligence.
-    private func runAlerts() async {
+    /// One attempt per change set: a set the gate releases is recorded whether or not it was delivered,
+    /// so a refused post shows its error once. What changed keeps listing it until the review.
+    func runAlerts() async {
         let output = alertGate.step(aiOn: Guard.shouldWarn(keepOff: keepOff, optedIn: snapshot?.intelligence),
                                     changes: keepOff ? exposureChanges : [])
         let warned = output.warnAIOn ? await checkNotification() : false
         guard !output.changes.isEmpty else { return }
-        let changes = warned ? output.changes.filter { $0.label != "Apple Intelligence" } : output.changes
-        let delivered = changes.isEmpty ? true : await notifyExposureChanges(changes)
-        if delivered { alertGate.didAnnounce(output.changes); saveAlertGate() }
+        let changes = ExposureAlertGate.changesToPost(output.changes, warned: warned)
+        if !changes.isEmpty { _ = await notifyExposureChanges(changes) }
+        alertGate.didAnnounce(output.changes); saveAlertGate()
     }
 
     private func saveAlertGate() {
@@ -845,10 +880,11 @@ final class AppModel: ObservableObject {
 
     /// One notification per distinct set of changes, only when the warning preference is on; true once delivered.
     private func notifyExposureChanges(_ changes: [ExposureChange]) async -> Bool {
-        guard keepOff, !changes.isEmpty, !exposureNotificationPending else { return false }
+        // Isolated test mode never touches the notification center, including the permission read.
+        guard automaticMonitoring, keepOff, !changes.isEmpty, !exposureNotificationPending else { return false }
         exposureNotificationPending = true; defer { exposureNotificationPending = false }
         await readNotificationPermission()
-        guard automaticMonitoring, notificationPermission.canDeliver, notificationsEnabled else { return false }
+        guard notificationPermission.canDeliver, notificationsEnabled else { return false }
         let content = UNMutableNotificationContent()
         content.title = changes.count == 1 ? "1 AI change since your last review" : "\(changes.count) AI changes since your last review"
         content.body = ExposureChange.notificationBody(changes)
@@ -942,9 +978,10 @@ final class AppModel: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Apple Intelligence preferences read as On"
         content.body = "Your warning preference is active. Review Apple Intelligence in System Settings."
+        // One attempt per macOS version: a refused post shows its error once. The in-app warning is unchanged.
+        defer { defaults.set(os, forKey: "notifiedOS") }
         do {
             try await center.add(UNNotificationRequest(identifier: "ai-on-\(os)", content: content, trigger: nil))
-            defaults.set(os, forKey: "notifiedOS")
             return true
         } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
