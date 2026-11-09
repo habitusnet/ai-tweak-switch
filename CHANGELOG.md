@@ -4,6 +4,8 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+- Recovery history, the reviewed exposure baseline, and your confirmed answers are now written to a new file that is flushed all the way to the disk before it replaces the old one, so a sudden power loss is less likely to lose a just-recorded change. Nothing about what is stored changes.
+
 ## 0.6.0 build 13 — 2026-10-31 (ad-hoc internal checkpoint)
 
 - **Guided review** in Privacy walks you through the seven AI settings AI Switch can't read — notification, Mail and Safari summaries, Writing Tools, Image Playground and Genmoji, the Apple Intelligence Report, and the apps Siri can learn from — one setting per step, with where to look and, where the setting lives in System Settings, a button that opens it (Mail and Safari show their paths without a link). Answering records what you saw on this Mac; it changes no system setting. Done for Now is always available; Back and Skip wait only while an answer is being saved, and Back is unavailable on the first step. Return never answers for you, and Not sure removes a saved answer for that setting. Reopening the sheet during the same app run continues at the first step not yet visited this run — or the first step still without an answer once every step has been visited — which can differ from the step you closed on; nothing about the session is kept after you quit.

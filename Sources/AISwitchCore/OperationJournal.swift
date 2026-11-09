@@ -111,16 +111,14 @@ public final class OperationJournal {
 
     private func persist(_ next: [OperationRecord]) throws {
         let encoded = try JSONEncoder().encode(Envelope(version: 1, uid: getuid(), records: next))
-        try encoded.write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-        let fd = open(file.path, O_RDONLY | O_NOFOLLOW)
-        guard fd >= 0 else { throw ControlError.message("Could not confirm recovery history on disk. No new action was applied.") }
-        defer { close(fd) }
-        guard fsync(fd) == 0 else { throw ControlError.message("Recovery history could not be synchronized to disk.") }
-        // Persist the rename's directory entry as well as the new file contents.
-        let parent = open(directory.path, O_RDONLY)
-        defer { if parent >= 0 { close(parent) } }
-        guard parent >= 0, fsync(parent) == 0 else { throw ControlError.message("Recovery directory could not be synchronized.") }
+        do {
+            try DurableFile.replace(file, with: encoded)
+        } catch DurableFile.Failure.directorySync {
+            // The new history is in place but its rename may not survive power loss; fail closed all the same.
+            throw ControlError.message("Recovery directory could not be synchronized.")
+        } catch {
+            throw ControlError.message("Recovery history could not be saved to disk. \(error.localizedDescription)")
+        }
         records = next
     }
 
