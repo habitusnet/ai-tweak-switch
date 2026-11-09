@@ -50,6 +50,9 @@ public enum ModelValidation {
         !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
     }
 
+    /// Benign metadata that Finder or git adds to folders. Matched by exact name, and only as regular files.
+    public static let ignoredMetadataFiles: Set<String> = [".DS_Store", ".gitattributes", ".localized"]
+
     /// Imports are read-only. Reject symlinks and executable/custom-code layouts before native loading.
     public static func inspect(_ directory: URL) throws -> ValidatedModel {
         guard directory.isFileURL,
@@ -60,15 +63,24 @@ public enum ModelValidation {
         let files = try FileManager.default.contentsOfDirectory(at: directory,
                          includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         var bytes: UInt64 = 0
+        var weights = false
         for file in files {
             let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard values.isSymbolicLink != true, values.isRegularFile == true,
-                  ["json", "safetensors", "txt", "md", "model", "jinja"].contains(file.pathExtension.lowercased()) else {
+            guard values.isSymbolicLink != true, values.isRegularFile == true else {
+                throw ControlError.message("Unsupported model file: \(file.lastPathComponent). Use a flat, data-only MLX model folder.")
+            }
+            // Finder and git metadata are tolerated by exact name only; the native loader never reads them.
+            if ignoredMetadataFiles.contains(file.lastPathComponent) { continue }
+            let kind = file.pathExtension
+            // The native loader reads only an exact lowercase `safetensors` extension, so any other
+            // spelling is rejected rather than allowed through without weight inspection.
+            guard kind.lowercased() != "safetensors" || kind == "safetensors",
+                  ["json", "safetensors", "txt", "md", "model", "jinja"].contains(kind.lowercased()) else {
                 throw ControlError.message("Unsupported model file: \(file.lastPathComponent). Use a flat, data-only MLX model folder.")
             }
             bytes += UInt64(values.fileSize ?? 0)
-            if file.pathExtension == "safetensors" { try inspectWeights(file) }
-            if file.pathExtension != "safetensors", (values.fileSize ?? 0) > 32 * 1_048_576 {
+            if kind == "safetensors" { try inspectWeights(file); weights = true }
+            if kind != "safetensors", (values.fileSize ?? 0) > 32 * 1_048_576 {
                 throw ControlError.message("Model metadata exceeds the supported size limit.")
             }
         }
@@ -77,7 +89,7 @@ public enum ModelValidation {
                 throw ControlError.message("Missing \(name). Select a complete MLX model folder.")
             }
         }
-        guard files.contains(where: { $0.pathExtension == "safetensors" }) else {
+        guard weights else {
             throw ControlError.message("No safetensors weights found.")
         }
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("config.json")))
@@ -115,23 +127,55 @@ public enum ModelValidation {
         }
     }
 
+    /// Streams the file once through the digest the artifact names, checking for cancellation between chunks.
     public static func verify(_ file: URL, artifact: ModelArtifact) throws {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, Int64(values.fileSize ?? -1) == artifact.size else {
             throw ControlError.message("Size or file type mismatch for \(artifact.name). Download again.")
         }
+        var digest: any IncrementalDigest
+        switch artifact.algorithm {
+        case "sha256": digest = SHA256Digest()
+        case "git-sha1": digest = GitBlobDigest(size: artifact.size)
+        default: throw ControlError.message("Unsupported integrity algorithm for \(artifact.name). The file was not accepted.")
+        }
         let handle = try FileHandle(forReadingFrom: file); defer { try? handle.close() }
-        var sha = SHA256(), git = Insecure.SHA1()
-        git.update(data: Data("blob \(artifact.size)\0".utf8))
+        try Task.checkCancellation()
         while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty {
             try Task.checkCancellation()
-            sha.update(data: data); git.update(data: data)
+            digest.update(data)
         }
-        let digest = artifact.algorithm == "sha256" ? Array(sha.finalize()) : Array(git.finalize())
-        guard digest.map({ String(format: "%02x", $0) }).joined() == artifact.digest else {
+        try Task.checkCancellation()
+        guard digest.hex() == artifact.digest else {
             throw ControlError.message("Integrity check failed for \(artifact.name). The file was not accepted.")
         }
     }
+
+    /// Verifies every artifact in `folder` off the caller's actor. Unlike `Task.detached`, this runs as
+    /// part of the calling task, so cancelling that task (Stop) interrupts hashing between chunks.
+    @concurrent
+    public static func verify(_ artifacts: [ModelArtifact], in folder: URL) async throws {
+        for artifact in artifacts { try verify(folder.appendingPathComponent(artifact.name), artifact: artifact) }
+    }
+}
+
+private protocol IncrementalDigest {
+    mutating func update(_ data: Data)
+    func hex() -> String
+}
+
+private struct SHA256Digest: IncrementalDigest {
+    var state = SHA256()
+    mutating func update(_ data: Data) { state.update(data: data) }
+    func hex() -> String { state.finalize().map { String(format: "%02x", $0) }.joined() }
+}
+
+/// Git blob object ID: SHA-1 over `blob <size>\0` followed by the file bytes.
+private struct GitBlobDigest: IncrementalDigest {
+    var state = Insecure.SHA1()
+    init(size: Int64) { state.update(data: Data("blob \(size)\0".utf8)) }
+    mutating func update(_ data: Data) { state.update(data: data) }
+    func hex() -> String { state.finalize().map { String(format: "%02x", $0) }.joined() }
 }
 
 public actor ModelLibrary {
@@ -152,7 +196,7 @@ public actor ModelLibrary {
         let destination = directory(for: model)
         if FileManager.default.fileExists(atPath: destination.path) {
             try verifyOwnership(destination, model: model)
-            for artifact in model.files { try ModelValidation.verify(destination.appendingPathComponent(artifact.name), artifact: artifact) }
+            try await ModelValidation.verify(model.files, in: destination)
             _ = try ModelValidation.inspect(destination)
             return destination
         }

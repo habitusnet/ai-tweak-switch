@@ -322,11 +322,13 @@ struct WorkspaceView: View {
 
     private var siriControl: some View {
         block("Siri") {
+            // Full Privacy already shows the Siri reading in its map group (D5); the focused task repeats it here.
             if model.focusedTarget == .siri { value("Observed preference", ExposureMapView.onOff(model.snapshot?.siri)) }
-            Text("Experimental preference control with recorded original and verified readback. Uses your user account and restarts Siri.")
-                .font(.callout).foregroundStyle(.secondary)
-            Button("Set Siri Preference \(model.snapshot?.siri == true ? "Off" : "On")…") {
-                siriTarget = !(model.snapshot?.siri ?? false)
+            Text(Self.siriExplanation)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button(Self.siriActionTitle(model.snapshot?.siri)) {
+                guard let current = model.snapshot?.siri else { return }
+                siriTarget = !current
                 showSiri = true
             }
             .disabled(because: !model.recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
@@ -335,6 +337,19 @@ struct WorkspaceView: View {
             if !model.recoveryRecords.isEmpty { Button("Review existing change first") { model.show(.history) } }
         }
     }
+
+    /// The Siri action names the change only when the current value is known; an Unknown reading never
+    /// implies Off through a "Set … On" label.
+    static func siriActionTitle(_ observed: Bool?) -> String {
+        switch observed {
+        case true?: "Set Siri Preference Off…"
+        case false?: "Set Siri Preference On…"
+        case nil: "Change Siri Preference…"
+        }
+    }
+
+    static let siriExplanation = "Experimental. AI Switch records the current setting first, then checks that the new one was saved. "
+        + "It can't confirm how Siri behaves. Uses your user account and restarts Siri."
 
     private var privacyPermissions: some View {
         block("Mac privacy permissions") {
