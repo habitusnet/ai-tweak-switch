@@ -26,6 +26,9 @@ public struct OperationRecord: Codable, Identifiable, Sendable {
     public let intended: Bool?
     public var state: State
     public var detail: String
+    /// When the outcome was last recorded; nil for records that were never updated, including those written
+    /// before this field existed (decoded when present, so older history still loads under journal version 1).
+    public var updated: Date?
 
     public init(capability: String, title: String, original: Bool? = nil, intended: Bool? = nil) {
         id = UUID(); created = Date(); self.capability = capability; self.title = title
@@ -86,13 +89,15 @@ public final class OperationJournal {
         guard let index = next.firstIndex(where: { $0.id == id }) else {
             throw ControlError.message("Recovery record is missing; action stopped.")
         }
-        next[index].state = state; next[index].detail = detail
+        next[index].state = state; next[index].detail = detail; next[index].updated = Date()
         try save(next)
     }
 
+    /// Resolved records expire 30 days after their last recorded outcome, so a long-pending change resolved
+    /// today stays in history for the full period.
     public func prune(now: Date = Date(), clearResolved: Bool = false) throws {
         let cutoff = now.addingTimeInterval(-30 * 86_400)
-        let retained = records.filter { $0.state.needsRecovery || (!clearResolved && $0.created >= cutoff) }
+        let retained = records.filter { $0.state.needsRecovery || (!clearResolved && ($0.updated ?? $0.created) >= cutoff) }
         guard retained.count != records.count else { return }
         try save(retained)
     }
@@ -111,16 +116,16 @@ public final class OperationJournal {
 
     private func persist(_ next: [OperationRecord]) throws {
         let encoded = try JSONEncoder().encode(Envelope(version: 1, uid: getuid(), records: next))
-        try encoded.write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-        let fd = open(file.path, O_RDONLY | O_NOFOLLOW)
-        guard fd >= 0 else { throw ControlError.message("Could not confirm recovery history on disk. No new action was applied.") }
-        defer { close(fd) }
-        guard fsync(fd) == 0 else { throw ControlError.message("Recovery history could not be synchronized to disk.") }
-        // Persist the rename's directory entry as well as the new file contents.
-        let parent = open(directory.path, O_RDONLY)
-        defer { if parent >= 0 { close(parent) } }
-        guard parent >= 0, fsync(parent) == 0 else { throw ControlError.message("Recovery directory could not be synchronized.") }
+        do {
+            try DurableFile.replace(file, with: encoded)
+        } catch DurableFile.Failure.directorySync {
+            // The new history is already in place, so memory follows the file; its rename may not survive
+            // power loss, so the caller still fails closed.
+            records = next
+            throw ControlError.message("Recovery directory could not be synchronized.")
+        } catch {
+            throw ControlError.message("Recovery history could not be saved to disk. \(error.localizedDescription)")
+        }
         records = next
     }
 
