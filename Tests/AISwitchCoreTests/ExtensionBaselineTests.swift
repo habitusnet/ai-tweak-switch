@@ -1,0 +1,160 @@
+import XCTest
+@testable import AISwitchCore
+
+final class ExtensionBaselineTests: XCTestCase {
+    private var home: URL!
+    private var outside: URL!
+    private let fm = FileManager.default
+
+    override func setUpWithError() throws {
+        func canonical(_ name: String) throws -> URL {
+            let made = fm.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: made, withIntermediateDirectories: true)
+            return URL(fileURLWithPath: String(cString: realpath(made.path, nil)), isDirectory: true)
+        }
+        home = try canonical("baseline-home"); outside = try canonical("baseline-outside")
+    }
+    override func tearDownWithError() throws { try? fm.removeItem(at: home); try? fm.removeItem(at: outside) }
+
+    @discardableResult
+    private func file(_ relative: String, _ text: String, in root: URL? = nil) throws -> URL {
+        let url = (root ?? home).appendingPathComponent(relative)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+        return url
+    }
+    private func capture() throws -> (items: [BaselineItem], flags: [BaselineFlag]) {
+        BaselineCapture(catalogue: try HarnessCatalogue.bundled(), home: home).capture()
+    }
+
+    func testSkillCapturesEveryTextFileIncludingScripts() throws {
+        try file(".claude/skills/deploy/SKILL.md", "# Deploy\n")
+        try file(".claude/skills/deploy/scripts/run.sh", "echo hi\n")
+        try file(".claude/skills/deploy/logo.png", "PNG")
+        let item = try XCTUnwrap(try capture().items.first { $0.harnessID == "claude-code" && $0.kind == .skill && $0.name == "deploy" })
+        XCTAssertEqual(item.files.map(\.relativePath).sorted(), ["SKILL.md", "scripts/run.sh"])
+        XCTAssertEqual(item.placeLabel, "~/.claude/skills/deploy")
+    }
+
+    func testAgentAndCommandFilesAreItems() throws {
+        try file(".claude/agents/reviewer.md", "You review.\n")
+        try file(".claude/commands/team/ship.md", "Ship it.\n")
+        let items = try capture().items
+        XCTAssertTrue(items.contains { $0.kind == .agent && $0.name == "reviewer" })
+        XCTAssertTrue(items.contains { $0.kind == .command && $0.name == "team/ship" })
+    }
+
+    func testPluginContentsUseLatestVersionOnly() throws {
+        try file(".claude/plugins/cache/market/tool/1.0.0/skills/plan/SKILL.md", "old\n")
+        let newer = try file(".claude/plugins/cache/market/tool/2.0.0/skills/plan/SKILL.md", "new\n")
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: home.appendingPathComponent(".claude/plugins/cache/market/tool/1.0.0").path)
+        try fm.setAttributes([.modificationDate: Date()], ofItemAtPath: newer.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path)
+        try file(".claude/plugins/cache/market/tool/2.0.0/hooks/hooks.json", #"{"hooks":{"PreToolUse":[{"command":"echo x"}]}}"#)
+        let items = try capture().items.filter { $0.placeLabel.contains("plugins/cache") }
+        XCTAssertEqual(items.filter { $0.kind == .skill }.map { $0.files[0].text }, ["new\n"])
+        XCTAssertTrue(items.contains { $0.kind == .settingsHooksAndMCP })
+    }
+
+    func testFileOverLimitIsFlaggedNotCopied() throws {
+        try file(".claude/skills/big/SKILL.md", "ok\n")
+        try file(".claude/skills/big/data.txt", String(repeating: "x", count: BaselineCapture.maxFileBytes + 1))
+        let result = try capture()
+        XCTAssertEqual(result.items.first { $0.name == "big" }?.files.map(\.relativePath), ["SKILL.md"])
+        XCTAssertTrue(result.flags.contains { $0.placeLabel.hasSuffix("big/data.txt") })
+    }
+
+    func testSymlinkedSkillIsFollowedWithBothLabels() throws {
+        try file("tools/gstack/review/SKILL.md", "# Review\n")
+        try fm.createDirectory(at: home.appendingPathComponent(".claude/skills"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: home.appendingPathComponent(".claude/skills/review"), withDestinationURL: home.appendingPathComponent("tools/gstack/review"))
+        let item = try XCTUnwrap(try capture().items.first { $0.name == "review" })
+        XCTAssertEqual(item.placeLabel, "~/.claude/skills/review")
+        XCTAssertEqual(item.linkTargetLabel, "~/tools/gstack/review")
+        XCTAssertEqual(item.files.map(\.relativePath), ["SKILL.md"])
+    }
+
+    func testSymlinkLoopAndOutsideTargetAreFlaggedNotRead() throws {
+        try file("SECRET.md", "do not read", in: outside)
+        try fm.createDirectory(at: home.appendingPathComponent(".claude/skills/loopy"), withIntermediateDirectories: true)
+        try file(".claude/skills/loopy/SKILL.md", "ok\n")
+        try fm.createSymbolicLink(at: home.appendingPathComponent(".claude/skills/loopy/again"), withDestinationURL: home.appendingPathComponent(".claude/skills/loopy"))
+        try fm.createSymbolicLink(at: home.appendingPathComponent(".claude/skills/away"), withDestinationURL: outside)
+        let result = try capture()
+        XCTAssertFalse(result.items.contains { $0.files.contains { $0.text.contains("do not read") } })
+        XCTAssertTrue(result.flags.contains { $0.placeLabel == "~/.claude/skills/away" })
+        XCTAssertTrue(result.flags.contains { $0.placeLabel.hasSuffix("loopy/again") })
+        XCTAssertEqual(result.items.first { $0.name == "loopy" }?.files.map(\.relativePath), ["SKILL.md"])
+    }
+
+    func testSecretsNeverReachTheBaseline() throws {
+        try file(".claude.json", """
+        {"primaryApiKey": "sk-other-555", "oauthAccount": {"emailAddress": "person@example.com"},
+         "mcpServers": {"x": {"command": "npx", "args": ["-y", "pkg", "--token", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"],
+                              "env": {"KEY": "sk-live-123"}, "headers": {"Authorization": "Bearer zq9secretzq9"},
+                              "url": "https://u:p@h.example/x?token=t"}}}
+        """)
+        let store = BaselineStore(directory: home.appendingPathComponent("store"))
+        let result = try capture()
+        try store.save(result.items, at: Date())
+        let item = try XCTUnwrap(result.items.first { $0.kind == .settingsHooksAndMCP && $0.name == ".claude.json" })
+        XCTAssertTrue(item.files[0].text.contains("\"KEY\""))
+        XCTAssertTrue(item.files[0].text.contains("<redacted>"))
+        let stored = try fm.contentsOfDirectory(atPath: home.appendingPathComponent("store").path).map {
+            try Data(contentsOf: home.appendingPathComponent("store").appendingPathComponent($0))
+        }
+        for data in stored + [try JSONEncoder().encode(result.items)] {
+            let text = String(decoding: data, as: UTF8.self)
+            for secret in ["sk-live-123", "zq9secretzq9", "u:p@", "token=t", "sk-other-555", "person@example.com", "ghp_abcdefghij"] {
+                XCTAssertFalse(text.contains(secret), secret)
+            }
+        }
+    }
+
+    func testTOMLKeepsOnlyMcpAndHooksTables() throws {
+        let text = """
+        model = "gpt-6"
+        [profiles.y]
+        api_key = "sk-profile"
+        [mcp_servers.x]
+        command = "npx"
+        args = ["-y", "server@1.2.3"]
+        url = "https://user:pw@mcp.example/path?key=abc"
+        [mcp_servers.x.env]
+        TOKEN = "sk-toml-secret"
+        [hooks]
+        PreToolUse = "echo ok"
+        """
+        let kept = try XCTUnwrap(SettingsExtractor.extractTOML(text))
+        XCTAssertTrue(kept.contains("[mcp_servers.x]"))
+        XCTAssertTrue(kept.contains("[mcp_servers.x.env]"))
+        XCTAssertTrue(kept.contains("TOKEN = \"<redacted>\""))
+        XCTAssertTrue(kept.contains("[hooks]"))
+        for gone in ["gpt-6", "profiles", "sk-profile", "sk-toml-secret", "user:pw", "key=abc"] { XCTAssertFalse(kept.contains(gone), gone) }
+        XCTAssertNil(SettingsExtractor.extractTOML("model = \"x\"\n"))
+    }
+
+    func testHistoryKeepsFiveEarlierCopies() throws {
+        let store = BaselineStore(directory: home.appendingPathComponent("store"))
+        try file(".claude/agents/a.md", "v0\n")
+        for version in 0..<8 {
+            try file(".claude/agents/a.md", "v\(version)\n")
+            try store.save(try capture().items, at: Date(timeIntervalSince1970: Double(version) * 100))
+        }
+        let stored = try XCTUnwrap(try store.load()?.items.values.first { $0.current.name == "a" })
+        XCTAssertEqual(stored.history.count, 5)
+        XCTAssertEqual(stored.current.files[0].text, "v7\n")
+        XCTAssertEqual(stored.history.first?.files[0].text, "v6\n")
+        XCTAssertEqual(stored.firstSeen, Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(stored.lastChanged, Date(timeIntervalSince1970: 700))
+    }
+
+    func testStoreIsOwnerOnly() throws {
+        try file(".claude/agents/a.md", "x\n")
+        let directory = home.appendingPathComponent("store")
+        try BaselineStore(directory: directory).save(try capture().items, at: Date())
+        XCTAssertEqual((try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        for name in try fm.contentsOfDirectory(atPath: directory.path) {
+            XCTAssertEqual((try fm.attributesOfItem(atPath: directory.appendingPathComponent(name).path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        }
+    }
+}
