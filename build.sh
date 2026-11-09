@@ -66,6 +66,8 @@ mkdir -p "$LICENSES"
 missing_notices=""
 for package in .build/checkouts/*; do
   [[ -d "$package" ]] || continue
+  # Only packages pinned in Package.resolved ship; a stale checkout left behind by an old resolution is skipped.
+  grep -qiE "\"location\" : \"[^\"]*/$(basename "$package")(\.git)?\"" Package.resolved || continue
   found_license=""
   for license in "$package"/LICENSE "$package"/LICENSE.txt "$package"/LICENSE.md; do
     [[ -f "$license" ]] || continue
@@ -81,8 +83,9 @@ for package in .build/checkouts/*; do
 done
 # Reviewed list of native code vendored inside mlx-swift and compiled into the app (Source/Cmlx).
 # Each entry is "source path|packaged name". Review this list whenever mlx-swift is updated.
-# Not listed: mlx-swift-lm's vendored xgrammar, which is compiled only with its FoundationModelsIntegration
-# trait; Package.swift disables that trait, so xgrammar is not linked into AI Switch.
+# Not listed: mlx-swift-lm's vendored xgrammar and picojson. They belong to its MLXGuidedGeneration target,
+# which AI Switch doesn't import (and Package.swift also disables the FoundationModelsIntegration trait), so
+# neither is linked into the app. Add them here if that target is ever used.
 VENDORED_LICENSES="
 .build/checkouts/mlx-swift/Source/Cmlx/mlx/LICENSE|mlx-swift-vendored-mlx-LICENSE
 .build/checkouts/mlx-swift/Source/Cmlx/mlx-c/LICENSE|mlx-swift-vendored-mlx-c-LICENSE
