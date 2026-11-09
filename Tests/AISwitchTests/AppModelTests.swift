@@ -538,6 +538,23 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(persisted.records.first { $0.id == pending.id }?.state, .completed)
     }
 
+    func testRestoreIgnoresAStaleCopyOfAResolvedRecord() async throws {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var resolved = OperationRecord(capability: "siri.preference", title: "Siri preference On", original: false, intended: true)
+        resolved.state = .restored
+        do { try OperationJournal(directory: directory).append(resolved) }
+        // Siri still reads the applied value, so a restore from the stale copy would write.
+        let spy = SiriMutationSpy(value: true, writeBehavior: .succeed)
+        let model = makeSiriModel(directory: directory, spy: spy)
+        try await wait { model.canWrite && model.records.count == 1 }
+        var staleCopy = resolved; staleCopy.state = .needsReview
+        model.restore(staleCopy)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(spy.writeAttempts, 0, "A resolved record is never restored from a stale view copy")
+        XCTAssertEqual(try OperationJournal(directory: directory).records.first?.state, .restored)
+    }
+
     private func makeSiriModel(directory: URL, spy: SiriMutationSpy,
                                defaults: UserDefaults? = nil, legacyDefaults: UserDefaults? = nil,
                                read: (@Sendable () -> Bool?)? = nil,

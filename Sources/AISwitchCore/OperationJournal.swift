@@ -119,7 +119,9 @@ public final class OperationJournal {
         do {
             try DurableFile.replace(file, with: encoded)
         } catch DurableFile.Failure.directorySync {
-            // The new history is in place but its rename may not survive power loss; fail closed all the same.
+            // The new history is already in place, so memory follows the file; its rename may not survive
+            // power loss, so the caller still fails closed.
+            records = next
             throw ControlError.message("Recovery directory could not be synchronized.")
         } catch {
             throw ControlError.message("Recovery history could not be saved to disk. \(error.localizedDescription)")

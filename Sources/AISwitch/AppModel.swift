@@ -1025,8 +1025,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func restore(_ record: OperationRecord) {
-        guard canAct, record.capability == "siri.preference", record.state.needsRecovery else { return }
+    func restore(_ stale: OperationRecord) {
+        // Decide from the journal's current copy, not the caller's possibly stale one, so a record resolved
+        // elsewhere (another window, the menu) is never overwritten.
+        guard canAct, let record = recoveryRecords.first(where: { $0.id == stale.id }) else { return }
         busy = true; message = "Checking the current value before restoring…"
         let read = readSiriPreference, write = writeSiriPreference
         task = Task {
