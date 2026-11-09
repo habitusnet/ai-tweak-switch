@@ -6,6 +6,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 - Importing a model folder no longer fails because Finder or git added a `.DS_Store`, `.gitattributes`, or `.localized` file. Only those exact names are ignored, and only as ordinary files; any other unexpected file, including hidden ones, is still refused, and weights whose extension differs only in letter case (such as `.SafeTensors`) are refused instead of passing unchecked.
 - Loading a downloaded model does less work before it starts: each file is checked with only the integrity hash it is pinned to, instead of computing two hashes over every byte. Stop now works while the files are being checked; before, it waited for the whole check (several hundred megabytes) to finish.
+- The app now also includes the Apache-2.0 NOTICE files from swift-crypto and swift-asn1 and the licenses of the native code built into it from mlx-swift (MLX, MLX C, metal-cpp, fmt, and nlohmann/json). Packaging now stops if any of these is missing, or if the app executable is not Apple silicon (arm64) only.
 
 ## 0.6.0 build 13 — 2026-10-31 (ad-hoc internal checkpoint)
 

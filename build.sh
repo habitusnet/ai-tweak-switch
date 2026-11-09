@@ -26,6 +26,12 @@ STAGED="build/AI Switch.staging.app"
 rm -rf "$STAGED"
 mkdir -p "$STAGED/Contents/MacOS" "$STAGED/Contents/Resources"
 cp "$BIN_DIR/AISwitch" "$STAGED/Contents/MacOS/AISwitch"
+# Packaged previews are Apple silicon only; refuse a missing, x86_64, or universal executable.
+ARCHS="$(lipo -archs "$STAGED/Contents/MacOS/AISwitch" 2>/dev/null || true)"
+if [[ "$ARCHS" != "arm64" ]]; then
+  echo "Expected an arm64-only AISwitch executable, found: ${ARCHS:-unknown}. Refusing to package." >&2
+  exit 1
+fi
 for resource in "$BIN_DIR"/*.bundle; do
   [[ -d "$resource" ]] || continue
   cp -R "$resource" "$STAGED/Contents/Resources/"
@@ -55,14 +61,53 @@ cat > "$STAGED/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 cp Package.resolved "$STAGED/Contents/Resources/Dependencies.resolved.json"
-mkdir -p "$STAGED/Contents/Resources/DependencyLicenses"
+LICENSES="$STAGED/Contents/Resources/DependencyLicenses"
+mkdir -p "$LICENSES"
+missing_notices=""
 for package in .build/checkouts/*; do
   [[ -d "$package" ]] || continue
+  found_license=""
   for license in "$package"/LICENSE "$package"/LICENSE.txt "$package"/LICENSE.md; do
     [[ -f "$license" ]] || continue
-    cp "$license" "$STAGED/Contents/Resources/DependencyLicenses/$(basename "$package")-$(basename "$license")"
+    cp "$license" "$LICENSES/$(basename "$package")-$(basename "$license")"
+    found_license=1
+  done
+  [[ -n "$found_license" ]] || missing_notices="$missing_notices $package/LICENSE"
+  # Apache-2.0 packages carry a NOTICE that must travel with the binary.
+  for notice in "$package"/NOTICE "$package"/NOTICE.txt "$package"/NOTICE.md; do
+    [[ -f "$notice" ]] || continue
+    cp "$notice" "$LICENSES/$(basename "$package")-$(basename "$notice")"
   done
 done
+# Reviewed list of native code vendored inside mlx-swift and compiled into the app (Source/Cmlx).
+# Each entry is "source path|packaged name". Review this list whenever mlx-swift is updated.
+# Not listed: mlx-swift-lm's vendored xgrammar, which is compiled only with its FoundationModelsIntegration
+# trait; Package.swift disables that trait, so xgrammar is not linked into AI Switch.
+VENDORED_LICENSES="
+.build/checkouts/mlx-swift/Source/Cmlx/mlx/LICENSE|mlx-swift-vendored-mlx-LICENSE
+.build/checkouts/mlx-swift/Source/Cmlx/mlx-c/LICENSE|mlx-swift-vendored-mlx-c-LICENSE
+.build/checkouts/mlx-swift/Source/Cmlx/metal-cpp/LICENSE.txt|mlx-swift-vendored-metal-cpp-LICENSE.txt
+.build/checkouts/mlx-swift/Source/Cmlx/fmt/LICENSE|mlx-swift-vendored-fmt-LICENSE
+.build/checkouts/mlx-swift/Source/Cmlx/json/LICENSE.MIT|mlx-swift-vendored-nlohmann-json-LICENSE.MIT
+"
+for entry in $VENDORED_LICENSES; do
+  vendored="${entry%%|*}"
+  if [[ -f "$vendored" ]]; then
+    cp "$vendored" "$LICENSES/${entry#*|}"
+  else
+    missing_notices="$missing_notices $vendored"
+  fi
+done
+# Known Apache-2.0 NOTICE files; a dependency update must not silently drop one.
+for notice in .build/checkouts/swift-crypto/NOTICE.txt .build/checkouts/swift-asn1/NOTICE.txt; do
+  [[ -f "$notice" ]] || missing_notices="$missing_notices $notice"
+done
+if [[ -n "$missing_notices" ]]; then
+  echo "Third-party license or notice files are missing; refusing to package without them:" >&2
+  for item in $missing_notices; do echo "  $item" >&2; done
+  echo "Run swift package resolve, then review the license list in build.sh if a dependency changed." >&2
+  exit 1
+fi
 if [[ -n "${SIGNING_IDENTITY:-}" ]]; then
   codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$STAGED"
 else
