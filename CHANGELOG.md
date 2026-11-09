@@ -5,6 +5,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 ## Unreleased
 
 - Recovery history, the reviewed exposure baseline, and your confirmed answers are now written to a new file that is flushed all the way to the disk before it replaces the old one, so a sudden power loss is less likely to lose a just-recorded change. Nothing about what is stored changes.
+- History now keeps a resolved entry for 30 days after its outcome was recorded, instead of 30 days after the change began, so a long-pending Siri change resolved today no longer disappears within the hour.
 
 ## 0.6.0 build 13 — 2026-10-31 (ad-hoc internal checkpoint)
 

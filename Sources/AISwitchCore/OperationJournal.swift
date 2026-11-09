@@ -26,6 +26,9 @@ public struct OperationRecord: Codable, Identifiable, Sendable {
     public let intended: Bool?
     public var state: State
     public var detail: String
+    /// When the outcome was last recorded; nil for records that were never updated, including those written
+    /// before this field existed (decoded when present, so older history still loads under journal version 1).
+    public var updated: Date?
 
     public init(capability: String, title: String, original: Bool? = nil, intended: Bool? = nil) {
         id = UUID(); created = Date(); self.capability = capability; self.title = title
@@ -86,13 +89,15 @@ public final class OperationJournal {
         guard let index = next.firstIndex(where: { $0.id == id }) else {
             throw ControlError.message("Recovery record is missing; action stopped.")
         }
-        next[index].state = state; next[index].detail = detail
+        next[index].state = state; next[index].detail = detail; next[index].updated = Date()
         try save(next)
     }
 
+    /// Resolved records expire 30 days after their last recorded outcome, so a long-pending change resolved
+    /// today stays in history for the full period.
     public func prune(now: Date = Date(), clearResolved: Bool = false) throws {
         let cutoff = now.addingTimeInterval(-30 * 86_400)
-        let retained = records.filter { $0.state.needsRecovery || (!clearResolved && $0.created >= cutoff) }
+        let retained = records.filter { $0.state.needsRecovery || (!clearResolved && ($0.updated ?? $0.created) >= cutoff) }
         guard retained.count != records.count else { return }
         try save(retained)
     }

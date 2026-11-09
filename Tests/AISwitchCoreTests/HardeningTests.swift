@@ -151,6 +151,37 @@ final class HardeningTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: elsewhere), Data("keep".utf8))
     }
 
+    func testPruningCountsFromTheLastRecordedOutcome() throws {
+        let directory = scratchDirectory()
+        let day: TimeInterval = 86_400
+        // A history file from before `updated` existed: one change made 35 days ago and still awaiting recovery,
+        // and one resolved 35 days ago.
+        let pending = OperationRecord(capability: "siri.preference", title: "Siri preference Off", original: true, intended: false)
+        var resolved = OperationRecord(capability: "helpers.reclaim", title: "Request helper termination")
+        resolved.state = .completed
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .deferredToDate
+        var records = try [pending, resolved].map { try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode($0)) as? [String: Any]) }
+        for index in records.indices {
+            XCTAssertNil(records[index]["updated"], "A never-updated record stores no update date")
+            records[index]["created"] = Date().addingTimeInterval(-35 * day).timeIntervalSinceReferenceDate
+        }
+        let envelope: [String: Any] = ["version": 1, "uid": Int(getuid()), "records": records]
+        try JSONSerialization.data(withJSONObject: envelope).write(to: directory.appendingPathComponent("operations.json"))
+
+        let journal = try OperationJournal(directory: directory)
+        XCTAssertEqual(journal.records.count, 2, "Older history without update dates still loads")
+        XCTAssertNil(journal.records[0].updated)
+        try journal.update(pending.id, state: .restored, detail: "Restored")
+        try journal.prune()
+        XCTAssertEqual(journal.records.map(\.id), [pending.id], "Resolved today, so kept; the old resolved record expires by its creation date")
+        XCTAssertNotNil(journal.records[0].updated)
+
+        try journal.prune(now: Date().addingTimeInterval(29 * day))
+        XCTAssertEqual(journal.records.map(\.id), [pending.id])
+        try journal.prune(now: Date().addingTimeInterval(31 * day))
+        XCTAssertTrue(journal.records.isEmpty)
+    }
+
     private func scratchDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
