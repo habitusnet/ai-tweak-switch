@@ -1025,8 +1025,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func restore(_ record: OperationRecord) {
-        guard canAct, record.capability == "siri.preference", record.state.needsRecovery else { return }
+    func restore(_ stale: OperationRecord) {
+        // Decide from the journal's current copy, not the caller's possibly stale one, so a record resolved
+        // elsewhere (another window, the menu) is never overwritten.
+        guard canAct, let record = recoveryRecords.first(where: { $0.id == stale.id }) else { return }
         busy = true; message = "Checking the current value before restoring…"
         let read = readSiriPreference, write = writeSiriPreference
         task = Task {
@@ -1050,8 +1052,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Dismisses only a Siri record that is still awaiting recovery, judged by the journal's current copy rather
+    /// than the caller's possibly stale value, so a resolved or non-Siri record is never rewritten as Completed.
     func keepCurrent(_ record: OperationRecord) {
-        guard canAct else { return }
+        guard canAct, recoveryRecords.contains(where: { $0.id == record.id }) else { return }
         busy = true
         task = Task {
             await finish(record, state: .completed, detail: "User kept the current preference and dismissed restoration. No setting was changed.")
