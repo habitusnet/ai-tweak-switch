@@ -6,6 +6,8 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 - Recovery history, the reviewed exposure baseline, and your confirmed answers are now written to a new file that is flushed all the way to the disk before it replaces the old one, so a sudden power loss is less likely to lose a just-recorded change. Nothing about what is stored changes.
 - History now keeps a resolved entry for 30 days after its outcome was recorded, instead of 30 days after the change began, so a long-pending Siri change resolved today no longer disappears within the hour.
+- On the reach map, a source AI Switch can't read is drawn with a dotted outline and a small question mark, and so is what it reaches. Before, Unknown reach looked exactly like Off.
+- The Siri button reads "Change Siri Preference…" when the current value can't be read, instead of "Set Siri Preference On…", which implied Siri was Off. Its explanation is in plain language.
 
 ## 0.6.0 build 13 — 2026-10-31 (ad-hoc internal checkpoint)
 
