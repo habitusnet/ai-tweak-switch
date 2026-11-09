@@ -50,6 +50,9 @@ public enum ModelValidation {
         !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
     }
 
+    /// Benign metadata that Finder or git adds to folders. Matched by exact name, and only as regular files.
+    public static let ignoredMetadataFiles: Set<String> = [".DS_Store", ".gitattributes", ".localized"]
+
     /// Imports are read-only. Reject symlinks and executable/custom-code layouts before native loading.
     public static func inspect(_ directory: URL) throws -> ValidatedModel {
         guard directory.isFileURL,
@@ -60,15 +63,24 @@ public enum ModelValidation {
         let files = try FileManager.default.contentsOfDirectory(at: directory,
                          includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         var bytes: UInt64 = 0
+        var weights = false
         for file in files {
             let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard values.isSymbolicLink != true, values.isRegularFile == true,
-                  ["json", "safetensors", "txt", "md", "model", "jinja"].contains(file.pathExtension.lowercased()) else {
+            guard values.isSymbolicLink != true, values.isRegularFile == true else {
+                throw ControlError.message("Unsupported model file: \(file.lastPathComponent). Use a flat, data-only MLX model folder.")
+            }
+            // Finder and git metadata are tolerated by exact name only; the native loader never reads them.
+            if ignoredMetadataFiles.contains(file.lastPathComponent) { continue }
+            let kind = file.pathExtension
+            // The native loader reads only an exact lowercase `safetensors` extension, so any other
+            // spelling is rejected rather than allowed through without weight inspection.
+            guard kind.lowercased() != "safetensors" || kind == "safetensors",
+                  ["json", "safetensors", "txt", "md", "model", "jinja"].contains(kind.lowercased()) else {
                 throw ControlError.message("Unsupported model file: \(file.lastPathComponent). Use a flat, data-only MLX model folder.")
             }
             bytes += UInt64(values.fileSize ?? 0)
-            if file.pathExtension == "safetensors" { try inspectWeights(file) }
-            if file.pathExtension != "safetensors", (values.fileSize ?? 0) > 32 * 1_048_576 {
+            if kind == "safetensors" { try inspectWeights(file); weights = true }
+            if kind != "safetensors", (values.fileSize ?? 0) > 32 * 1_048_576 {
                 throw ControlError.message("Model metadata exceeds the supported size limit.")
             }
         }
@@ -77,7 +89,7 @@ public enum ModelValidation {
                 throw ControlError.message("Missing \(name). Select a complete MLX model folder.")
             }
         }
-        guard files.contains(where: { $0.pathExtension == "safetensors" }) else {
+        guard weights else {
             throw ControlError.message("No safetensors weights found.")
         }
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("config.json")))

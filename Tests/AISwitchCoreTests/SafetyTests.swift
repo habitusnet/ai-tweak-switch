@@ -115,4 +115,92 @@ final class SafetyTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: directory.appendingPathComponent("config.json"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
         XCTAssertThrowsError(try ModelValidation.inspect(directory))
     }
+
+    // MARK: Model import metadata (B1)
+
+    private func makeImportFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{\"model_type\":\"llama\"}".utf8).write(to: folder.appendingPathComponent("config.json"))
+        for name in ["tokenizer.json", "tokenizer_config.json"] {
+            try Data("{}".utf8).write(to: folder.appendingPathComponent(name))
+        }
+        try weightsFixture().write(to: folder.appendingPathComponent("model.safetensors"))
+        return folder
+    }
+
+    private func weightsFixture(offsets: String = "[0,4]") -> Data {
+        let header = Data("{\"weight\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":\(offsets)}}".utf8)
+        var length = UInt64(header.count).littleEndian
+        var weights = Data(bytes: &length, count: 8)
+        weights.append(header); weights.append(Data(repeating: 0, count: 4))
+        return weights
+    }
+
+    private func assertRejected(_ folder: URL, mentioning name: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try ModelValidation.inspect(folder), file: file, line: line) { error in
+            XCTAssertTrue(error.localizedDescription.contains(name), "\(error.localizedDescription)", file: file, line: line)
+        }
+    }
+
+    func testImportIgnoresFinderAndGitMetadataFiles() throws {
+        let folder = try makeImportFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        for name in [".DS_Store", ".gitattributes", ".localized"] {
+            try Data(repeating: 1, count: 64).write(to: folder.appendingPathComponent(name))
+        }
+        let validated = try ModelValidation.inspect(folder)
+        XCTAssertEqual(validated.architecture, "llama")
+    }
+
+    func testImportRejectsMetadataNamesThatAreNotRegularFiles() throws {
+        let folder = try makeImportFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let store = folder.appendingPathComponent(".DS_Store")
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: false)
+        assertRejected(folder, mentioning: ".DS_Store")
+        try FileManager.default.removeItem(at: store)
+        try FileManager.default.createSymbolicLink(at: store, withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        assertRejected(folder, mentioning: ".DS_Store")
+        try FileManager.default.removeItem(at: store)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent(".gitattributes"),
+                                                   withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        assertRejected(folder, mentioning: ".gitattributes")
+    }
+
+    func testImportStillRejectsUnknownHiddenFiles() throws {
+        let folder = try makeImportFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        // (Foundation's directory listing omits AppleDouble `._*` files for the loader as well as for this check.)
+        for name in [".hidden", ".ds_store", ".DS_Store.py", ".gitattributes.sh", ".localized.json.bak"] {
+            let path = folder.appendingPathComponent(name)
+            try Data("x".utf8).write(to: path)
+            assertRejected(folder, mentioning: name)
+            try FileManager.default.removeItem(at: path)
+        }
+    }
+
+    func testImportInspectsHiddenWeightsTheNativeLoaderWouldRead() throws {
+        let folder = try makeImportFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let hidden = folder.appendingPathComponent(".hidden.safetensors")
+        // Hidden weights are not skipped: an invalid header is caught before native loading.
+        try weightsFixture(offsets: "[0,4096]").write(to: hidden)
+        XCTAssertThrowsError(try ModelValidation.inspect(folder)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("weight data"), error.localizedDescription)
+        }
+        try weightsFixture().write(to: hidden)
+        XCTAssertNoThrow(try ModelValidation.inspect(folder))
+    }
+
+    func testImportRejectsWeightExtensionsThatDifferOnlyInCase() throws {
+        let folder = try makeImportFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        // The native loader matches `safetensors` exactly, so a case variant would bypass inspection
+        // without being loaded; it is rejected outright instead.
+        for name in ["extra.SafeTensors", "extra.SAFETENSORS"] {
+            let path = folder.appendingPathComponent(name)
+            try weightsFixture().write(to: path)
+            assertRejected(folder, mentioning: name)
+            try FileManager.default.removeItem(at: path)
+        }
+        // Other allowlisted extensions keep their case-insensitive acceptance.
+        try Data("notes".utf8).write(to: folder.appendingPathComponent("README.MD"))
+        XCTAssertNoThrow(try ModelValidation.inspect(folder))
+    }
 }
