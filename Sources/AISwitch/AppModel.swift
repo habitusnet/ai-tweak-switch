@@ -1136,9 +1136,8 @@ final class AppModel: ObservableObject {
             do {
                 try await begin(record)
                 if let descriptor {
-                    try await Task.detached {
-                        for file in descriptor.files { try ModelValidation.verify(folder.appendingPathComponent(file.name), artifact: file) }
-                    }.value
+                    // Runs off the main actor as part of this task, so Stop cancels hashing mid-file.
+                    try await ModelValidation.verify(descriptor.files, in: folder)
                 }
                 try Task.checkCancellation()
                 try await runtime.load(directory: folder)

@@ -127,23 +127,55 @@ public enum ModelValidation {
         }
     }
 
+    /// Streams the file once through the digest the artifact names, checking for cancellation between chunks.
     public static func verify(_ file: URL, artifact: ModelArtifact) throws {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, Int64(values.fileSize ?? -1) == artifact.size else {
             throw ControlError.message("Size or file type mismatch for \(artifact.name). Download again.")
         }
+        var digest: any IncrementalDigest
+        switch artifact.algorithm {
+        case "sha256": digest = SHA256Digest()
+        case "git-sha1": digest = GitBlobDigest(size: artifact.size)
+        default: throw ControlError.message("Unsupported integrity algorithm for \(artifact.name). The file was not accepted.")
+        }
         let handle = try FileHandle(forReadingFrom: file); defer { try? handle.close() }
-        var sha = SHA256(), git = Insecure.SHA1()
-        git.update(data: Data("blob \(artifact.size)\0".utf8))
+        try Task.checkCancellation()
         while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty {
             try Task.checkCancellation()
-            sha.update(data: data); git.update(data: data)
+            digest.update(data)
         }
-        let digest = artifact.algorithm == "sha256" ? Array(sha.finalize()) : Array(git.finalize())
-        guard digest.map({ String(format: "%02x", $0) }).joined() == artifact.digest else {
+        try Task.checkCancellation()
+        guard digest.hex() == artifact.digest else {
             throw ControlError.message("Integrity check failed for \(artifact.name). The file was not accepted.")
         }
     }
+
+    /// Verifies every artifact in `folder` off the caller's actor. Unlike `Task.detached`, this runs as
+    /// part of the calling task, so cancelling that task (Stop) interrupts hashing between chunks.
+    @concurrent
+    public static func verify(_ artifacts: [ModelArtifact], in folder: URL) async throws {
+        for artifact in artifacts { try verify(folder.appendingPathComponent(artifact.name), artifact: artifact) }
+    }
+}
+
+private protocol IncrementalDigest {
+    mutating func update(_ data: Data)
+    func hex() -> String
+}
+
+private struct SHA256Digest: IncrementalDigest {
+    var state = SHA256()
+    mutating func update(_ data: Data) { state.update(data: data) }
+    func hex() -> String { state.finalize().map { String(format: "%02x", $0) }.joined() }
+}
+
+/// Git blob object ID: SHA-1 over `blob <size>\0` followed by the file bytes.
+private struct GitBlobDigest: IncrementalDigest {
+    var state = Insecure.SHA1()
+    init(size: Int64) { state.update(data: Data("blob \(size)\0".utf8)) }
+    mutating func update(_ data: Data) { state.update(data: data) }
+    func hex() -> String { state.finalize().map { String(format: "%02x", $0) }.joined() }
 }
 
 public actor ModelLibrary {
@@ -164,7 +196,7 @@ public actor ModelLibrary {
         let destination = directory(for: model)
         if FileManager.default.fileExists(atPath: destination.path) {
             try verifyOwnership(destination, model: model)
-            for artifact in model.files { try ModelValidation.verify(destination.appendingPathComponent(artifact.name), artifact: artifact) }
+            try await ModelValidation.verify(model.files, in: destination)
             _ = try ModelValidation.inspect(destination)
             return destination
         }

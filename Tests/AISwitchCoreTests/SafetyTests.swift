@@ -203,4 +203,54 @@ final class SafetyTests: XCTestCase {
         try Data("notes".utf8).write(to: folder.appendingPathComponent("README.MD"))
         XCTAssertNoThrow(try ModelValidation.inspect(folder))
     }
+
+    // MARK: Artifact verification (B2)
+
+    private func verificationFixture(_ contents: String) throws -> (folder: URL, data: Data) {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let data = Data(contents.utf8)
+        try data.write(to: folder.appendingPathComponent("file.bin"))
+        return (folder, data)
+    }
+
+    private func artifact(name: String, size: Int64, digest: String, algorithm: String) -> ModelArtifact {
+        let json = #"{"name":"\#(name)","size":\#(size),"digest":"\#(digest)","algorithm":"\#(algorithm)"}"#
+        return try! JSONDecoder().decode(ModelArtifact.self, from: Data(json.utf8))
+    }
+
+    func testVerifyUsesTheNamedDigestAlgorithm() async throws {
+        let (folder, data) = try verificationFixture("hello\n"); defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("file.bin")
+        let sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(sha256, "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03")
+        // `git hash-object` of "hello\n".
+        let gitBlob = "ce013625030ba8dba906f756967f9e9ca394464a"
+        let size = Int64(data.count)
+        XCTAssertNoThrow(try ModelValidation.verify(file, artifact: artifact(name: "file.bin", size: size, digest: sha256, algorithm: "sha256")))
+        XCTAssertNoThrow(try ModelValidation.verify(file, artifact: artifact(name: "file.bin", size: size, digest: gitBlob, algorithm: "git-sha1")))
+        try await ModelValidation.verify([artifact(name: "file.bin", size: size, digest: gitBlob, algorithm: "git-sha1")], in: folder)
+        // Each digest is accepted only under its own algorithm, and an unknown algorithm is never a fallback.
+        XCTAssertThrowsError(try ModelValidation.verify(file, artifact: artifact(name: "file.bin", size: size, digest: gitBlob, algorithm: "sha256")))
+        XCTAssertThrowsError(try ModelValidation.verify(file, artifact: artifact(name: "file.bin", size: size, digest: sha256, algorithm: "git-sha1")))
+        XCTAssertThrowsError(try ModelValidation.verify(file, artifact: artifact(name: "file.bin", size: size, digest: gitBlob, algorithm: "sha1")))
+        XCTAssertThrowsError(try ModelValidation.verify(file, artifact: artifact(name: "file.bin", size: size + 1, digest: sha256, algorithm: "sha256")))
+    }
+
+    func testCancelledVerificationThrowsCancellationAndNeverSucceeds() async throws {
+        let (folder, data) = try verificationFixture("hello\n"); defer { try? FileManager.default.removeItem(at: folder) }
+        let pinned = artifact(name: "file.bin", size: Int64(data.count),
+                                     digest: "ce013625030ba8dba906f756967f9e9ca394464a", algorithm: "git-sha1")
+        // Cancelling the caller's task reaches the hashing loop (a detached task would not inherit it).
+        let task = Task { () async throws -> Bool in
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await ModelValidation.verify([pinned], in: folder)
+            return true
+        }
+        let result = await task.result
+        switch result {
+        case .success: XCTFail("A cancelled verification must not report success")
+        case .failure(let error): XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+    }
 }
