@@ -1465,7 +1465,7 @@ final class AppModel: ObservableObject {
         case .failed(let n): return "\(n) coding-agent \(n == 1 ? "copy" : "copies") failed its publisher check."
         case .shadowed(let n): return "Your PATH finds a less-proven copy of \(n == 1 ? "a coding agent" : "\(n) coding agents") first."
         case .looksRisky(let n): return "\(n) new or changed \(n == 1 ? "skill or agent looks" : "skills or agents look") worth reading."
-        case .baselineChanged(let n): return "\(n) \(n == 1 ? "skill or agent" : "skills or agents") changed since you last reviewed them."
+        case .baselineChanged(let n): return "\(n) \(n == 1 ? "skill or agent" : "skills or agents") changed since your last review."
         }
     }
 

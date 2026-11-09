@@ -32,7 +32,8 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertEqual(AppModel.harnessAttention(result([], changed: 2, risky: 3)), .looksRisky(count: 3))
         XCTAssertEqual(AppModel.harnessAttention(result([], changed: 2)), .baselineChanged(count: 2))
         XCTAssertEqual(AppModel.harnessOverviewLine(.failed(count: 1)), "1 coding-agent copy failed its publisher check.")
-        XCTAssertEqual(AppModel.harnessOverviewLine(.baselineChanged(count: 2)), "2 skills or agents changed since you last reviewed them.")
+        XCTAssertEqual(AppModel.harnessOverviewLine(.baselineChanged(count: 2)), "2 skills or agents changed since your last review.")
+        XCTAssertEqual(AppModel.harnessOverviewLine(.baselineChanged(count: 1)), "1 skill or agent changed since your last review.")
     }
 
     func testOverviewCalmWithoutAttention() {

@@ -56,6 +56,7 @@ final class HarnessServiceTests: XCTestCase {
         let second = await try service().check(online: nil, persist: true)
         XCTAssertEqual(second.baselineFindings.filter { $0.kind == .changed }.count, 1)
         XCTAssertEqual(second.newlyRisky, 1, "one item, however many rules it matches")
+        XCTAssertEqual(second.baselineFindings.first { $0.kind == .changed }?.detail, "helper changed since your last review.")
         let third = await try service().check(online: nil, persist: true)
         XCTAssertEqual(third.baselineFindings.filter { $0.kind == .changed }.count, 1, "still unreviewed")
         XCTAssertEqual(third.newlyRisky, 1)

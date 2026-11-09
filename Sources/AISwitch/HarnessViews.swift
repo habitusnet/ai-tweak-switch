@@ -63,6 +63,25 @@ enum HarnessPresentation {
         }
     }
 
+    struct FoldedFindings { let title: String; let findings: [BaselineFinding] }
+
+    /// What needs reading leads: new, changed and removed items, then pattern matches. Duplicates and name
+    /// conflicts, which a plugin cache produces in bulk, fold into one collapsed line each.
+    static func baselineSections(_ findings: [BaselineFinding]) -> (lead: [BaselineFinding], folded: [FoldedFindings]) {
+        let leadOrder: [BaselineFindingKind] = [.new, .changed, .removed, .looksRisky]
+        let lead = leadOrder.flatMap { kind in findings.filter { $0.kind == kind } }
+        let folded = [(BaselineFindingKind.duplicate, "Installed in more than one place"), (.sameNameDifferentContent, "Same name, different content")]
+            .compactMap { kind, title -> FoldedFindings? in
+                let matching = findings.filter { $0.kind == kind }
+                return matching.isEmpty ? nil : FoldedFindings(title: "\(title) (\(matching.count))", findings: matching)
+            }
+        return (lead, folded)
+    }
+
+    static func capturedLine(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "item" : "items") captured. AI Switch keeps a redacted copy as a baseline; each coding agent keeps using its own files."
+    }
+
     static func kindLabel(_ kind: ExtensionKind) -> String {
         switch kind {
         case .skill: return "Skill"
@@ -162,7 +181,7 @@ struct HarnessesView: View {
         let items = Dictionary(result.baselineItems.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         VStack(alignment: .leading, spacing: 12) {
             Text("Skills & agents").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            Text("\(result.baselineItems.count) items captured. AI Switch keeps a redacted copy as a baseline; each coding agent keeps using its own files.")
+            Text(HarnessPresentation.capturedLine(result.baselineItems.count))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if result.baselineFindings.isEmpty {
                 Text("Nothing changed, nothing is duplicated, and no pattern rule matched.").foregroundStyle(.secondary)
@@ -177,16 +196,12 @@ struct HarnessesView: View {
                                                           : "Recovery storage isn't writable, so the review can't be saved.")
                 }
             }
-            ForEach(Array(result.baselineFindings.enumerated()), id: \.offset) { _, finding in
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(finding.detail, systemImage: finding.kind == .looksRisky ? "exclamationmark.triangle" : "doc.text.magnifyingglass")
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let item = finding.itemIDs.first.flatMap({ items[$0] }) {
-                        Text("\(HarnessPresentation.kindLabel(item.kind)) · \(item.placeLabel)\(item.linkTargetLabel.map { " → \($0)" } ?? "")")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if finding.kind == .changed, let before = result.changedFrom[item.id] {
-                            DisclosureGroup("Show changes") { diffView(before: before, after: item) }
-                        }
+            let sections = HarnessPresentation.baselineSections(result.baselineFindings)
+            ForEach(Array(sections.lead.enumerated()), id: \.offset) { _, finding in findingRow(finding, items: items, result: result) }
+            ForEach(sections.folded, id: \.title) { group in
+                DisclosureGroup(group.title) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(Array(group.findings.enumerated()), id: \.offset) { _, finding in findingRow(finding, items: items, result: result) }
                     }
                 }
             }
@@ -201,6 +216,20 @@ struct HarnessesView: View {
             }
             Text("A \"worth reading\" flag means a pattern matched, not that the item is harmful. AI Switch never edits, disables or removes a skill or agent.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func findingRow(_ finding: BaselineFinding, items: [String: BaselineItem], result: HarnessCheckResult) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(finding.detail, systemImage: finding.kind == .looksRisky ? "exclamationmark.triangle" : "doc.text.magnifyingglass")
+                .fixedSize(horizontal: false, vertical: true)
+            if let item = finding.itemIDs.first.flatMap({ items[$0] }) {
+                Text("\(HarnessPresentation.kindLabel(item.kind)) · \(item.placeLabel)\(item.linkTargetLabel.map { " → \($0)" } ?? "")")
+                    .font(.caption).foregroundStyle(.secondary)
+                if finding.kind == .changed, let before = result.changedFrom[item.id] {
+                    DisclosureGroup("Show changes") { diffView(before: before, after: item) }
+                }
+            }
         }
     }
 
