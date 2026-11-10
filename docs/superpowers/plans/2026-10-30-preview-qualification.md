@@ -433,10 +433,10 @@ Added by the owner on 2026-11-10: the project website is part of the release pla
 - Create: `site/` (static pages and assets), `.github/workflows/pages.yml` (deploys `site/` to GitHub Pages)
 - Modify: `README.md` (link to the site), `docs/DECISIONS.md` (record the domain and hosting choices)
 
-**Owner decisions before Step 2:**
-- Domain: a custom domain the owner supplies, or the default `habitusnet.github.io/ai-tweak-switch`.
-- Where the DMG is downloaded from. GitHub Release assets are public only once the repository is public. With the repository private, the DMG needs another public host. A DMG committed to the site is not acceptable.
-- Whether the organization's GitHub plan allows Pages from a private repository. The site itself is always public.
+**Owner decisions (2026-11-10, may change later):**
+- Domain: the free default, `https://habitusnet.github.io/ai-tweak-switch/`.
+- DMG download: the GitHub Release for the version. Release assets are downloadable only from a public repository, so the repository must be public before the download link goes live (Task 18 Step 3).
+- Pages from a private repository needs a paid GitHub plan. If the plan doesn't allow it, the preview deploy in Step 4 waits until the repository is public.
 
 **Defaults (Claude's calls, to confirm in Step 1):**
 - Static HTML and CSS built by hand, readable without JavaScript, following the app's design language in `docs/DESIGN.md`, with light and dark appearance.
@@ -477,9 +477,9 @@ The Task 17A website provides the support, privacy, and download destinations. V
 
 Archive the previous destination artifact and make the validated DMG public only with explicit owner approval.
 
-- [ ] **Step 3: Optional repository visibility**
+- [ ] **Step 3: Repository visibility**
 
-Change repository visibility only with separate owner approval; a public download page makes this optional.
+Required: the DMG is downloaded from the GitHub Release, which is public only once the repository is. Change visibility only with separate owner approval, then turn on private vulnerability reporting and secret scanning (dismiss the `ghp_abcd…` test fixture as used in tests).
 
 - [ ] **Step 4: Announce**
 
