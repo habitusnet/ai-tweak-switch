@@ -1,6 +1,6 @@
 # Changelog
 
-User-facing changes by version. Evidence for each build is in [VALIDATION.md](VALIDATION.md); accepted product decisions are in [DECISIONS.md](DECISIONS.md).
+User-facing changes by version. Evidence for each build is in [VALIDATION.md](docs/VALIDATION.md); accepted product decisions are in [DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
 
@@ -95,4 +95,4 @@ Upgrading: older builds may refuse history containing Cancelled. Keep the newer 
 
 ## Before 0.3.0
 
-The original menu-bar utility (2026-10-13) and the 0.2.x hardening and polish passes; see [HARDENING.md](HARDENING.md) and [POLISH.md](POLISH.md).
+The original menu-bar utility (2026-10-13) and the 0.2.x hardening and polish passes; see [HARDENING.md](docs/HARDENING.md) and [POLISH.md](docs/POLISH.md).

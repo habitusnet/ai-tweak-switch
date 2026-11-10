@@ -4,3 +4,7 @@ build/
 .DS_Store
 .impeccable/
 .worktrees/
+
+# Local tool state
+.claude/
+.gstack/
