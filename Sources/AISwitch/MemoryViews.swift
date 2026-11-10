@@ -56,6 +56,9 @@ struct MemoryMapView: View {
                 Text("Memory").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 if let snapshot = model.snapshot {
                     Text("Sampled \(snapshot.date.formatted(date: .omitted, time: .standard))").font(.caption).foregroundStyle(.secondary)
+                    if let helpers = AppModel.helperSampleCaption(snapshot) {
+                        Text(helpers).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 12)
                 if let pressure = model.snapshot?.pressure {

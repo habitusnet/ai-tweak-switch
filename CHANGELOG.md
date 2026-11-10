@@ -4,6 +4,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](VA
 
 ## Unreleased
 
+- In Advanced, memory for system-owned helpers is now measured when Advanced comes on screen and when you choose Refresh, instead of every 15 seconds. Each measurement runs `top`, which takes about 0.8 seconds of CPU. Between measurements the last value is kept for the same process, and the Memory heading says when helpers were last sampled. Readings still refresh every 5 seconds in Standard, every 15 seconds in Advanced, and every 30 seconds with the window closed.
 - With the window open, an automatic refresh whose readings haven't changed now redraws the window once instead of four times. Measured idle CPU with the window open in Standard fell from 2.1% to 0.9% of one core, and in Advanced from 1.2% to 0.5% (not counting the separate memory helper).
 - When nothing is pending, Overview now says "Nothing needs your attention" instead of showing "Your next step" with a Review Privacy button. The map keeps a single link to Privacy.
 - History now starts with what needs your review, then the records (or the empty state). The note on how restoring works follows the records, behind a disclosure in Standard, and Preview Diagnostic Export and Clear Resolved History move to the end.

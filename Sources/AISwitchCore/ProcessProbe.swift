@@ -19,7 +19,7 @@ public struct ProcInfo: Identifiable, Sendable, Equatable {
 public enum ProcessProbe {
     /// Every running process in the catalog.
     /// Processes owned by system users (e.g. _modelmanagerd) refuse proc_pid_rusage; their footprint
-    /// is read from top(1), which is allowed to see it. One top sample costs about 0.45 s of CPU on
+    /// is read from top(1), which is allowed to see it. One top sample costs about 0.8 s of CPU on
     /// macOS 27, so callers that show no helper memory pass `systemFootprints: false`.
     public static func snapshot(systemFootprints: Bool = true) -> [ProcInfo] {
         let found: [(pid_t, String, Feature, UInt64?, ProcessIdentity?)] = allPids().compactMap { pid in

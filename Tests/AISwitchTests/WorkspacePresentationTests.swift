@@ -37,6 +37,29 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertEqual(published, 1, "only the new snapshot should publish")
     }
 
+    /// top(1) costs ~0.8 s of CPU per run, so helper memory is sampled on demand (qualification B12.2b).
+    func testHelperMemoryIsSampledOnlyOnDemand() {
+        XCTAssertFalse(AppModel.samplesHelperMemory(measuring: false, wasMeasuring: false, userInitiated: true, hasHelperSample: false))
+        XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: false, hasHelperSample: false), "no sample yet")
+        XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: false, userInitiated: false, hasHelperSample: true), "Advanced came on screen")
+        XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: true, hasHelperSample: true), "Refresh")
+        XCTAssertFalse(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: false, hasHelperSample: true), "periodic tick")
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: true, advanced: false), 5)
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: true, advanced: true), 15, "Advanced redraws more per refresh")
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: false, advanced: true), 30)
+    }
+
+    func testHelperSampleTimeIsShownWhenOlderThanTheSnapshot() {
+        var value = Self.snapshot
+        XCTAssertNil(AppModel.helperSampleCaption(value), "no helper sample")
+        value.helperFootprintsDate = value.date
+        XCTAssertNil(AppModel.helperSampleCaption(value), "sampled with this snapshot")
+        value.helperFootprintsDate = value.date.addingTimeInterval(-60)
+        let caption = AppModel.helperSampleCaption(value)
+        XCTAssertTrue(caption?.hasPrefix("Helpers sampled ") ?? false)
+        XCTAssertTrue(caption?.hasSuffix("; Refresh samples again") ?? false)
+    }
+
     func testFullReachPreservesUnknownWarningAndDormantActivity() {
         var state = Self.exposure
         state.siri = nil

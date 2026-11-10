@@ -85,7 +85,7 @@ struct WorkspaceView: View {
             .navigationTitle(model.section.rawValue)
             .toolbar {
                 ToolbarItem {
-                    Button { model.refresh() } label: { Label("Refresh readings", systemImage: "arrow.clockwise") }
+                    Button { model.refresh(userInitiated: true) } label: { Label("Refresh readings", systemImage: "arrow.clockwise") }
                         // Stays enabled: a request during an automatic refresh is queued, so the button never blinks off.
                         .help("Refresh system observations")
                 }
