@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelligence background activity, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha (version in `build.sh` Info.plist). Development and CI compile with a macOS 14 floor; packaged preview artifacts require macOS 27.0 or later on Apple silicon. Local inference requires Apple silicon and Metal; the runtime keeps monitoring available on other architectures, but broader hardware/OS support remains unqualified.
 
-Read `AGENTS.md` for repository guidelines, coding style, testing, and system boundaries. Both files describe the current working-tree implementation; check `git status` before assuming it is all committed, and keep shared facts consistent. The AGENTS hash in earlier `VALIDATION.md` entries identifies the version preserved during those runs, not a permanent prohibition on updating it.
+Read `AGENTS.md` for repository guidelines, coding style, testing, and system boundaries. Both files describe the current working-tree implementation; check `git status` before assuming it is all committed, and keep shared facts consistent. The AGENTS hash in earlier `docs/VALIDATION.md` entries identifies the version preserved during those runs, not a permanent prohibition on updating it.
 
 ## Commands
 
-Requires Swift 6.3+ with Swift 5 language mode and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain` if `xcrun metal` is missing). `VALIDATION.md` records qualification runs on Xcode 27 / Swift 6.4; this is not a claim of complete platform qualification.
+Requires Swift 6.3+ with Swift 5 language mode and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain` if `xcrun metal` is missing). `docs/VALIDATION.md` records qualification runs on Xcode 27 / Swift 6.4; this is not a claim of complete platform qualification.
 
 - `swift build` / `swift test` — development targets and full XCTest run (both test targets).
 - `swift test --filter SafetyTests.testReclamationRejectsStaleAndUncataloguedTargetsWithoutSignalling` — single test. Suites: `CoreTests`, `SafetyTests`, `HardeningTests`, `ExposureMapTests`, `ConfirmedSettingsTests` (AISwitchCoreTests); `AppModelTests`, `WorkloadTests`, `PerspectiveTests`, `PreferenceMigrationTests`, `GuidedReviewTests`, and the workspace suites in `WorkspaceLayoutTests.swift` (AISwitchTests).
@@ -56,14 +56,14 @@ Confirmed answers (`confirmed-settings.json`, same `AppDataFile` protections) re
 
 ## Rules that are easy to violate
 
-- Exposure-map sources are read-only and mostly undocumented; an unreadable source stays Unknown. Profile blocks count only when a restriction key is forced to `false`. Do not adopt write or deletion paths from comparable tools (see `EXPOSURE_MAP.md`).
+- Exposure-map sources are read-only and mostly undocumented; an unreadable source stays Unknown. Profile blocks count only when a restriction key is forced to `false`. Do not adopt write or deletion paths from comparable tools (see `docs/EXPOSURE_MAP.md`).
 - Apple Intelligence opt-in (`com.apple.CloudSubscriptionFeatures.optIn`) is read-only and undocumented; keep `nil` as "Unknown", never coerce to Off. Siri is the only writable OS preference exposed by `SystemSettings`; app preferences and login registration are separate controls.
 - Reclamation is limited to `Catalog.reclaimable`, same-UID, SIGTERM, with fresh PID/name/start-time/UID checks. No elevated/admin execution path exists. `adminKillCommand` is compiled into the core module but called only by tests; it accepts only positive numeric PIDs and must not be treated as an authorized administrator execution path. Never delete SIP-protected model assets or add an arbitrary shell executor.
 - Preserve uncertainty everywhere: unavailable readings, Unknown permission states, "requested" vs. proven outcomes. UI copy deliberately avoids claiming functional or performance effects.
 - `Catalog.swift` records process names from macOS 27.0.1; recheck after OS updates.
-- Harness checks never run a program they find, read a credential, or store a secret value. Baseline text never leaves `harness-baseline/`. "Verified by publisher" requires the catalogue's expected team or the publisher's own records, and team IDs come only from evidence (`THIRD_PARTY_FACTS.md`). Online checks are opt-in and limited to the disclosed hosts. See AGENTS.md, "Harness integrity and the skills baseline".
+- Harness checks never run a program they find, read a credential, or store a secret value. Baseline text never leaves `harness-baseline/`. "Verified by publisher" requires the catalogue's expected team or the publisher's own records, and team IDs come only from evidence (`docs/THIRD_PARTY_FACTS.md`). Online checks are opt-in and limited to the disclosed hosts. See AGENTS.md, "Harness integrity and the skills baseline".
 - Model imports are user-owned and never removed by app cleanup; only app-downloaded models with an ownership receipt are.
 
 ## Project documents
 
-`DECISIONS.md` holds the accepted product decisions (they override `PRD.md` and other planning docs). `IMPLEMENTATION_PLAN.md` tracks implemented behavior and remaining gates; `VALIDATION.md`, `HARDENING.md`, `POLISH.md` record verification evidence; `DESIGN.md` is the native design system; `EXPOSURE_MAP.md` is the brief and evidence for the exposure map. Per `DECISIONS.md`, track implemented behavior and remaining gates in `IMPLEMENTATION_PLAN.md` rather than reopening accepted choices.
+`docs/DECISIONS.md` holds the accepted product decisions (they override `docs/PRD.md` and other planning docs). `docs/IMPLEMENTATION_PLAN.md` tracks implemented behavior and remaining gates; `docs/VALIDATION.md`, `docs/HARDENING.md`, `docs/POLISH.md` record verification evidence; `docs/DESIGN.md` is the native design system; `docs/EXPOSURE_MAP.md` is the brief and evidence for the exposure map. Per `docs/DECISIONS.md`, track implemented behavior and remaining gates in `docs/IMPLEMENTATION_PLAN.md` rather than reopening accepted choices.

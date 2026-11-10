@@ -40,7 +40,7 @@ public struct HarnessEntry: Codable, Sendable, Identifiable {
     public let extensionSources: [ExtensionSource]
 }
 
-/// The pinned list of coding-agent harnesses AI Switch knows. Facts and their sources: THIRD_PARTY_FACTS.md.
+/// The pinned list of coding-agent harnesses AI Switch knows. Facts and their sources: docs/THIRD_PARTY_FACTS.md.
 public struct HarnessCatalogue: Codable, Sendable {
     public let version: Int
     public let oneOffRunnerRoots: [String]

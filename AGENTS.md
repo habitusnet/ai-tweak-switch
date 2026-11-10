@@ -91,8 +91,8 @@ The runner packages `AISwitchSmoke` with the release app's exact resources and c
 - Match existing Swift style: four-space indentation, same-line opening braces, `UpperCamelCase` types, `lowerCamelCase` members, and descriptive filenames such as `ProcessProbe.swift`.
 - Preserve actor isolation and `Sendable` boundaries. Keep shared UI state in `AppModel`; do not move blocking file, process, or preference work onto the UI actor.
 - Use `///` documentation for platform assumptions and non-obvious behavior. Avoid comments that merely restate code.
-- Follow the existing native SwiftUI controls, semantic state text, and accessibility patterns in `DESIGN.md`. Do not replace Unknown with Off, a requested signal with a proven exit, or a preference readback with a functional/performance guarantee.
-- Record user-facing changes in `CHANGELOG.md`. Update implementation status and remaining evidence gates in `IMPLEMENTATION_PLAN.md`; do not reopen choices already accepted in `DECISIONS.md`.
+- Follow the existing native SwiftUI controls, semantic state text, and accessibility patterns in `docs/DESIGN.md`. Do not replace Unknown with Off, a requested signal with a proven exit, or a preference readback with a functional/performance guarantee.
+- Record user-facing changes in `CHANGELOG.md`. Update implementation status and remaining evidence gates in `docs/IMPLEMENTATION_PLAN.md`; do not reopen choices already accepted in `docs/DECISIONS.md`.
 - Use concise, descriptive commit subjects. Pull requests should explain the change, list validation commands and results, link relevant issues, and include screenshots for UI changes. Review tracked and untracked files so source, tests, and documentation land together.
 
 ## System Integration, Security, and Data Boundaries
@@ -126,7 +126,7 @@ The runner packages `AISwitchSmoke` with the release app's exact resources and c
 ### Harness integrity and the skills baseline
 
 - `Sources/AISwitchCore/Harness/` checks coding-agent harnesses. It never runs a program it finds: versions come from `package.json`, `Info.plist`, or the install folder name. Signatures are read with `SecStaticCode`, and the only subprocess is `/usr/bin/tar`, in the opt-in npm comparison.
-- **Evidence levels.** A copy reads "Verified by publisher" only with a valid signature from the catalogue's expected team (`Resources/Harnesses.json`; each team ID has a source in `THIRD_PARTY_FACTS.md`), or with a match against the publisher's own records when online checks are on. Never fill in a team ID from memory. No copy says "safe". Where the publisher always signs (its own installer, a Homebrew cask, an app bundle), a copy of a harness with an expected team but no team signature (unsigned or ad-hoc) reads Failed. Elsewhere, such as Homebrew formula bottles, which are ad-hoc, it reads as no publisher signature.
+- **Evidence levels.** A copy reads "Verified by publisher" only with a valid signature from the catalogue's expected team (`Resources/Harnesses.json`; each team ID has a source in `docs/THIRD_PARTY_FACTS.md`), or with a match against the publisher's own records when online checks are on. Never fill in a team ID from memory. No copy says "safe". Where the publisher always signs (its own installer, a Homebrew cask, an app bundle), a copy of a harness with an expected team but no team signature (unsigned or ad-hoc) reads Failed. Elsewhere, such as Homebrew formula bottles, which are ad-hoc, it reads as no publisher signature.
 - **App data next to the journal.** The data is `harness-records.json`, the `harness-baseline/` folder (0700, one `AppDataFile` per harness), `harness-reviewed.json` and `harness-report.json` (`HarnessIntegrity/v1`). New, changed and removed items are listed against `harness-reviewed.json`. That file is written on the first check and again on Mark as Reviewed, like the exposure baseline, so a change stays listed until reviewed. A folder that exists but can't be read keeps its earlier items. It is never read as removed. It is written only while recovery storage is writable. Unreadable files are reported and never overwritten. A check creates no operation record.
 - **Baseline text stays local.** Captured skill and agent text never enters the journal, logs, the report or the diagnostic export, which carries counts only. Settings files keep only hook and MCP entries, with env values, header values, URL userinfo and queries, and credential-shaped strings replaced by `<redacted>`.
 - **Network.** Online checks are off by default (`harnessOnlineChecks`). When on, they contact only the hosts `OnlineVerifier.disclosure` lists. A redirect to any other host stops the check.
@@ -153,15 +153,15 @@ SIGNING_IDENTITY=x NOTARY_PROFILE=y ./scripts/make-dmg.sh
 
 Neither refusal may leave `build/dmg-staging` or `build/*.dmg`, and neither may reach signing or network activity. The credentialed release flow remains subject to the explicit owner-approval gates in `docs/superpowers/plans/2026-10-30-preview-qualification.md`; signing, notarization, and DMG creation are not ordinary validation commands.
 
-Distribution is direct with manual signed updates; there is no automatic updater. Notarized local output still requires downloaded/quarantined-copy launch validation before public distribution. Broader OS/hardware, permission failure, accessibility, lifecycle, and performance qualification remain explicit release gates. Consult `README.md`, `IMPLEMENTATION_PLAN.md`, and `VALIDATION.md` rather than treating a successful build or smoke run as public-release approval.
+Distribution is direct with manual signed updates; there is no automatic updater. Notarized local output still requires downloaded/quarantined-copy launch validation before public distribution. Broader OS/hardware, permission failure, accessibility, lifecycle, and performance qualification remain explicit release gates. Consult `README.md`, `docs/IMPLEMENTATION_PLAN.md`, and `docs/VALIDATION.md` rather than treating a successful build or smoke run as public-release approval.
 
 ## Project Documents
 
 - `README.md`: product behavior, setup, data/recovery semantics, and release status.
-- `DECISIONS.md`: accepted product decisions; supersedes conflicting proposals in `PRD.md` and other planning documents.
-- `IMPLEMENTATION_PLAN.md`: implemented behavior, current work, and remaining evidence gates.
+- `docs/DECISIONS.md`: accepted product decisions; supersedes conflicting proposals in `docs/PRD.md` and other planning documents.
+- `docs/IMPLEMENTATION_PLAN.md`: implemented behavior, current work, and remaining evidence gates.
 - `CHANGELOG.md`: user-facing changes by version.
-- `VALIDATION.md`: chronological verification evidence and unverified areas. `HARDENING.md` and `POLISH.md` contain earlier hardening evidence.
-- `DESIGN.md`: native interface system; `EXPOSURE_MAP.md` and `docs/designs/` contain exposure/settings-map direction and evidence.
+- `docs/VALIDATION.md`: chronological verification evidence and unverified areas. `docs/HARDENING.md` and `docs/POLISH.md` contain earlier hardening evidence.
+- `docs/DESIGN.md`: native interface system; `docs/EXPOSURE_MAP.md` and `docs/designs/` contain exposure/settings-map direction and evidence.
 
 Historical validation entries may name an AGENTS hash to identify the guidance preserved during that run; it is not a prohibition on updating this file.
