@@ -1,6 +1,7 @@
 @testable import AISwitch
 @testable import AISwitchCore
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 
@@ -15,6 +16,48 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertTrue(model.canWrite)
         XCTAssertNotNil(model.exposureBaseline)
         XCTAssertNil(model.exposureBaselineProblem, "Recovery initialization must not appear as a storage failure")
+    }
+
+    /// Every published change re-lays out the window; an idle refresh with unchanged readings must publish
+    /// only the new snapshot (qualification B12.2: visible idle CPU).
+    func testIdleRefreshWithUnchangedReadingsPublishesOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureSnapshot: { _ in Self.snapshot }, captureExposure: { _ in Self.exposure })
+        model.refresh()
+        try await wait { model.canWrite && !model.refreshing && model.exposure != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        var published = 0
+        let observation = model.objectWillChange.sink { published += 1 }
+        defer { observation.cancel() }
+        model.refresh()
+        try await wait { !model.refreshing }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(published, 1, "only the new snapshot should publish")
+    }
+
+    /// top(1) costs ~0.8 s of CPU per run, so helper memory is sampled on demand (qualification B12.2b).
+    func testHelperMemoryIsSampledOnlyOnDemand() {
+        XCTAssertFalse(AppModel.samplesHelperMemory(measuring: false, wasMeasuring: false, userInitiated: true, hasHelperSample: false))
+        XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: false, hasHelperSample: false), "no sample yet")
+        XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: false, userInitiated: false, hasHelperSample: true), "Advanced came on screen")
+        XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: true, hasHelperSample: true), "Refresh")
+        XCTAssertFalse(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: false, hasHelperSample: true), "periodic tick")
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: true, advanced: false), 5)
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: true, advanced: true), 15, "Advanced redraws more per refresh")
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: false, advanced: true), 30)
+    }
+
+    func testHelperSampleTimeIsShownWhenOlderThanTheSnapshot() {
+        var value = Self.snapshot
+        XCTAssertNil(AppModel.helperSampleCaption(value), "no helper sample")
+        value.helperFootprintsDate = value.date
+        XCTAssertNil(AppModel.helperSampleCaption(value), "sampled with this snapshot")
+        value.helperFootprintsDate = value.date.addingTimeInterval(-60)
+        let caption = AppModel.helperSampleCaption(value)
+        XCTAssertTrue(caption?.hasPrefix("Helpers sampled ") ?? false)
+        XCTAssertTrue(caption?.hasSuffix("; Refresh samples again") ?? false)
     }
 
     func testFullReachPreservesUnknownWarningAndDormantActivity() {
