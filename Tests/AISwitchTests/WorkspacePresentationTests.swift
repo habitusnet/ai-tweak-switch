@@ -44,8 +44,9 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: false, userInitiated: false, hasHelperSample: true), "Advanced came on screen")
         XCTAssertTrue(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: true, hasHelperSample: true), "Refresh")
         XCTAssertFalse(AppModel.samplesHelperMemory(measuring: true, wasMeasuring: true, userInitiated: false, hasHelperSample: true), "periodic tick")
-        XCTAssertEqual(AppModel.refreshInterval(onScreen: true), 5)
-        XCTAssertEqual(AppModel.refreshInterval(onScreen: false), 30)
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: true, advanced: false), 5)
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: true, advanced: true), 15, "Advanced redraws more per refresh")
+        XCTAssertEqual(AppModel.refreshInterval(onScreen: false, advanced: true), 30)
     }
 
     func testHelperSampleTimeIsShownWhenOlderThanTheSnapshot() {

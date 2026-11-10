@@ -37,7 +37,7 @@ SwiftPM defines two libraries, two executables, and two test targets:
 
 `AppModel` orchestrates shared state and injects the runtime, journal directory, defaults, snapshot/exposure capture, resource capture, and login registration for tests. Blocking system calls run off the main actor, commonly with `Task.detached`; journal and runtime operations use actors/asynchronous APIs. UI state belongs on `@MainActor`; reusable system behavior belongs in Core, and inference-specific behavior belongs in Inference.
 
-Monitoring refreshes every 5 seconds while visible and every 30 seconds while hidden, for warnings. The relatively expensive `top` fallback (about 0.8 s of CPU per run) runs only when Advanced helper memory comes on screen, when no helper sample exists, and on Refresh. Periodic refreshes keep the last helper sample for the same PID and identity, labelled with its own time. Each refresh publishes once; an unchanged reading is not republished, because every publish re-lays out the window. Missing, partial, unmeasured, and unavailable readings must remain distinct.
+Monitoring refreshes every 5 seconds while visible (15 seconds in Advanced, whose window lays out more per refresh) and every 30 seconds while hidden, for warnings. The relatively expensive `top` fallback (about 0.8 s of CPU per run) runs only when Advanced helper memory comes on screen, when no helper sample exists, and on Refresh. Periodic refreshes keep the last helper sample for the same PID and identity, labelled with its own time. Each refresh publishes once; an unchanged reading is not republished, because every publish re-lays out the window. Missing, partial, unmeasured, and unavailable readings must remain distinct.
 
 ## Build and Run
 

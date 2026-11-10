@@ -341,7 +341,7 @@ final class AppModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                let interval = Self.refreshInterval(onScreen: self.onScreen)
+                let interval = Self.refreshInterval(onScreen: self.onScreen, advanced: self.perspective == .advanced)
                 if Date().timeIntervalSince(self.snapshot?.date ?? .distantPast) >= interval - 1 { self.refresh() }
                 if Date().timeIntervalSince(self.lastPermissionCheck) >= 30 { self.refreshPermissions() }
                 self.maintainHistory()
@@ -559,8 +559,9 @@ final class AppModel: ObservableObject {
         measuring && (userInitiated || !wasMeasuring || !hasHelperSample)
     }
 
-    /// 5 s while a window or the menu shows readings, otherwise 30 s for warnings and notifications.
-    static func refreshInterval(onScreen: Bool) -> TimeInterval { onScreen ? 5 : 30 }
+    /// 5 s while a window or the menu shows readings, 15 s in Advanced (its window lays out more per refresh:
+    /// 1.45% of one core at 5 s against 0.48% at 15 s, qualification B12.2b), otherwise 30 s for warnings.
+    static func refreshInterval(onScreen: Bool, advanced: Bool) -> TimeInterval { !onScreen ? 30 : advanced ? 15 : 5 }
 
     /// "Helpers sampled …" when the helper footprints shown are older than the snapshot; nil otherwise.
     static func helperSampleCaption(_ snapshot: SystemSnapshot) -> String? {
