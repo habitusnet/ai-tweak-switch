@@ -404,8 +404,8 @@ Restore desired Siri state first, quit, remove the app, and verify app data/mode
 ### Task 17: Close the session and publish sanitized evidence
 
 **Files:**
-- Modify: `VALIDATION.md`, `README.md`, `IMPLEMENTATION_PLAN.md`
-- Verify consistency: `CHANGELOG.md`, `DECISIONS.md`, `DESIGN.md`, `PRODUCT.md`, `PRD.md`, `AGENTS.md`, `CLAUDE.md`, `docs/designs/ai-settings-map.md`
+- Modify: `docs/VALIDATION.md`, `README.md`, `docs/IMPLEMENTATION_PLAN.md`
+- Verify consistency: `CHANGELOG.md`, `docs/DECISIONS.md`, `docs/DESIGN.md`, `docs/PRODUCT.md`, `docs/PRD.md`, `AGENTS.md`, `CLAUDE.md`, `docs/designs/ai-settings-map.md`
 
 - [ ] **Step 1: Reconcile and obtain sign-off**
 
@@ -413,33 +413,73 @@ Every change-log row has a restoration or owner-approved retained state. Reverif
 
 - [ ] **Step 2: Record public evidence**
 
-Write exact environment, commit, version/build, app/DMG checksums, notarization IDs, methods, numerical results, failures/dispositions, and Not established list into `VALIDATION.md`. Fill README version/build/date/SHA-256 and verify all spec-10 statements. No private content.
+Write exact environment, commit, version/build, app/DMG checksums, notarization IDs, methods, numerical results, failures/dispositions, and Not established list into `docs/VALIDATION.md`. Fill README version/build/date/SHA-256 and verify all spec-10 statements. No private content.
 
 - [ ] **Step 3: Consistency sweep and commit**
 
 Check all listed docs for stale support/readiness claims; update only files with actual inconsistencies and stage exactly those files. If the sweep changes additional listed docs, add those explicit paths to the commit and review the cached diff.
 
 ```bash
-git add VALIDATION.md README.md IMPLEMENTATION_PLAN.md
+git add docs/VALIDATION.md README.md docs/IMPLEMENTATION_PLAN.md
 git diff --cached --stat
 git commit -m "Record technical preview qualification evidence"
 ```
 
+### Task 17A: Build the project website
+
+Added by the owner on 2026-11-10: the project website is part of the release plan. It serves as the spec-10 download, privacy, and support destinations.
+
+**Files:**
+- Create: `site/` (static pages and assets), `.github/workflows/pages.yml` (deploys `site/` to GitHub Pages)
+- Modify: `README.md` (link to the site), `docs/DECISIONS.md` (record the domain and hosting choices)
+
+**Owner decisions (2026-11-10, may change later):**
+- Domain: the free default, `https://habitusnet.github.io/ai-tweak-switch/`.
+- DMG download: the GitHub Release for the version. Release assets are downloadable only from a public repository, so the repository must be public before the download link goes live (Task 18 Step 3).
+- Pages from a private repository needs a paid GitHub plan. If the plan doesn't allow it, the preview deploy in Step 4 waits until the repository is public.
+
+**Defaults (Claude's calls, to confirm in Step 1):**
+- Static HTML and CSS built by hand, readable without JavaScript, following the app's design language in `docs/DESIGN.md`, with light and dark appearance.
+- No analytics, cookies, external fonts, or CDNs, consistent with the app's no-analytics promise. Everything is served from the site itself.
+- The pages live in `site/` rather than `docs/`, because `docs/` holds the internal documents. A Pages workflow deploys `site/`.
+- The name and icon are used as `TRADEMARKS.md` describes.
+
+- [ ] **Step 1: Agree content and structure**
+
+Brainstorm with the owner (superpowers:brainstorming), then write a short design: page list, copy outline, and screenshot list. Expected pages are Home, Download, Privacy, and Support. Owner approves before anything is built.
+
+- [ ] **Step 2: Capture screenshots**
+
+Capture from a clean demo macOS account with no personal tools, models, history, or paths. The owner checks every image by eye before it is committed. Images go in `site/` and are reused by `README.md`.
+
+- [ ] **Step 3: Build the site**
+
+- **Home:** what AI Switch does in Standard and Advanced, what it won't do, screenshots, and Technical Preview status.
+- **Download:** requirements and the qualified environment, version, build, release date, SHA-256, manual update steps, and Gatekeeper first-launch notes, all copied from the Task 17 record.
+- **Privacy:** what the app stores and where, what leaves the Mac (model downloads and opt-in harness checks only), and that the site itself collects nothing.
+- **Support:** GitHub issues, `SECURITY.md` for vulnerabilities, recovery and uninstall guidance, and known limitations.
+
+Keyboard and VoiceOver navigation work. The pages read correctly at phone width. Every link resolves. Nothing the site says goes beyond `docs/VALIDATION.md`.
+
+- [ ] **Step 4: Deploy a preview**
+
+Deploy only with explicit owner approval. Verify HTTPS, the custom domain if one was chosen, and that every spec-10 statement is present. The download link stays disabled until Task 18 Step 2.
+
 ### Task 18: Complete external publication gates
 
-**Files:** none unless the owner asks for public web content in this repository.
+**Files:** none; the website is built in Task 17A.
 
 - [ ] **Step 1: Destinations**
 
-Owner supplies support, privacy, and download destinations. Verify they are reachable and show the approved requirements, version/date, checksum, limitations, manual update, and recovery/uninstall guidance.
+The Task 17A website provides the support, privacy, and download destinations. Verify they are reachable and show the approved requirements, version/date, checksum, limitations, manual update, and recovery/uninstall guidance.
 
 - [ ] **Step 2: Publish the staged download**
 
 Archive the previous destination artifact and make the validated DMG public only with explicit owner approval.
 
-- [ ] **Step 3: Optional repository visibility**
+- [ ] **Step 3: Repository visibility**
 
-Change repository visibility only with separate owner approval; a public download page makes this optional.
+Required: the DMG is downloaded from the GitHub Release, which is public only once the repository is. Change visibility only with separate owner approval, then turn on private vulnerability reporting and secret scanning (dismiss the `ghp_abcd…` test fixture as used in tests).
 
 - [ ] **Step 4: Announce**
 
