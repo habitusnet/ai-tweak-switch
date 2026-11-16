@@ -2,20 +2,17 @@
   "schemaVersion": 2,
   "generatedAt": "2026-11-16T00:00:00Z",
   "title": "Design System: AI Switch website",
-  "scope": "Website in site/ only. The macOS app's system is docs/DESIGN.md with .impeccable/design.json.",
+  "scope": "Website in site/ only. The macOS app's system is docs/DESIGN.md.",
   "extensions": {
     "colorMeta": {
-      "cotton":   { "role": "neutral", "displayName": "Stockroom Cotton", "canonical": "#F7F7F4", "dark": "#121212" },
-      "plate":    { "role": "neutral", "displayName": "Plate White", "canonical": "#FFFFFF", "dark": "#1B1B1A" },
-      "ink":      { "role": "neutral", "displayName": "Nylon Ink", "canonical": "#111111", "dark": "#F2F2EE" },
-      "ink-2":    { "role": "neutral", "displayName": "Worn Ink", "canonical": "#3D3D3A", "dark": "#C4C4BE" },
-      "rule":     { "role": "neutral", "displayName": "Rule", "canonical": "#111111", "dark": "#F2F2EE" },
-      "tag":      { "role": "primary", "displayName": "Safety Tag Orange", "canonical": "#FF6A13", "dark": "#FF6A13" },
-      "tag-ink":  { "role": "neutral", "displayName": "Ink on Tag", "canonical": "#111111", "dark": "#111111" },
-      "stripe-a": { "role": "neutral", "displayName": "Hazard Dark", "canonical": "#111111", "dark": "#F2F2EE" },
-      "stripe-b": { "role": "neutral", "displayName": "Hazard Light", "canonical": "#F7F7F4", "dark": "#121212" },
-      "blocked":  { "role": "neutral", "displayName": "Blocked Grey", "canonical": "#E4E4DE", "dark": "#2A2A28" },
-      "focus":    { "role": "primary", "displayName": "Focus Orange", "canonical": "#FF6A13", "dark": "#FF6A13" }
+      "accent":      { "role": "primary", "displayName": "System Blue", "canonical": "#0071E3", "dark": "#0071E3", "note": "White text stays at 4.7:1 in both themes." },
+      "accent-text": { "role": "primary", "displayName": "Link Blue", "canonical": "#0066CC", "dark": "#3B9CFF" },
+      "on-accent":   { "role": "neutral", "displayName": "On Accent", "canonical": "#FFFFFF", "dark": "#FFFFFF" },
+      "bg":          { "role": "neutral", "displayName": "Page", "canonical": "#FFFFFF", "dark": "#000000" },
+      "bg-alt":      { "role": "neutral", "displayName": "Band Grey", "canonical": "#F5F5F7", "dark": "#161617" },
+      "text":        { "role": "neutral", "displayName": "Ink", "canonical": "#1D1D1F", "dark": "#F5F5F7" },
+      "text-2":      { "role": "neutral", "displayName": "Secondary Ink", "canonical": "#6E6E73", "dark": "#A1A1A6" },
+      "line":        { "role": "neutral", "displayName": "Hairline", "canonical": "#D2D2D7", "dark": "#424245" }
     },
     "themeSelection": {
       "auto": "@media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) { dark values } }",
@@ -24,152 +21,132 @@
       "note": "No page sets data-theme; it is an override hook only (no scripts)."
     },
     "typographyMeta": {
-      "display":        { "displayName": "Display", "purpose": "Home hero h1 only; uppercase; nowrap from 900px." },
-      "headline-page":  { "displayName": "Page headline", "purpose": "Inner-page h1, uppercase." },
-      "headline-close": { "displayName": "Close headline", "purpose": "Home closing call on the inverted band, max 14ch." },
-      "headline":       { "displayName": "Headline", "purpose": "Home section h2, uppercase, max 16ch." },
-      "title":          { "displayName": "Title", "purpose": "Inner-page h2 under a 3px rule; door h3 uses clamp(30px, 3.4vw, 48px)." },
-      "title-plate":    { "displayName": "Plate name", "purpose": "Setting name on a plate; 21px below 480px." },
-      "title-reading":  { "displayName": "Reading title", "purpose": "Inner-page h3 questions." },
-      "lede":           { "displayName": "Lede", "purpose": "Home lede, max 56ch, key sentence at 800." },
-      "body":           { "displayName": "Body", "purpose": "Reading prose at the 66ch measure; 17px below 720px." },
-      "small":          { "displayName": "Small", "purpose": "Plate notes, example notes, footer." },
-      "label":          { "displayName": "Label", "purpose": "Uppercase key terms, reach states, fact terms." },
-      "label-state":    { "displayName": "State label", "purpose": "Quoted plate state (ON, BLOCKED); 14px below 480px." },
-      "nav":            { "displayName": "Nav", "purpose": "Quoted header links and chips; 13px at .02em below 480px." },
-      "button":         { "displayName": "Button", "purpose": "Uppercase button label." },
-      "mono":           { "displayName": "Mono", "purpose": "Paths and commands in code and pre." }
+      "display":        { "displayName": "Display", "purpose": "Home hero h1, max 16ch, centred." },
+      "headline-close": { "displayName": "Close headline", "purpose": "Home closing call, max 18ch, centred." },
+      "headline-page":  { "displayName": "Page headline", "purpose": "Inner-page h1." },
+      "headline":       { "displayName": "Headline", "purpose": "Home section h2." },
+      "title":          { "displayName": "Title", "purpose": "Step h3." },
+      "title-page":     { "displayName": "Page title", "purpose": "Inner-page h2." },
+      "lede":           { "displayName": "Lede", "purpose": "Hero lede in text-2, max 40em." },
+      "body":           { "displayName": "Body", "purpose": "Running copy; 17px below 600px; prose max 62ch." },
+      "label":          { "displayName": "Label", "purpose": "Button labels." },
+      "caption":        { "displayName": "Caption", "purpose": "Figure captions, footer, example note." },
+      "mono":           { "displayName": "Mono", "purpose": "Paths and commands in code." }
     },
-    "fonts": [
-      { "family": "Anton", "src": "site/fonts/anton-latin.woff2", "weight": "400", "display": "swap", "preload": "index.html only", "license": "site/fonts/OFL-Anton.txt" },
-      { "family": "Archivo", "src": "site/fonts/archivo-latin.woff2", "weight": "400 800", "stretch": "75% 125%", "display": "swap", "license": "site/fonts/OFL-Archivo.txt" }
+    "shadows": [
+      { "name": "shot-shadow", "value": "0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28)", "dark": "0 1px 2px rgba(0, 0, 0, .6), 0 18px 48px -12px rgba(0, 0, 0, .8)", "purpose": "App captures and the recording only." },
+      { "name": "marker-lift", "value": "0 0 0 3px var(--bg-alt), 0 2px 8px rgba(0, 0, 0, .25)", "purpose": "Numbered markers on the annotated capture." }
     ],
-    "shadows": [],
-    "borders": [
-      { "name": "structure", "value": "3px solid var(--rule)", "purpose": "Plates, reach cards, status, spec, pre, doors frame, section and list top rules." },
-      { "name": "row", "value": "1px solid var(--rule)", "purpose": "Row dividers in the reading key and facts; footer rule uses currentColor." },
-      { "name": "chip", "value": "2px solid var(--rule)", "purpose": "Chips and the zip-tie outline." },
-      { "name": "off", "value": "dashed", "purpose": "Off chips and the defined (unused) unknown plate." }
-    ],
-    "patterns": [
-      { "name": "hazard-stripe", "value": "repeating-linear-gradient(45deg, var(--stripe-a) 0 14px, var(--stripe-b) 14px 28px)", "purpose": "Section cuts only, 18px tall." },
-      { "name": "blocked-stripe", "value": "repeating-linear-gradient(45deg, var(--plate) 0 12px, var(--blocked) 12px 24px)", "purpose": "Blocked plate face." },
-      { "name": "disabled-stripe", "value": "repeating-linear-gradient(45deg, transparent 0 12px, rgba(0,0,0,.08) 12px 24px)", "purpose": "Over blocked grey on the disabled download button." },
-      { "name": "rivets", "value": "four radial-gradient(circle, var(--ink) 2.5px, transparent 3px) at 7px x 7px, one per corner, inset 7px", "purpose": "Corners of plate, spec list and status panel." }
-    ],
-    "focus": { "value": "outline: 3px solid var(--focus); outline-offset: 3px", "hover": "outline: 3px solid (ink or currentColor); outline-offset: 3px on action plate and button" },
-    "motion": [
-      { "name": "tie-swing", "value": "swing 1.6s cubic-bezier(.16, 1, .3, 1) .35s both; keyframes rotate(-16deg) 0%, rotate(18deg) 55%, rotate(12deg) 100%", "purpose": "The zip-tie swings once on load; only under prefers-reduced-motion: no-preference. Resting state rotate(12deg)." }
-    ],
+    "focus": { "value": "outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px", "purpose": "All :focus-visible elements." },
+    "motion": [],
     "breakpoints": [
-      { "name": "phone", "value": "480px", "query": "max-width", "purpose": "One plate column with action plate first, tighter header and plates." },
-      { "name": "narrow", "value": "720px", "query": "max-width", "purpose": "17px body; doors, key and facts stack." },
-      { "name": "hang-h2", "value": "720px", "query": "min-width", "purpose": "Quote hang max(-.44em, 16px - gutter)." },
-      { "name": "hang-h1", "value": "900px", "query": "min-width", "purpose": "h1 hangs -.44em fully; hero and page column padding max(gutter, .44 x h1 max size + 16px); hero h1 nowrap." },
-      { "name": "tablet", "value": "1080px", "query": "max-width", "purpose": "Two plate columns; split stacks." },
-      { "name": "container", "value": "1440px", "query": "max-width of .wrap", "purpose": "Content container." }
-    ]
+      { "name": "narrow", "value": "900px", "effect": "Steps, annotated map and compare collapse to one column; even steps put text first." },
+      { "name": "small", "value": "600px", "effect": "Body 17px, nav 14px, markers 24px, facts stack." }
+    ],
+    "captures": {
+      "pixels": "2120x1480",
+      "points": "1060x740",
+      "scale": 2,
+      "themes": ["light", "dark"],
+      "source": "Clean demo macOS account, no personal data, checked by eye by the owner (docs/website/CAPTURE.md).",
+      "placeholder": "Labelled \"Screenshot to come\" at the final name and size."
+    }
   },
   "components": [
     {
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The one orange action, uppercase with a trailing arrow.",
-      "html": "<a class=\"ds-btn\" href=\"#\">See release status <svg width=\"22\" height=\"22\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><path d=\"M4 14h18M15 6l8 8-8 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"/></svg></a>",
-      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 12px; background: var(--tag, #FF6A13); color: var(--tag-ink, #111); border: 3px solid var(--tag-ink, #111); padding: 16px 24px; font-family: Archivo, -apple-system, 'Helvetica Neue', sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; } .ds-btn:hover { outline: 3px solid currentColor; outline-offset: 3px; } .ds-btn:focus-visible { outline: 3px solid var(--focus, #FF6A13); outline-offset: 3px; }"
+      "description": "The main action; accent pill with white label.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Release status</a>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: var(--accent, #0071E3); color: var(--on-accent, #FFFFFF); text-decoration: none; } .ds-btn:hover { filter: brightness(1.08); } .ds-btn:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; }"
     },
     {
-      "name": "Disabled Download",
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A lesser action; link-blue ring.",
+      "html": "<a class=\"ds-btn-secondary\" href=\"#\">Support</a>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: transparent; color: var(--accent-text, #0066CC); box-shadow: inset 0 0 0 1.5px currentColor; text-decoration: none; } .ds-btn-secondary:hover { background: color-mix(in srgb, var(--accent, #0071E3) 10%, transparent); } .ds-btn-secondary:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; }"
+    },
+    {
+      "name": "Disabled Button",
       "kind": "button",
       "refersTo": "button-disabled",
-      "description": "The unpublished download: blocked grey with a faint 45 degree stripe.",
+      "description": "An action not yet available; aria-disabled link without href.",
       "html": "<a class=\"ds-btn-disabled\" aria-disabled=\"true\" role=\"link\">Download the Technical Preview</a>",
-      "css": ".ds-btn-disabled { display: inline-flex; align-items: center; background: var(--blocked, #E4E4DE); background-image: repeating-linear-gradient(45deg, transparent 0 12px, rgba(0,0,0,.08) 12px 24px); color: var(--ink, #111); border: 3px solid var(--ink, #111); padding: 16px 24px; font-family: Archivo, -apple-system, 'Helvetica Neue', sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; cursor: not-allowed; }"
+      "css": ".ds-btn-disabled { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: var(--bg-alt, #F5F5F7); color: var(--text-2, #6E6E73); box-shadow: inset 0 0 0 1.5px var(--line, #D2D2D7); cursor: not-allowed; }"
     },
     {
-      "name": "Quoted Nav",
+      "name": "Site Navigation",
       "kind": "nav",
-      "refersTo": "nav-link",
-      "description": "Header links in generated straight quotes; current page underlined in orange.",
-      "html": "<nav class=\"ds-nav\"><a class=\"ds-q\" href=\"#\">How it works</a><a class=\"ds-q\" href=\"#\">Privacy</a><a class=\"ds-q\" href=\"#\" aria-current=\"page\">Download</a></nav>",
-      "css": ".ds-nav { display: flex; gap: 32px; flex-wrap: wrap; } .ds-nav a { color: var(--ink, #111); font-family: Archivo, -apple-system, 'Helvetica Neue', sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; padding: 6px 0; } .ds-nav a:hover { text-decoration: underline; text-decoration-color: var(--tag, #FF6A13); text-decoration-thickness: 2px; text-underline-offset: 4px; } .ds-nav a[aria-current=\"page\"] { text-decoration: underline; text-decoration-color: var(--tag, #FF6A13); text-decoration-thickness: 3px; text-underline-offset: 4px; } .ds-nav a:focus-visible { outline: 3px solid var(--focus, #FF6A13); outline-offset: 3px; } .ds-q::before, .ds-q::after { content: '\"'; }"
+      "description": "Brand left, quiet text links right; current page in text colour and 600.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-brand\" href=\"#\">AI Switch</a><ul><li><a href=\"#\">How it works</a></li><li><a href=\"#\" aria-current=\"page\">Privacy</a></li><li><a href=\"#\">Support</a></li></ul></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding-block: 16px; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; } .ds-brand { color: var(--text, #1D1D1F); font-weight: 600; font-size: 17px; text-decoration: none; } .ds-nav ul { display: flex; flex-wrap: wrap; gap: 4px 22px; list-style: none; margin: 0; padding: 0; } .ds-nav ul a { display: inline-block; padding: 8px 0; color: var(--text-2, #6E6E73); font-size: 15px; text-decoration: none; } .ds-nav ul a:hover, .ds-nav ul a[aria-current=\"page\"] { color: var(--text, #1D1D1F); } .ds-nav ul a[aria-current=\"page\"] { font-weight: 600; } .ds-nav a:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; border-radius: 4px; }"
     },
     {
-      "name": "Label Plate (on, with zip-tie)",
-      "kind": "card",
-      "refersTo": "plate",
-      "description": "Square riveted plate for a reading that is on; the tie swings once.",
-      "html": "<div class=\"ds-plate\"><span class=\"ds-tie\" aria-hidden=\"true\"></span><span class=\"ds-plate-name ds-q\">Siri</span><span class=\"ds-plate-state ds-q\">On</span><span class=\"ds-plate-how\">Observed on this Mac</span></div>",
-      "css": ".ds-plate { position: relative; background: var(--plate, #fff); color: var(--ink, #111); border: 3px solid var(--rule, #111); padding: 18px 20px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; } .ds-plate::after { content: ''; position: absolute; inset: 7px; pointer-events: none; background: radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 0 0 / 7px 7px no-repeat, radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 100% 0 / 7px 7px no-repeat, radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 0 100% / 7px 7px no-repeat, radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 100% 100% / 7px 7px no-repeat; } .ds-plate-name { font-family: Anton, sans-serif; text-transform: uppercase; font-size: 32px; line-height: 1; } .ds-plate-state { font-family: Archivo, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; } .ds-plate-how { font-family: Archivo, sans-serif; font-size: 14.5px; line-height: 1.4; color: var(--ink-2, #3D3D3A); } .ds-q::before, .ds-q::after { content: '\"'; } .ds-tie { position: absolute; right: 14px; top: -16px; width: 18px; height: 44px; background: var(--tag, #FF6A13); border: 2px solid var(--ink, #111); border-radius: 3px 3px 9px 9px; transform-origin: 50% 0; transform: rotate(12deg); } .ds-tie::before { content: ''; position: absolute; left: 50%; top: 6px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--cotton, #F7F7F4); border: 2px solid var(--ink, #111); } @media (prefers-reduced-motion: no-preference) { .ds-tie { animation: ds-swing 1.6s cubic-bezier(.16, 1, .3, 1) .35s both; } @keyframes ds-swing { 0% { transform: rotate(-16deg); } 55% { transform: rotate(18deg); } 100% { transform: rotate(12deg); } } }"
-    },
-    {
-      "name": "Blocked Plate",
-      "kind": "card",
-      "refersTo": "plate-blocked",
-      "description": "A reading blocked by a profile: tonal 45 degree stripe, no tie.",
-      "html": "<div class=\"ds-plate-blocked\"><span class=\"ds-pb-name ds-q\">Image Playground</span><span class=\"ds-pb-state ds-q\">Blocked</span><span class=\"ds-pb-how\">Restricted by a configuration profile</span></div>",
-      "css": ".ds-plate-blocked { position: relative; background: repeating-linear-gradient(45deg, var(--plate, #fff) 0 12px, var(--blocked, #E4E4DE) 12px 24px); color: var(--ink, #111); border: 3px solid var(--rule, #111); padding: 18px 20px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; } .ds-pb-name { font-family: Anton, sans-serif; text-transform: uppercase; font-size: 32px; line-height: 1; } .ds-pb-state { font-family: Archivo, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; } .ds-pb-how { font-family: Archivo, sans-serif; font-size: 14.5px; line-height: 1.4; } .ds-q::before, .ds-q::after { content: '\"'; }"
-    },
-    {
-      "name": "Action Plate",
-      "kind": "card",
-      "refersTo": "plate-action",
-      "description": "The orange Download plate, the primary action in the plate row.",
-      "html": "<a class=\"ds-plate-action\" href=\"#\"><span class=\"ds-pa-name ds-q\">Get the preview</span><span class=\"ds-pa-state ds-q\">Not published yet</span><span class=\"ds-pa-how\">macOS 27 · Apple silicon · free</span><svg class=\"ds-pa-arrow\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><path d=\"M4 14h18M15 6l8 8-8 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"/></svg></a>",
-      "css": ".ds-plate-action { position: relative; background: var(--tag, #FF6A13); color: var(--tag-ink, #111); border: 3px solid var(--ink, #111); padding: 18px 20px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; text-decoration: none; } .ds-plate-action:hover { outline: 3px solid var(--ink, #111); outline-offset: 3px; } .ds-plate-action:focus-visible { outline: 3px solid var(--focus, #FF6A13); outline-offset: 3px; } .ds-pa-name { font-family: Anton, sans-serif; text-transform: uppercase; font-size: 32px; line-height: 1; } .ds-pa-state { font-family: Archivo, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; } .ds-pa-how { font-family: Archivo, sans-serif; font-size: 14.5px; line-height: 1.4; } .ds-pa-arrow { width: 28px; height: 28px; margin-top: auto; } .ds-q::before, .ds-q::after { content: '\"'; }"
-    },
-    {
-      "name": "Reach Chips",
-      "kind": "chip",
-      "refersTo": "chip",
-      "description": "Quoted chips naming what a source can reach; dashed and muted when the source is off.",
-      "html": "<ul class=\"ds-chips\"><li>Messages</li><li>Photos</li></ul><ul class=\"ds-chips ds-chips-off\"><li>Writing Tools</li></ul>",
-      "css": ".ds-chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 12px; padding: 0; } .ds-chips li { border: 2px solid var(--rule, #111); color: var(--ink, #111); padding: 6px 12px; font-family: Archivo, sans-serif; font-weight: 700; font-size: 15px; } .ds-chips li::before, .ds-chips li::after { content: '\"'; } .ds-chips-off li { border-style: dashed; color: var(--ink-2, #3D3D3A); }"
-    },
-    {
-      "name": "Hazard Stripe",
+      "name": "Screenshot Figure",
       "kind": "custom",
-      "refersTo": "hazard-stripe",
-      "description": "Full-bleed section cut; never on content.",
-      "html": "<div class=\"ds-stripe\" role=\"presentation\"></div>",
-      "css": ".ds-stripe { height: 18px; background: repeating-linear-gradient(45deg, var(--stripe-a, #111) 0 14px, var(--stripe-b, #F7F7F4) 14px 28px); }"
+      "description": "A real app capture, light and dark via <picture>, 1060x740 with the window shadow.",
+      "html": "<figure class=\"ds-shot\"><picture><source srcset=\"shots/overview-standard-dark.png\" media=\"(prefers-color-scheme: dark)\"><img src=\"shots/overview-standard-light.png\" width=\"1060\" height=\"740\" alt=\"The AI Switch window showing Overview.\"></picture><figcaption>Overview, from a demo Mac.</figcaption></figure>",
+      "css": ".ds-shot { margin: 0; } .ds-shot img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28); } .ds-shot figcaption { font-size: 14px; color: var(--text-2, #6E6E73); margin-top: 14px; }"
+    },
+    {
+      "name": "Annotated Marker and Legend",
+      "kind": "custom",
+      "description": "Numbered accent circles at --x/--y percentages over a capture, explained in a legend.",
+      "html": "<div class=\"ds-marked\"><div class=\"ds-img\"></div><span class=\"ds-marker\" style=\"--x:30%; --y:34%\" aria-hidden=\"true\">1</span></div><ol class=\"ds-legend\"><li><span class=\"ds-n\" aria-hidden=\"true\">1</span><div><b>A source and its state</b><span>With its state in words.</span></div></li></ol>",
+      "css": ".ds-marked { position: relative; } .ds-img { aspect-ratio: 1060 / 740; background: var(--bg, #FFFFFF); border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28); } .ds-marker { position: absolute; left: var(--x); top: var(--y); width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; display: grid; place-items: center; background: var(--accent, #0071E3); color: #FFFFFF; font: 700 15px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 3px var(--bg-alt, #F5F5F7), 0 2px 8px rgba(0, 0, 0, .25); } .ds-legend { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 20px; font-family: -apple-system, system-ui, sans-serif; } .ds-legend li { display: grid; grid-template-columns: 30px 1fr; gap: 14px; } .ds-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent, #0071E3); color: #FFFFFF; font-size: 15px; font-weight: 700; } .ds-legend b { display: block; font-weight: 600; margin-bottom: 2px; } .ds-legend span { color: var(--text-2, #6E6E73); font-size: 16.5px; }"
+    },
+    {
+      "name": "Status",
+      "kind": "card",
+      "refersTo": "status",
+      "description": "Inner-page state box; the 22px line states the state in words.",
+      "html": "<div class=\"ds-status\" role=\"status\"><span class=\"ds-display\">Not published yet</span><p>The download appears here once the signed build has passed its checks.</p></div>",
+      "css": ".ds-status { border-radius: 14px; background: var(--bg-alt, #F5F5F7); padding: 24px 26px; max-width: 62ch; font-family: -apple-system, system-ui, sans-serif; color: var(--text, #1D1D1F); } .ds-display { display: block; font-size: 22px; font-weight: 700; margin-bottom: 6px; } .ds-status p { margin: 0; }"
+    },
+    {
+      "name": "Facts with Pending",
+      "kind": "custom",
+      "refersTo": "pending",
+      "description": "Hairline term/value list; unknown values shown as a pending chip.",
+      "html": "<dl class=\"ds-facts\"><dt>Mac</dt><dd>Apple silicon</dd><dt>Version</dt><dd><span class=\"ds-pending\">Listed at release</span></dd></dl>",
+      "css": ".ds-facts { display: grid; grid-template-columns: max-content 1fr; margin: 0; max-width: 62ch; border-top: 1px solid var(--line, #D2D2D7); font-family: -apple-system, system-ui, sans-serif; } .ds-facts dt, .ds-facts dd { padding: 14px 0; border-bottom: 1px solid var(--line, #D2D2D7); margin: 0; } .ds-facts dt { font-weight: 600; padding-right: 28px; } .ds-facts dd { color: var(--text-2, #6E6E73); } .ds-pending { background: var(--bg-alt, #F5F5F7); padding: 2px 8px; border-radius: 6px; font-weight: 600; color: var(--text, #1D1D1F); }"
     }
   ],
   "narrative": {
-    "northStar": "Quote Grammar",
-    "overview": "The site names the obvious, in quotes. Each AI setting it shows is set like a literal label plate (\"SIRI\" \"ON\"): Anton capitals inside straight quotes, stamped on square, riveted plates with a 3px black border. It turns the app's honest-state habit (Observed, You confirmed, Unknown) into a visual grammar. The materials come from a stockroom: cotton-white ground, black nylon ink, a safety-orange zip-tie tag hung only on things that are on, and a black-and-white 45° hazard stripe that cuts the page.\n\nThe site is flat and heavy-lined. It has no shadows and no rounded containers. Depth comes from 3px rules, white plates on a cotton ground, and outlines that step out on hover. Home is a Persuade surface; Download, Privacy and Support are Read surfaces in the same world. They share the header, the cut stripe, the hanging quotes and the 3px rules, and they hold prose to a 66ch measure.\n\nThe site is static: four HTML pages, one stylesheet, two self-hosted WOFF2 fonts (Anton, Archivo; OFL licenses in `site/fonts/`) and an SVG icon. It has no JavaScript, cookies, analytics, CDN or third-party fonts. Light and dark modes are pure CSS.",
+    "northStar": "The App Shows Itself",
+    "overview": "The site wears the app's own native-Mac look: the system font, the system greys, one system blue, and a lot of white (or black) space. Nothing on the page competes with the screenshots, because the screenshots are the argument. Each claim in the copy sits beside a real capture of the app window that shows it, in the visitor's own appearance, light or dark.\n\nThe page is quiet and centred where it introduces (hero, close) and two-column where it explains (steps, annotated map, compare). Depth comes from one soft window shadow under each capture; every other surface is flat, separated by a pale alternate band or a hairline. The site is static: no scripts, no cookies, no analytics, no web fonts, and media that only plays when asked.",
     "keyCharacteristics": [
-      "Display words in Anton capitals inside straight quotes, generated by the stylesheet.",
-      "Square plates: 3px border and four corner rivets.",
-      "An orange zip-tie, with one swing, marks only readings that are on.",
-      "The black-and-white hazard stripe cuts the page; blocked states get a quieter tonal stripe.",
-      "Opening quotes hang into the margin so the letter stems line up with the text column.",
-      "No shadows, no scripts, no tracking. Light and dark come from `prefers-color-scheme` and `data-theme`."
+      "System font stack only; bold, tightly tracked headings over a calm 18px body.",
+      "One accent, #0071E3, for the primary action, step numbers and map markers.",
+      "Real app captures, light and dark, as the main visual material.",
+      "Flat surfaces; the only shadow belongs to the app window.",
+      "Light and dark follow the visitor's system setting, with a data-theme override hook."
     ],
     "rules": [
-      { "name": "The Tag Rule", "body": "Orange means on, go, or focus. It marks an active reading (the zip-tie), the one primary action, and keyboard focus or selection. It is never a text color and never decoration.", "section": "colors" },
-      { "name": "The Cut Rule", "body": "The full-width black-and-white hazard stripe (18px, 14px bands at 45°) appears only as a cut. On Home it sits between the lede and the plates; on inner pages it sits under the header. Blocked things use the same 45° angle in tonal greys instead: the blocked plate stripes plate with blocked in 12px bands, and the disabled download lays a faint dark 12px stripe over blocked grey.", "section": "colors" },
-      { "name": "The Quote Rule", "body": "Display words and state words are wrapped in straight double quotes (U+0022), which the stylesheet generates around the `q` class and around chips. The quotes are never typed into the content. Quoted: nav links, every Anton heading, plate names and states, reading-key terms and reach states. Running prose quotes a word only when it names a state (\"Unknown\", \"Off\").", "section": "typography" },
-      { "name": "The Hang Rule", "body": "Opening quotes hang into the margin so the letter stems sit on the text edge. From 720px, h2s (section, close and inner-page) hang by -0.44em but never closer than 16px to the window edge: `max(-.44em, calc(16px - gutter))`. The h1s follow the same clamp from 720px. From 900px the h1s hang the full -0.44em, and their column's left padding grows to match: `max(gutter, .44 × the h1's maximum size + 16px)`, using 196px / 13.2vw for the hero and 150px / 10vw for inner pages. The lede, plates and inner-page content share that edge. The 0.44em comes from measuring Anton's quote plus the side bearing of the next stem.", "section": "typography" },
-      { "name": "The Weight-Not-Lift Rule", "body": "Surfaces separate by line weight and ground tone, never by shadow or blur. Use 3px rules for structure and 1px rules for rows.", "section": "elevation" },
-      { "name": "The Crate Rule", "body": "Every plate is square, has a 3px ink border, and carries four corner rivets. The square border is the plate's whole silhouette.", "section": "shapes" }
+      { "name": "The One Blue Rule", "body": "The accent fills only the primary button, step numbers and markers, and draws the focus ring. Links use the text blue. No other colour enters the page chrome; colour inside the screenshots belongs to the app.", "section": "colors" },
+      { "name": "The System Face Rule", "body": "The site loads no web fonts. Type is the visitor's system face, the same one the app is drawn in.", "section": "typography" },
+      { "name": "The Window Shadow Rule", "body": "Only app captures carry a shadow. Text blocks, the status box and buttons stay flat.", "section": "elevation" },
+      { "name": "Real Captures Only", "body": "Captures come from a clean demo macOS account, are checked by eye, and are 2120x1480 at 2x for a 1060x740 window, light and dark. Placeholders are labelled \"Screenshot to come\".", "section": "components" },
+      { "name": "The Words State the State", "body": "State is always written in words; colour, shape and markers only back the words up.", "section": "components" },
+      { "name": "No Autoplay", "body": "Video has controls, is muted, preloads nothing and has a poster; it plays only when asked.", "section": "components" },
+      { "name": "Static Site", "body": "No scripts, cookies, analytics or web fonts.", "section": "components" }
     ],
     "dos": [
-      "Do set display and state words in Anton capitals inside generated straight quotes (the `q` class), and hang the opening quote with the 16px-from-edge clamp.",
-      "Do hang the zip-tie only on a plate or card whose reading is on, and keep its single swing behind `prefers-reduced-motion: no-preference`.",
-      "Do build containers as square plates with a 3px ink border, adding the four rivets to plates, status panels and spec lists.",
-      "Do use the full black-and-white hazard stripe only as a section cut; show blocked states with the tonal 45° stripe.",
-      "Do keep orange for on, the one primary action, focus and selection, with ink text on it in both modes.",
-      "Do define every color as a custom property and give it a value in both the `prefers-color-scheme: dark` block and the `data-theme=\"dark\"` block.",
-      "Do self-host fonts as WOFF2 with `font-display: swap`, and keep the site free of scripts, cookies and analytics."
+      "Do use real captures only: taken from a clean demo macOS account with no personal data, checked by eye by the owner, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled \"Screenshot to come\".",
+      "Do let the words state the state: \"Not published yet\", \"Unknown\", \"Listed at release\". Colour, shape and markers only back the words up.",
+      "Do give every capture both light and dark files through the <picture> pattern, with explicit 1060 × 740 dimensions and descriptive alt text.",
+      "Do keep text on the accent white, and the accent at #0071E3, so it stays at 4.7:1.",
+      "Do place markers by percentage and repeat their meaning in the legend."
     ],
     "donts": [
-      "Don't add shadows, blur or rounded containers. The rivets and the zip-tie are the only round forms.",
-      "Don't put a zip-tie on an off, blocked or unknown reading, or on the action plate.",
-      "Don't use orange as a text color or as decoration.",
-      "Don't type quote characters into display copy. The stylesheet generates them.",
-      "Don't add motion beyond the tie swing."
+      "Don't autoplay. Video waits for the visitor's play, is muted and loads nothing until then (preload=\"none\").",
+      "Don't add scripts, cookies, analytics or web fonts.",
+      "Don't use mock-ups, illustrations or edited captures in place of the app.",
+      "Don't put a shadow on anything but a capture or the recording.",
+      "Don't add a second accent colour to the page chrome."
     ]
   }
 }

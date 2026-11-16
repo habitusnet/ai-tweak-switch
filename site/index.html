@@ -3,148 +3,178 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Switch: see what AI is on on your Mac</title>
+<title>AI Switch: see which AI features your Mac has switched on</title>
 <meta name="description" content="AI Switch is a free Mac app that shows which Apple Intelligence, Siri and outside AI features are on, what they can reach, and what changed since you last looked. Technical Preview for macOS 27 on Apple silicon.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/anton-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="wrap site-head">
-  <a class="brand" href="./"><img src="icon.svg" alt="" width="34" height="34"><span>AI Switch</span></a>
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32"><span>AI Switch</span></a>
   <nav class="site-nav" aria-label="Site">
     <ul>
-      <li><a href="#how" class="q">How it works</a></li>
-      <li><a href="privacy.html" class="q">Privacy</a></li>
-      <li><a href="support.html" class="q">Support</a></li>
-      <li><a href="download.html" class="q">Download</a></li>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="support.html">Support</a></li>
+      <li><a href="download.html">Release status</a></li>
     </ul>
   </nav>
 </header>
 
 <main id="main">
-  <div class="hero">
-    <div class="wrap">
-      <h1 class="display"><span class="q">See what’s on.</span></h1>
-      <p class="lede">Your Mac’s AI settings are spread across System Settings. AI Switch shows which AI features are on, what they can reach, and what changed since you last reviewed them. <strong>It changes only Siri, and always with a way back.</strong></p>
+  <div class="hero wrap">
+    <h1>See which AI is switched on.</h1>
+    <p class="lede">Apple Intelligence, Siri and outside AI providers each keep their settings somewhere else. AI Switch puts them on one map, shows what each can reach, and tells you what changed since you last looked. <strong>It changes only Siri, and records the original value so you can restore it.</strong></p>
+    <div class="actions">
+      <a class="btn" href="download.html">Release status</a>
+      <span class="meta">Free Technical Preview · macOS 27 · Apple silicon</span>
     </div>
-    <div class="stripe" role="presentation"></div>
-    <div class="wrap" style="padding-top:36px">
-      <ul class="plates" aria-label="Example readings">
-        <li class="plate">
-          <span class="tie" aria-hidden="true"></span>
-          <span class="name q">Apple Intelligence</span>
-          <span class="state q">On</span>
-          <span class="how">Observed on this Mac</span>
-        </li>
-        <li class="plate">
-          <span class="tie" aria-hidden="true"></span>
-          <span class="name q">Siri</span>
-          <span class="state q">On</span>
-          <span class="how">Observed · can reach Messages, Photos</span>
-        </li>
-        <li class="plate blocked">
-          <span class="name q">Image Playground</span>
-          <span class="state q">Blocked</span>
-          <span class="how">Restricted by a configuration profile</span>
-        </li>
-        <li>
-          <a class="plate action" href="download.html">
-            <span class="name q">Get the preview</span>
-            <span class="state q">Not published yet</span>
-            <span class="how">macOS 27 · Apple silicon · free</span>
-            <svg class="arrow" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 6l8 8-8 8" fill="none" stroke="currentColor" stroke-width="3"/></svg>
-          </a>
-        </li>
-      </ul>
-      <p class="example-note">Example readings, not your Mac. The app shows yours.</p>
-    </div>
+    <figure class="shot">
+      <picture>
+        <source srcset="shots/overview-standard-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="shots/overview-standard-light.png" width="1060" height="740" alt="The AI Switch window showing Overview: a map of AI sources such as Apple Intelligence and Siri, each with its state and the apps it can reach.">
+      </picture>
+      <figcaption>Overview, from a demo Mac. The app shows yours.</figcaption>
+    </figure>
   </div>
 
   <section id="how" aria-labelledby="how-h">
-    <div class="wrap split">
-      <div>
-        <h2 id="how-h"><span class="q">On.</span> <span class="q">Off.</span> <span class="q">Unknown.</span></h2>
-        <div class="prose">
-          <p>There isn’t one place on your Mac that tells you which AI features are on. Apple Intelligence, Siri, outside providers such as the ChatGPT extension, and anything an organization blocks with a profile each live somewhere else.</p>
-          <p>AI Switch reads what it can and puts it on one map. Some settings macOS doesn’t let apps read; for those, a short guided review asks you, and remembers your answer for this version of macOS. When a reading isn’t available, it says <span class="q">Unknown</span> instead of guessing <span class="q">Off</span>.</p>
-        </div>
-      </div>
-      <ul class="key" aria-label="How each reading is labeled">
-        <li><b class="q">Observed</b><span>Read from your Mac by AI Switch.</span></li>
-        <li><b class="q">You confirmed</b><span>Your answer in the guided review, for a setting macOS hides from apps.</span></li>
-        <li><b class="q">Unknown</b><span>Not readable, and not answered yet. Never shown as Off.</span></li>
-      </ul>
-    </div>
-  </section>
-
-  <section aria-labelledby="reach-h">
-    <div class="wrap split">
-      <div>
-        <h2 id="reach-h"><span class="q">Know before you share.</span></h2>
-        <div class="prose">
-          <p>When you ask Siri something, or send text to an outside provider, it helps to know what is switched on and what it can reach. AI Switch draws each AI source with the apps and features it can reach, so you can decide what to keep before you share anything.</p>
-          <p>It shows configuration, not activity: an installed connection doesn’t prove it has been used. AI Switch doesn’t watch network traffic. It tells you which outside providers are connected, so you know where a request could go.</p>
-        </div>
-      </div>
-      <div aria-label="Example map">
-        <div class="reach">
-          <span class="tie" aria-hidden="true"></span>
-          <h3 class="q">Siri</h3>
-          <p class="src-state"><span class="q">On</span> · observed</p>
-          <ul class="chips" aria-label="Siri can reach"><li>Messages</li><li>Photos</li><li>Mail</li><li>Notes</li></ul>
-        </div>
-        <div class="reach off">
-          <h3 class="q">ChatGPT extension</h3>
-          <p class="src-state"><span class="q">Off</span> · observed</p>
-          <ul class="chips" aria-label="Would reach if turned on"><li>Writing Tools</li><li>Siri requests</li></ul>
-        </div>
-        <p class="example-note">Example map, not your Mac.</p>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="changed-h">
-    <div class="wrap split">
-      <div>
-        <h2 id="changed-h"><span class="q">What changed.</span></h2>
-        <div class="prose">
-          <p>A macOS update, a new app, or a profile from work can change what’s on. AI Switch compares today’s readings with the last time you reviewed them and lists every difference until you choose <b>Mark as Reviewed</b>.</p>
-        </div>
-      </div>
-      <div>
-        <h2><span class="q">Siri, with a way back.</span></h2>
-        <div class="prose">
-          <p>Siri is the one system setting AI Switch changes. Before it does, it records the original value, and History lets you restore it. For everything else, it names the System Settings pane where you switch it yourself.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="doors-h">
     <div class="wrap">
-      <h2 id="doors-h"><span class="q">Two ways in.</span></h2>
-      <div class="doors">
-        <div class="door">
-          <h3><span class="q">For everyone</span></h3>
+      <div class="section-head">
+        <h2 id="how-h">How it works, in three steps.</h2>
+        <p>AI Switch reads your settings. It doesn’t watch network traffic or what you ask, so it shows what is configured, not what has been used.</p>
+      </div>
+      <ol class="steps">
+        <li class="step">
+          <div class="step-text">
+            <span class="num" aria-hidden="true">1</span>
+            <h3>See what’s on, and what it can’t read.</h3>
+            <p>Each AI source appears with its state in words and the apps and features it can reach.</p>
+            <p>Some settings macOS doesn’t let apps read. For those, a short guided review asks you, and your answer counts only on the macOS version you gave it on. <strong>Until then they stay Unknown, never Off.</strong></p>
+          </div>
+          <figure class="shot">
+            <picture>
+              <source srcset="shots/privacy-review-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/privacy-review-light.png" width="1060" height="740" loading="lazy" alt="The Privacy section listing settings AI Switch can’t read, each with a question for the guided review.">
+            </picture>
+          </figure>
+        </li>
+        <li class="step">
+          <div class="step-text">
+            <span class="num" aria-hidden="true">2</span>
+            <h3>Notice what changed.</h3>
+            <p>A macOS update, a new app or a profile from work can switch things on. When anything differs from your last review, <strong>What changed</strong> leads Overview, grouped by where each change lives.</p>
+            <p><strong>Mark as Reviewed</strong> changes no settings. It makes today’s readings the new starting point.</p>
+          </div>
+          <figure class="shot">
+            <picture>
+              <source srcset="shots/changed-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/changed-light.png" width="1060" height="740" loading="lazy" alt="Overview with What changed at the top, listing a setting that changed since the last review and a Mark as Reviewed button.">
+            </picture>
+          </figure>
+        </li>
+        <li class="step">
+          <div class="step-text">
+            <span class="num" aria-hidden="true">3</span>
+            <h3>Change Siri, with a way back.</h3>
+            <p>Siri is the one system setting AI Switch changes. Before it does, it records the original value. <strong>History</strong> lets you restore it, as long as nothing else has changed it since.</p>
+            <p>For everything else, AI Switch names the System Settings pane where you switch it yourself.</p>
+          </div>
+          <figure class="shot">
+            <picture>
+              <source srcset="shots/history-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/history-light.png" width="1060" height="740" loading="lazy" alt="History showing a Siri change made by AI Switch, with the original value and a Restore button.">
+            </picture>
+          </figure>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="alt" aria-labelledby="read-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="read-h">How to read the map.</h2>
+        <p>Words always name the state. Shape and colour only back them up.</p>
+      </div>
+      <div class="annotated">
+        <figure class="shot marked">
+          <picture>
+            <source srcset="shots/overview-advanced-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="shots/overview-advanced-light.png" width="1060" height="740" loading="lazy" alt="Overview in Advanced, with the map of AI sources, their reach, and a count of observed and unreadable settings. Numbered markers point to the parts explained alongside.">
+          </picture>
+          <!-- Marker positions are percentages of the image; set them from the final capture. -->
+          <span class="marker" style="--x:30%; --y:34%" aria-hidden="true">1</span>
+          <span class="marker" style="--x:62%; --y:34%" aria-hidden="true">2</span>
+          <span class="marker" style="--x:30%; --y:62%" aria-hidden="true">3</span>
+          <span class="marker" style="--x:45%; --y:20%" aria-hidden="true">4</span>
+        </figure>
+        <ol class="legend">
+          <li><span class="n" aria-hidden="true">1</span><div><b>A source and its state</b><span>Apple Intelligence, Siri, an outside provider or a configuration profile, with its state in words.</span></div></li>
+          <li><span class="n" aria-hidden="true">2</span><div><b>What it can reach</b><span>Apps and features joined to the source. These are installed capabilities: they don’t prove anything has been used.</span></div></li>
+          <li><span class="n" aria-hidden="true">3</span><div><b>Unknown, drawn differently</b><span>A reading the app can’t take is dotted and labelled Unknown, so it is never mistaken for Off.</span></div></li>
+          <li><span class="n" aria-hidden="true">4</span><div><b>What it could and couldn’t read</b><span>How many settings were observed On or Off, how many need checking, and how many are Unknown.</span></div></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="watch-h">
+    <div class="wrap">
+      <div class="section-head center">
+        <h2 id="watch-h">See it in half a minute.</h2>
+        <p>Opening the map, reviewing a change, and restoring Siri from History. No sound.</p>
+      </div>
+      <figure class="recording">
+        <video controls muted loop playsinline preload="none" width="1060" height="740" poster="shots/demo-poster.png">
+          <source src="shots/demo.mp4" type="video/mp4">
+        </video>
+        <figcaption>Recorded on a demo Mac.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="modes-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="modes-h">Standard for everyone. Advanced for developers.</h2>
+        <p>One switch in the sidebar. Standard keeps to what most people need; Advanced adds the tools for people who build with AI.</p>
+      </div>
+      <div class="compare">
+        <div>
+          <figure class="shot">
+            <picture>
+              <source srcset="shots/overview-standard-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/overview-standard-light.png" width="1060" height="740" loading="lazy" alt="AI Switch in Standard, with Overview, Privacy and History in the sidebar.">
+            </picture>
+          </figure>
+          <h3>Standard</h3>
+          <p>Overview, Privacy and History.</p>
           <ul>
-            <li>See which AI features are on, on one map.</li>
-            <li>Answer a short review for the settings macOS hides.</li>
-            <li>Get told what changed after an update.</li>
-            <li>Turn Siri off, and back on, from History.</li>
+            <li>The map of what’s on and what it can reach.</li>
+            <li>The guided review for settings macOS hides.</li>
+            <li>What changed since your last review.</li>
+            <li>Siri changes, and restoring them.</li>
           </ul>
         </div>
-        <div class="door">
-          <h3><span class="q">For developers</span></h3>
+        <div>
+          <figure class="shot">
+            <picture>
+              <source srcset="shots/harnesses-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/harnesses-light.png" width="1060" height="740" loading="lazy" alt="AI Switch in Advanced, showing Harnesses: installed coding-agent tools with the evidence behind each copy.">
+            </picture>
+          </figure>
+          <h3>Advanced</h3>
+          <p>Adds Discover, Local AI and Harnesses.</p>
           <ul>
-            <li>Find Claude Code, Codex, Gemini CLI and similar tools on your Mac.</li>
-            <li>Check how trustworthy each installed copy is.</li>
-            <li>Track what changed in their skills, agents, hooks and MCP entries.</li>
-            <li>Run MLX models locally: download or import, chat, stop, unload.</li>
+            <li>Claude Code, Codex, Gemini CLI and similar tools found on your Mac, with the evidence behind each copy.</li>
+            <li>What changed in their skills, agents, hooks and MCP entries.</li>
+            <li>MLX models run on your Mac, where prompts stay.</li>
+            <li>Background AI processes and their memory.</li>
           </ul>
-          <p class="example-note">AI Switch never runs these tools and never changes them.</p>
+          <p class="example-note">AI Switch never runs these tools and never changes them. <a href="support.html#developers">How the checks work</a></p>
         </div>
       </div>
     </div>
@@ -152,7 +182,9 @@
 
   <section aria-labelledby="wont-h">
     <div class="wrap">
-      <h2 id="wont-h"><span class="q">What it won’t do.</span></h2>
+      <div class="section-head">
+        <h2 id="wont-h">What it won’t do.</h2>
+      </div>
       <ul class="wont">
         <li><b>Guess</b>When a reading isn’t available, it says Unknown.</li>
         <li><b>Promise effects</b>No claims about speed or battery. Measured runs are observations.</li>
@@ -163,21 +195,18 @@
     </div>
   </section>
 
-  <div class="close">
-    <div class="wrap">
-      <h2><span class="q">See what’s on.</span></h2>
-      <p>AI Switch is a free Technical Preview for Macs with Apple silicon running macOS 27 or later. It has been tested on that setup only.</p>
-      <a class="btn" href="download.html">See release status
-        <svg width="22" height="22" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 6l8 8-8 8" fill="none" stroke="currentColor" stroke-width="3"/></svg></a>
-    </div>
+  <div class="close wrap">
+    <h2>See what’s on.</h2>
+    <p>AI Switch is a free Technical Preview for Macs with Apple silicon running macOS 27 or later. It has been tested on that setup only.</p>
+    <a class="btn" href="download.html">Release status</a>
   </div>
 </main>
 
 <footer class="site-foot">
   <div class="wrap row">
-    <span>AI Switch is published by Habitusnet Consulting AG. The name AI Switch and its icon identify official builds.</span>
+    <span>AI Switch is published by Habitusnet Consulting AG. The name AI Switch and its icon identify <a href="download.html#verify">official builds</a>.</span>
     <ul>
-      <li><a href="download.html">Download</a></li>
+      <li><a href="download.html">Release status</a></li>
       <li><a href="privacy.html">Privacy</a></li>
       <li><a href="support.html">Support</a></li>
     </ul>

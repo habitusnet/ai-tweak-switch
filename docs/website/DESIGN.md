@@ -1,309 +1,282 @@
 ---
 name: AI Switch website
-description: Quote Grammar, the visual system of the public website in site/ (website only; docs/DESIGN.md covers the macOS app).
+description: The public website in site/, drawn in the app's own native-Mac world, with real captures of the app as the proof.
 colors:
-  cotton: "#F7F7F4"
-  plate: "#FFFFFF"
-  ink: "#111111"
-  ink-2: "#3D3D3A"
-  rule: "#111111"
-  tag: "#FF6A13"
-  tag-ink: "#111111"
-  stripe-a: "#111111"
-  stripe-b: "#F7F7F4"
-  blocked: "#E4E4DE"
-  focus: "#FF6A13"
+  accent: "#0071E3"
+  accent-text: "#0066CC"
+  on-accent: "#FFFFFF"
+  bg: "#FFFFFF"
+  bg-alt: "#F5F5F7"
+  text: "#1D1D1F"
+  text-2: "#6E6E73"
+  line: "#D2D2D7"
 typography:
   display:
-    fontFamily: "Anton, Archivo, sans-serif"
-    fontSize: "clamp(58px, 13.2vw, 196px)"
-    fontWeight: 400
-    lineHeight: 0.92
-    letterSpacing: "-0.01em"
-  headline-page:
-    fontFamily: "Anton, sans-serif"
-    fontSize: "clamp(56px, 10vw, 150px)"
-    fontWeight: 400
-    lineHeight: 0.95
-    letterSpacing: "0em"
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(40px, 6.2vw, 76px)"
+    fontWeight: 700
+    lineHeight: 1.04
+    letterSpacing: "-0.028em"
   headline-close:
-    fontFamily: "Anton, sans-serif"
-    fontSize: "clamp(44px, 8vw, 120px)"
-    fontWeight: 400
-    lineHeight: 0.92
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(32px, 4.4vw, 56px)"
+    fontWeight: 700
+    lineHeight: 1.06
+    letterSpacing: "-0.024em"
+  headline-page:
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(36px, 5vw, 56px)"
+    fontWeight: 700
+    lineHeight: 1.06
+    letterSpacing: "-0.026em"
   headline:
-    fontFamily: "Anton, sans-serif"
-    fontSize: "clamp(40px, 6.4vw, 96px)"
-    fontWeight: 400
-    lineHeight: 0.95
-    letterSpacing: "0em"
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(30px, 3.8vw, 48px)"
+    fontWeight: 700
+    lineHeight: 1.08
+    letterSpacing: "-0.022em"
   title:
-    fontFamily: "Anton, sans-serif"
-    fontSize: "clamp(30px, 3.6vw, 48px)"
-    fontWeight: 400
-    lineHeight: 0.95
-  title-plate:
-    fontFamily: "Anton, sans-serif"
-    fontSize: "clamp(24px, 2.2vw, 32px)"
-    fontWeight: 400
-    lineHeight: 1
-  title-reading:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "19px"
-    fontWeight: 800
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(24px, 2.4vw, 32px)"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.016em"
+  title-page:
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(24px, 2.6vw, 30px)"
+    fontWeight: 700
+    lineHeight: 1.2
+    letterSpacing: "-0.016em"
   lede:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "clamp(18px, 1.5vw, 21px)"
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "clamp(19px, 1.9vw, 23px)"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.45
   body:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
     fontSize: "18px"
     fontWeight: 400
     lineHeight: 1.55
-  small:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "14.5px"
-    fontWeight: 400
-    lineHeight: 1.4
   label:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "15px"
-    fontWeight: 800
-    letterSpacing: "0.06em"
-  label-state:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "17px"
-    fontWeight: 800
-    letterSpacing: "0.08em"
-  nav:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "15px"
-    fontWeight: 700
-    letterSpacing: "0.06em"
-  button:
-    fontFamily: "Archivo, -apple-system, Helvetica Neue, sans-serif"
-    fontSize: "17px"
-    fontWeight: 800
-    letterSpacing: "0.06em"
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "16px"
+    fontWeight: 600
+  caption:
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
   mono:
     fontFamily: "ui-monospace, SF Mono, Menlo, monospace"
-    fontSize: "0.9em"
+    fontSize: "0.88em"
 rounded:
-  square: "0px"
-  tie: "3px 3px 9px 9px"
+  code: "5px"
+  shot: "12px"
+  radius: "14px"
+  pill: "980px"
+  circle: "50%"
 spacing:
-  gutter: "clamp(16px, 3.4vw, 48px)"
-  step: "clamp(56px, 8vw, 112px)"
-  measure: "66ch"
-  plate-gap: "18px"
-  stripe: "18px"
+  gutter: "clamp(20px, 4vw, 56px)"
+  step: "clamp(72px, 10vw, 136px)"
+  measure: "62ch"
+  container: "1200px"
+  shot-max: "1060px"
 components:
   button-primary:
-    backgroundColor: "{colors.tag}"
-    textColor: "{colors.tag-ink}"
-    typography: "{typography.button}"
-    rounded: "{rounded.square}"
-    padding: "16px 24px"
-  button-disabled:
-    backgroundColor: "{colors.blocked}"
-    textColor: "{colors.ink}"
-    typography: "{typography.button}"
-    rounded: "{rounded.square}"
-    padding: "16px 24px"
-  plate:
-    backgroundColor: "{colors.plate}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.square}"
-    padding: "18px 20px"
-  plate-action:
-    backgroundColor: "{colors.tag}"
-    textColor: "{colors.tag-ink}"
-    rounded: "{rounded.square}"
-    padding: "18px 20px"
-  plate-blocked:
-    backgroundColor: "{colors.blocked}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.square}"
-    padding: "18px 20px"
-  reach:
-    backgroundColor: "{colors.plate}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.square}"
-    padding: "22px"
-  status:
-    backgroundColor: "{colors.plate}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.square}"
-    padding: "22px 24px"
-  chip:
-    textColor: "{colors.ink}"
-    typography: "{typography.nav}"
-    rounded: "{rounded.square}"
-    padding: "6px 12px"
-  door:
-    backgroundColor: "{colors.cotton}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.square}"
-    padding: "clamp(24px, 3.4vw, 44px)"
-  close-band:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.cotton}"
-    padding: "clamp(48px, 7vw, 96px) 0"
-  nav-link:
-    textColor: "{colors.ink}"
-    typography: "{typography.nav}"
-    padding: "6px 0"
-  hazard-stripe:
-    height: "{spacing.stripe}"
-  zip-tie:
-    backgroundColor: "{colors.tag}"
-    rounded: "{rounded.tie}"
-    width: "18px"
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "10px 20px"
     height: "44px"
+  button-secondary:
+    backgroundColor: "transparent"
+    textColor: "{colors.accent-text}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "10px 20px"
+    height: "44px"
+  button-disabled:
+    backgroundColor: "{colors.bg-alt}"
+    textColor: "{colors.text-2}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "10px 20px"
+    height: "44px"
+  marker:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    rounded: "{rounded.circle}"
+    size: "30px"
+  step-number:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    rounded: "{rounded.circle}"
+    size: "32px"
+  status:
+    backgroundColor: "{colors.bg-alt}"
+    rounded: "{rounded.radius}"
+    padding: "24px 26px"
+  pending:
+    backgroundColor: "{colors.bg-alt}"
+    textColor: "{colors.text}"
+    rounded: "6px"
+    padding: "2px 8px"
 ---
 
-This file covers the AI Switch website (`site/`) only; the native macOS app's design system is `docs/DESIGN.md`.
+This document covers the website in `site/` only. The macOS app's native design system is `docs/DESIGN.md`; the site follows it but does not change it.
 
 # Design System: AI Switch website
 
 ## Overview
 
-**Creative North Star: "Quote Grammar"**
+**Creative North Star: "The App Shows Itself"**
 
-The site names the obvious, in quotes. Each AI setting it shows is set like a literal label plate ("SIRI" "ON"): Anton capitals inside straight quotes, stamped on square, riveted plates with a 3px black border. It turns the app's honest-state habit (Observed, You confirmed, Unknown) into a visual grammar. The materials come from a stockroom: cotton-white ground, black nylon ink, a safety-orange zip-tie tag hung only on things that are on, and a black-and-white 45° hazard stripe that cuts the page.
+The site wears the app's own native-Mac look: the system font, the system greys, one system blue, and a lot of white (or black) space. Nothing on the page competes with the screenshots, because the screenshots are the argument. Each claim in the copy sits beside a real capture of the app window that shows it, in the visitor's own appearance, light or dark.
 
-The site is flat and heavy-lined. It has no shadows and no rounded containers. Depth comes from 3px rules, white plates on a cotton ground, and outlines that step out on hover. Home is a Persuade surface; Download, Privacy and Support are Read surfaces in the same world. They share the header, the cut stripe, the hanging quotes and the 3px rules, and they hold prose to a 66ch measure.
-
-The site is static: four HTML pages, one stylesheet, two self-hosted WOFF2 fonts (Anton, Archivo; OFL licenses in `site/fonts/`) and an SVG icon. It has no JavaScript, cookies, analytics, CDN or third-party fonts. Light and dark modes are pure CSS.
+The page is quiet and centred where it introduces (hero, close) and two-column where it explains (steps, annotated map, compare). Depth comes from one soft window shadow under each capture; every other surface is flat, separated by a pale alternate band or a hairline. The site is static: no scripts, no cookies, no analytics, no web fonts, and media that only plays when asked.
 
 **Key Characteristics:**
-- Display words in Anton capitals inside straight quotes, generated by the stylesheet.
-- Square plates: 3px border and four corner rivets.
-- An orange zip-tie, with one swing, marks only readings that are on.
-- The black-and-white hazard stripe cuts the page; blocked states get a quieter tonal stripe.
-- Opening quotes hang into the margin so the letter stems line up with the text column.
-- No shadows, no scripts, no tracking. Light and dark come from `prefers-color-scheme` and `data-theme`.
+- System font stack only; bold, tightly tracked headings over a calm 18px body.
+- One accent, `#0071E3`, for the primary action, step numbers and map markers.
+- Real app captures, light and dark, as the main visual material.
+- Flat surfaces; the only shadow belongs to the app window.
+- Light and dark follow the visitor's system setting, with a `data-theme` override hook.
 
 ## Colors
 
-Black on cotton, plus one safety orange held back for "on", for the primary action and for focus.
+A neutral Apple-system palette with a single blue; the blue marks actions and pointers, never decoration.
+
+| Token | Light | Dark | Role |
+|---|---|---|---|
+| `--bg` | `#FFFFFF` | `#000000` | Page background |
+| `--bg-alt` | `#F5F5F7` | `#161617` | Alternate band, footer, status box, code, pending chip, disabled button |
+| `--text` | `#1D1D1F` | `#F5F5F7` | Headings, body, emphasis |
+| `--text-2` | `#6E6E73` | `#A1A1A6` | Ledes, step and legend copy, captions, nav at rest |
+| `--line` | `#D2D2D7` | `#424245` | Hairlines: footer top, won't-do rules, facts rows, disabled outline |
+| `--accent` | `#0071E3` | `#0071E3` | Primary button fill, step numbers, markers, focus ring, selection tint |
+| `--accent-text` | `#0066CC` | `#3B9CFF` | Links and secondary button text |
+| `--on-accent` | `#FFFFFF` | `#FFFFFF` | Text on the accent |
+
+Dark values apply under `@media (prefers-color-scheme: dark)` unless `:root[data-theme="light"]`, and always under `:root[data-theme="dark"]`. No page sets `data-theme`; it is an override hook only. `color-scheme: light dark` is declared on `:root`.
 
 ### Primary
-- **Safety Tag Orange** (tag): the zip-tie, the Download action plate, the primary button, the focus ring (focus), text selection, the current-page nav underline, link hover underlines and the skip link. Text on orange is always Nylon Ink (tag-ink), in both modes.
+- **System Blue** (`{colors.accent}`): the fill behind white text on buttons, step numbers and map markers. It is the same in both themes, chosen so white text stays at 4.7:1.
+- **Link Blue** (`{colors.accent-text}`): text-only blue for links and the secondary button; lightened in dark so it reads on black.
 
 ### Neutral
-- **Stockroom Cotton** (cotton): the page ground, door panels, the hole of the zip-tie, and the text color inside the inverted close band.
-- **Plate White** (plate): the face of plates, reach cards, the status panel, spec lists and code blocks. It sits one step above the cotton ground.
-- **Nylon Ink** (ink): text, every rule (rule), the dark half of the hazard stripe (stripe-a), the rivets, and the close band and its footer.
-- **Worn Ink** (ink-2): secondary text in plate notes, example notes, the footer and off chips.
-- **Blocked Grey** (blocked): the second tone of the blocked-plate stripe, the disabled button, inner rules on the spec list, and `pending` placeholders.
-- **Hazard Light** (stripe-b): the light half of the hazard stripe. It matches the ground, so the stripe reads as a cut in the page.
-
-**Dark mode.** The dark palette applies under `prefers-color-scheme: dark` unless `data-theme="light"` is set, and always under `data-theme="dark"`. In dark mode, cotton is `#121212`, plate `#1B1B1A`, ink, rule and stripe-a are `#F2F2EE`, ink-2 is `#C4C4BE`, stripe-b is `#121212` and blocked is `#2A2A28`. Tag, tag-ink and focus do not change. The close band keeps `background: ink`, so in dark mode it becomes a light band. No page sets `data-theme` (nothing could toggle it without scripts), so the attribute is only an override hook.
+- **Page White / Black** (`{colors.bg}`), **Band Grey** (`{colors.bg-alt}`), **Ink** (`{colors.text}`), **Secondary Ink** (`{colors.text-2}`), **Hairline** (`{colors.line}`), as tabled above.
 
 ### Named Rules
-**The Tag Rule.** Orange means on, go, or focus. It marks an active reading (the zip-tie), the one primary action, and keyboard focus or selection. It is never a text color and never decoration.
-
-**The Cut Rule.** The full-width black-and-white hazard stripe (18px, 14px bands at 45°) appears only as a cut. On Home it sits between the lede and the plates; on inner pages it sits under the header. Blocked things use the same 45° angle in tonal greys instead: the blocked plate stripes plate with blocked in 12px bands, and the disabled download lays a faint dark 12px stripe over blocked grey.
+**The One Blue Rule.** The accent fills only the primary button, step numbers and markers, and draws the focus ring. Links use the text blue. No other colour enters the page chrome; colour inside the screenshots belongs to the app.
 
 ## Typography
 
-**Display Font:** Anton (fallback Archivo, sans-serif), self-hosted, weight 400.
-**Body Font:** Archivo (fallback -apple-system, Helvetica Neue, sans-serif), self-hosted variable font, weights 400–800, width 75–125% (set at 100%).
-**Mono Font:** ui-monospace, SF Mono, Menlo, at 0.9em, used for paths and commands.
+**Display Font:** the system font (`-apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif`)
+**Body Font:** the same stack
+**Label/Mono Font:** `ui-monospace, "SF Mono", Menlo, monospace` at 0.88em for paths and commands
 
-**Character:** Anton is condensed stencil-crate capitals, the plate stamp. Archivo is a sturdy grotesque that carries reading copy and the heavy small-caps-style labels.
+**Character:** San Francisco on Apple devices, the platform's own face elsewhere. Headings are bold and tracked tight; body copy is relaxed and secondary copy steps down in colour, not weight.
 
 ### Hierarchy
-- **Display** (Anton 400, clamp(58px, 13.2vw, 196px), 0.92, -0.01em, uppercase): the Home hero headline only. From 900px it does not wrap.
-- **Headline, page** (Anton 400, clamp(56px, 10vw, 150px), 0.95): the h1 of each inner page.
-- **Headline, close** (Anton 400, clamp(44px, 8vw, 120px), 0.92, max 14ch): the closing call on Home.
-- **Headline** (Anton 400, clamp(40px, 6.4vw, 96px), 0.95, max 16ch): Home section h2s.
-- **Title** (Anton 400, clamp(30px, 3.6vw, 48px), 0.95): inner-page h2s, each topped by a 3px rule. Door h3s use clamp(30px, 3.4vw, 48px), and reach h3s use 28px at line-height 1.
-- **Plate name** (Anton 400, clamp(24px, 2.2vw, 32px), 1): the setting name on a plate. The status headline uses Anton at 32px.
-- **Reading title** (Archivo 800, 19px): h3 questions on inner pages.
-- **Lede** (Archivo 400, clamp(18px, 1.5vw, 21px), max 56ch): the Home lede, with its key sentence at 800.
-- **Body** (Archivo 400, 18px, 1.55; 17px below 720px): prose at a 66ch measure.
-- **Small** (Archivo, 14.5px): plate notes, example notes, footer.
-- **Label** (Archivo 800, 15–17px, 0.05–0.08em, uppercase): plate states (17px, 0.08em), reading-key and reach-state labels (15px), fact terms (15px, 0.05em), won't-do terms (16px, 0.05em), and the button (17px, 0.06em). Nav links use the 700 weight at 15px, 0.06em.
+- **Display** (700, clamp(40px, 6.2vw, 76px), 1.04, -0.028em): the home hero `h1`, max 16ch, centred.
+- **Close headline** (700, clamp(32px, 4.4vw, 56px), 1.06, -0.024em): the closing call, max 18ch, centred.
+- **Page headline** (700, clamp(36px, 5vw, 56px), 1.06, -0.026em): inner-page `h1`.
+- **Headline** (700, clamp(30px, 3.8vw, 48px), 1.08, -0.022em): home section `h2`.
+- **Title** (700, clamp(24px, 2.4vw, 32px), 1.15, -0.016em): step `h3`. Inner-page `h2` uses clamp(24px, 2.6vw, 30px) at 1.2; the compare `h3` is 22px; inner-page `h3` is 19px.
+- **Lede** (400, clamp(19px, 1.9vw, 23px), 1.45, `text-2`): the hero lede, max 40em. Section-head paragraphs are clamp(18px, 1.6vw, 20px).
+- **Body** (400, 18px, 1.55; 17px below 600px): prose limited to `--measure` (62ch).
+- **Label** (600, 16px): buttons. Nav links are 15px (14px below 600px); legend and won't-do copy 16.5px.
+- **Caption** (400, 14px, `text-2`): figure captions, footer, the example note.
+
+Headings use `text-wrap: balance`, paragraphs `text-wrap: pretty`. Step numbers and markers use tabular figures.
 
 ### Named Rules
-**The Quote Rule.** Display words and state words are wrapped in straight double quotes (U+0022), which the stylesheet generates around the `q` class and around chips. The quotes are never typed into the content. Quoted: nav links, every Anton heading, plate names and states, reading-key terms and reach states. Running prose quotes a word only when it names a state ("Unknown", "Off").
-
-**The Hang Rule.** Opening quotes hang into the margin so the letter stems sit on the text edge. From 720px, h2s (section, close and inner-page) hang by -0.44em but never closer than 16px to the window edge: `max(-.44em, calc(16px - gutter))`. The h1s follow the same clamp from 720px. From 900px the h1s hang the full -0.44em, and their column's left padding grows to match: `max(gutter, .44 × the h1's maximum size + 16px)`, using 196px / 13.2vw for the hero and 150px / 10vw for inner pages. The lede, plates and inner-page content share that edge. The 0.44em comes from measuring Anton's quote plus the side bearing of the next stem.
+**The System Face Rule.** The site loads no web fonts. Type is the visitor's system face, the same one the app is drawn in.
 
 ## Layout
 
-- **Container:** max 1440px, centered, with gutter side padding (clamp 16–48px).
-- **Vertical rhythm:** sections are separated by one step (clamp 56–112px). The close band sits one step below the last section.
-- **Plates:** four equal columns with an 18px gap; two columns below 1080px; one column below 480px with a 24px gap, where the Download action plate moves to the top and loses its arrow.
-- **Split:** a 7fr / 5fr grid of prose and example, with a clamp(28px, 5vw, 80px) gap. It stacks below 1080px.
-- **Doors:** two columns divided by a 3px ink seam (the grid gap shows the ink background) inside a 3px frame. They stack below 720px.
-- **Won't-do list:** CSS columns at 320px minimum (two at most), each item topped by a 3px rule.
-- **Reading key and facts:** two-column term/description grids (11ch / 1fr for the key, max-content / 1fr for facts) between a 3px top rule and 1px row rules. They stack below 720px.
-- **Breakpoints:** 480px, 720px and 1080px (max-width) for collapsing; 720px and 900px (min-width) for the quote hang.
+- **Container:** `.wrap`, max 1200px, centred, inline padding `--gutter` (clamp(20px, 4vw, 56px)).
+- **Vertical rhythm:** sections open with `--step` (clamp(72px, 10vw, 136px)). An alternate band (`section.alt`) takes `--step` above and below and a `--step` top margin.
+- **Section head:** max 46em, clamp(32px, 4vw, 52px) below; centred variant for the recording.
+- **Prose measure:** `--measure` (62ch) for prose, the status box and the facts list.
+- **Media width:** the hero shot and the recording are capped at 1060px, the app window's point width.
+- **Grids:** steps at 5fr / 7fr, swapped on even steps; annotated map at 8fr / 4fr; compare at two equal columns; won't-do as auto-fit columns of min 300px.
+- **Breakpoints:** at 900px the steps, annotated map and compare collapse to one column and even steps return text first. At 600px body drops to 17px, nav tightens to 14px with 16px gaps, markers shrink to 24px, and facts stack to one column.
 
 ## Elevation & Depth
 
-Flat. The site has no `box-shadow` anywhere. Depth comes from three things: white plates on a cotton ground, 3px ink borders, and a 3px outline offset by 3px that appears on hover over the action plate and the button. The close band at the end of Home inverts the page (ink ground, cotton type) and carries the footer with it.
+Flat by default. Depth comes from the alternate band and hairlines; the one shadow belongs to the app captures and the recording, so they read as real windows lifted off the page.
+
+### Shadow Vocabulary
+- **Window** (`--shot-shadow`; light `0 1px 2px rgba(0,0,0,.08), 0 18px 48px -12px rgba(0,0,0,.28)`; dark `0 1px 2px rgba(0,0,0,.6), 0 18px 48px -12px rgba(0,0,0,.8)`): every `.shot img` and the recording `video`.
+- **Marker lift** (`0 0 0 3px var(--bg-alt), 0 2px 8px rgba(0,0,0,.25)`): the numbered markers, with a band-coloured ring to separate them from the capture.
 
 ### Named Rules
-**The Weight-Not-Lift Rule.** Surfaces separate by line weight and ground tone, never by shadow or blur. Use 3px rules for structure and 1px rules for rows.
+**The Window Shadow Rule.** Only app captures carry a shadow. Text blocks, the status box and buttons stay flat.
 
 ## Shapes
 
-Containers are square: no radius on plates, cards, chips, buttons, code blocks or panels. Only two shapes are round: the four 2.5px rivets inset 7px into each corner of a plate, reach card, status panel and spec list, and the zip-tie (radius 3px 3px 9px 9px, with a 6px round eyelet). A dashed border means off or unknown: off-source chips are dashed, and a `plate.unknown` variant is defined in the stylesheet but not used on any page yet.
-
-### Named Rules
-**The Crate Rule.** Every plate is square, has a 3px ink border, and carries four corner rivets. The square border is the plate's whole silhouette.
+Soft, Mac-like corners: captures and video at 12px, the status box at `--radius` (14px), buttons fully pill-shaped (980px), step numbers, markers and legend numbers as circles, code at 5px and the pending chip at 6px. Borders are 1px `--line` hairlines; the secondary and disabled buttons use a 1.5px inset ring instead of a border.
 
 ## Components
 
-### Buttons
-- **Shape:** square, with a 3px border in tag-ink (the close band uses an orange border).
-- **Primary:** orange ground, ink label, 16px 24px padding, Archivo 800 17px uppercase at 0.06em. An inline SVG arrow (stroke 3) may trail after a 12px gap.
-- **Hover / Focus:** a 3px currentColor outline offset by 3px; focus-visible uses the global 3px orange ring.
-- **Disabled** (`aria-disabled="true"`): blocked-grey ground, ink text and border, `not-allowed` cursor, and a faint 45° dark stripe. This is the unpublished download.
-
-### Chips
-- **Style:** 2px ink border, 6px 12px padding, Archivo 700 15px, with generated straight quotes around the text.
-- **State:** inside an off reach card, chips are dashed and use ink-2 text.
-
-### Cards / Containers
-- **Plate:** a white face, 3px border, rivets, 18px 20px padding, 128px minimum height, and a column of name / state / note with a 6px gap. Variants: **blocked** (tonal 45° stripe, note in full ink), **action** (an orange link plate with an arrow; 3px outline on hover), and **unknown** (dashed border, defined only). Below 480px a plate drops its minimum height and tightens to 14px padding.
-- **Reach card:** a white face, 3px border, 22px padding. It holds an Anton source name, a state label and a row of chips. Cards stack with 18px between them.
-- **Status panel:** a white face, 3px border, rivets, 22px 24px padding, held to the measure. It holds an Anton headline and the disabled download.
-- **Spec list:** a facts list framed as a plate, with a 3px border, rivets and inner rules in blocked grey.
-- **Door:** a cotton panel inside the ruled doors grid, with an Anton h3 and a bulleted list.
-- **Shadow strategy:** none (see Elevation & Depth).
-
 ### Navigation
-- **Header:** the brand (34px icon, Archivo 800 16px uppercase at 0.04em) on the left and quoted nav links on the right. It wraps when space runs out.
-- **Links:** Archivo 700 15px uppercase at 0.06em, no underline. The current page gets a 3px orange underline. Below 480px links drop to 13px at 0.02em.
-- **Footer:** small ink-2 text above a 1px currentColor rule. It inverts when it follows the close band.
-- **Skip link:** an orange tab that appears at the top left on focus.
+- **Header:** brand (32px icon plus "AI Switch", 600, 17px, `text`) left; nav right, wrapping with 12px / 24px gaps; 16px block padding.
+- **Nav links:** 15px `text-2` with 8px block padding; hover and `aria-current="page"` turn `text`, and the current page is 600 weight. No underline on hover.
+- **Skip link:** an accent pill that appears at the top left on focus.
 
-### Zip-tie (signature)
-An 18 × 44px orange tag with a 2px ink border and a cotton eyelet. It hangs 16px above the top-right corner of a plate or reach card whose reading is on, resting at 12°. Motion: with `prefers-reduced-motion: no-preference`, it swings once on load (1.6s, `cubic-bezier(.16, 1, .3, 1)`, 0.35s delay, -16° → 18° → 12°). With reduced motion it simply rests at 12°. This is the only motion on the site.
+### Buttons
+- **Shape:** pill (980px), min 44px tall, 10px 20px padding, 16px 600 label.
+- **Primary:** accent fill, white text; hover brightens (`filter: brightness(1.08)`).
+- **Secondary:** transparent, link-blue text with a 1.5px inset ring in the same colour; hover adds a 10% accent tint.
+- **Disabled:** `aria-disabled="true"` on a link without `href`: band-grey fill, `text-2` label, 1.5px `line` ring, `not-allowed` cursor, no hover change.
+- **Focus:** all focusable elements get a 3px accent outline with 3px offset.
 
-### Hazard stripe (signature)
-A full-bleed 18px band of `repeating-linear-gradient(45deg)` alternating stripe-a and stripe-b every 14px. It is decorative (`role="presentation"`) and is used only as a cut (see the Cut Rule).
+### Hero
+Centred: display `h1`, lede with one bold sentence in `text`, an actions row (primary button and a 15px `text-2` meta line), then the large screenshot, max 1060px, with a centred caption.
+
+### Screenshot figure (`.shot`)
+A `<figure>` holding a `<picture>`: a `<source>` for the dark capture under `(prefers-color-scheme: dark)` and an `<img>` of the light capture with `width="1060" height="740"`, a descriptive `alt`, and `loading="lazy"` below the fold. Image corners 12px with the window shadow; optional 14px `text-2` caption.
+
+### Three-step story
+An ordered list of steps. Each step pairs text with a screenshot; odd steps put text left (5fr / 7fr), even steps put it right. A 32px accent circle carries the number, followed by a title `h3` and `text-2` paragraphs with `text`-coloured bold phrases.
+
+### Annotated screenshot
+A capture (8fr) beside a legend (4fr). Numbered markers are absolutely placed at `--x` / `--y` percentages of the image, so they stay on target at any width; 30px accent circles (24px below 600px), `aria-hidden`. The legend repeats each number in a matching circle with a bold label and a `text-2` explanation, so the meaning lives in the text.
+
+### Recording
+A `<figure>` with a `<video>` that has `controls`, `muted`, `playsinline`, `preload="none"` and a `poster`, never `autoplay` (it also carries `loop`). Max 1060px, 12px corners, window shadow, band-grey background until it loads; centred caption.
+
+### Standard / Advanced compare
+Two equal columns, each a screenshot, a 22px `h3`, a `text-2` line and a short bulleted list. A 14px example note can close a column.
+
+### Won't-do list
+Auto-fit grid; each item has a 1px top hairline, a bold 18px `text` heading and 16.5px `text-2` explanation.
+
+### Close
+Centred block with `--step` padding: close headline, a `text-2` line, a primary button.
+
+### Footer
+Band-grey with a top hairline, 14px `text-2`: publisher line left, links right with 10px tap padding.
+
+### Inner pages
+- **Page:** `.page` inside `.wrap`; page headline, then `h2` sections over `.prose`.
+- **Status (`.status`):** a band-grey box at 14px radius, 24px 26px padding, max `--measure`, `role="status"`; a 22px 700 line states the state in words, followed by a sentence and, if relevant, a disabled button.
+- **Facts (`.facts`):** a `<dl>` grid of `max-content` / `1fr` with hairline rows (14px block padding); terms 600, values `text-2`. Stacks below 600px.
+- **Pending (`.pending`):** a band-grey 600-weight chip in `text` for values not yet known ("Listed at release").
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** set display and state words in Anton capitals inside generated straight quotes (the `q` class), and hang the opening quote with the 16px-from-edge clamp.
-- **Do** hang the zip-tie only on a plate or card whose reading is on, and keep its single swing behind `prefers-reduced-motion: no-preference`.
-- **Do** build containers as square plates with a 3px ink border, adding the four rivets to plates, status panels and spec lists.
-- **Do** use the full black-and-white hazard stripe only as a section cut; show blocked states with the tonal 45° stripe.
-- **Do** keep orange for on, the one primary action, focus and selection, with ink text on it in both modes.
-- **Do** define every color as a custom property and give it a value in both the `prefers-color-scheme: dark` block and the `data-theme="dark"` block.
-- **Do** self-host fonts as WOFF2 with `font-display: swap`, and keep the site free of scripts, cookies and analytics.
+- **Do** use real captures only: taken from a clean demo macOS account with no personal data, checked by eye by the owner, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled "Screenshot to come".
+- **Do** let the words state the state: "Not published yet", "Unknown", "Listed at release". Colour, shape and markers only back the words up.
+- **Do** give every capture both light and dark files through the `<picture>` pattern, with explicit 1060 × 740 dimensions and descriptive alt text.
+- **Do** keep text on the accent white, and the accent at `#0071E3`, so it stays at 4.7:1.
+- **Do** place markers by percentage and repeat their meaning in the legend.
 
 ### Don't:
-- **Don't** add shadows, blur or rounded containers. The rivets and the zip-tie are the only round forms.
-- **Don't** put a zip-tie on an off, blocked or unknown reading, or on the action plate.
-- **Don't** use orange as a text color or as decoration.
-- **Don't** type quote characters into display copy. The stylesheet generates them.
-- **Don't** add motion beyond the tie swing.
+- **Don't** autoplay. Video waits for the visitor's play, is muted and loads nothing until then (`preload="none"`).
+- **Don't** add scripts, cookies, analytics or web fonts.
+- **Don't** use mock-ups, illustrations or edited captures in place of the app.
+- **Don't** put a shadow on anything but a capture or the recording.
+- **Don't** add a second accent colour to the page chrome.
