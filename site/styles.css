@@ -1,0 +1,211 @@
+/* AI Switch website: industrial quote grammar. Self-hosted fonts, no scripts. */
+@font-face { font-family: "Anton"; src: url("fonts/anton-latin.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("fonts/archivo-latin.woff2") format("woff2"); font-weight: 400 800; font-stretch: 75% 125%; font-display: swap; }
+
+:root {
+  --cotton: #F7F7F4;
+  --plate: #FFFFFF;
+  --ink: #111111;
+  --ink-2: #3D3D3A;
+  --rule: #111111;
+  --tag: #FF6A13;
+  --tag-ink: #111111;
+  --stripe-a: #111111;
+  --stripe-b: #F7F7F4;
+  --blocked: #E4E4DE;
+  --focus: #FF6A13;
+  --measure: 66ch;
+  --gutter: clamp(16px, 3.4vw, 48px);
+  --step: clamp(56px, 8vw, 112px);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cotton: #121212; --plate: #1B1B1A; --ink: #F2F2EE; --ink-2: #C4C4BE; --rule: #F2F2EE;
+    --stripe-a: #F2F2EE; --stripe-b: #121212; --blocked: #2A2A28;
+  }
+}
+:root[data-theme="dark"] {
+  --cotton: #121212; --plate: #1B1B1A; --ink: #F2F2EE; --ink-2: #C4C4BE; --rule: #F2F2EE;
+  --stripe-a: #F2F2EE; --stripe-b: #121212; --blocked: #2A2A28;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--cotton); color: var(--ink);
+  font-family: "Archivo", -apple-system, "Helvetica Neue", sans-serif;
+  font-size: 18px; line-height: 1.55; font-stretch: 100%;
+}
+::selection { background: var(--tag); color: var(--tag-ink); }
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+a:hover { text-decoration-color: var(--tag); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+img { max-width: 100%; display: block; }
+
+.skip { position: absolute; left: -9999px; top: 8px; background: var(--tag); color: var(--tag-ink); padding: 10px 14px; font-weight: 700; z-index: 10; }
+.skip:focus { left: 8px; }
+
+/* Quoted words: the grammar. */
+.q::before { content: "\""; }
+.q::after { content: "\""; }
+.display { font-family: "Anton", "Archivo", sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: 0; line-height: .92; }
+
+.wrap { padding-inline: var(--gutter); max-width: 1440px; margin-inline: auto; }
+
+/* Header */
+.site-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 22px; flex-wrap: wrap; }
+.brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; text-decoration: none; font-size: 16px; }
+.brand img { width: 34px; height: 34px; }
+.site-nav ul { display: flex; gap: clamp(14px, 2.4vw, 32px); list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.site-nav a { font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; padding: 6px 0; }
+.site-nav a[aria-current="page"] { text-decoration: underline; text-decoration-color: var(--tag); text-decoration-thickness: 3px; }
+
+/* Hazard stripe: only for cuts and blocked things. */
+.stripe { height: 18px; background: repeating-linear-gradient(45deg, var(--stripe-a) 0 14px, var(--stripe-b) 14px 28px); }
+
+/* Hero */
+.hero h1 { font-size: clamp(58px, 13.2vw, 196px); letter-spacing: -.01em; margin: clamp(4px, 1vw, 12px) 0 0; }
+@media (min-width: 900px) { .hero h1 { white-space: nowrap; } }
+.hero .lede { max-width: 56ch; font-size: clamp(18px, 1.5vw, 21px); margin: clamp(12px, 1.4vw, 20px) 0 clamp(24px, 2.6vw, 36px); }
+.hero .lede strong { font-weight: 800; }
+
+/* Label plates */
+.plates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; list-style: none; margin: 0; padding: 0; }
+.plate { position: relative; background: var(--plate); border: 3px solid var(--rule); padding: 18px 20px 18px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; }
+/* Crate rivets in the four corners of every plate. */
+.plate::after, .spec::after, .status::after { content: ""; position: absolute; inset: 7px; pointer-events: none;
+  background: radial-gradient(circle, var(--ink) 2.5px, transparent 3px) 0 0 / 7px 7px no-repeat,
+              radial-gradient(circle, var(--ink) 2.5px, transparent 3px) 100% 0 / 7px 7px no-repeat,
+              radial-gradient(circle, var(--ink) 2.5px, transparent 3px) 0 100% / 7px 7px no-repeat,
+              radial-gradient(circle, var(--ink) 2.5px, transparent 3px) 100% 100% / 7px 7px no-repeat; }
+.plate .name { font-family: "Anton", sans-serif; text-transform: uppercase; font-size: clamp(24px, 2.2vw, 32px); line-height: 1; }
+.plate .state { font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; }
+.plate .how { font-size: 14.5px; color: var(--ink-2); line-height: 1.4; }
+.plate.blocked { background: repeating-linear-gradient(45deg, var(--plate) 0 12px, var(--blocked) 12px 24px); }
+.plate.blocked .how { color: var(--ink); }
+.plate.unknown { border-style: dashed; }
+
+/* Zip-tie tag: only on things that are on or active. */
+.tie { position: absolute; right: 14px; top: -16px; width: 18px; height: 44px; background: var(--tag); border: 2px solid var(--ink); border-radius: 3px 3px 9px 9px; transform-origin: 50% 0; transform: rotate(12deg); }
+.tie::before { content: ""; position: absolute; left: 50%; top: 6px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--cotton); border: 2px solid var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .tie { animation: swing 1.6s cubic-bezier(.16, 1, .3, 1) .35s both; }
+  @keyframes swing { 0% { transform: rotate(-16deg); } 55% { transform: rotate(18deg); } 100% { transform: rotate(12deg); } }
+}
+
+.plate.action { background: var(--tag); color: var(--tag-ink); text-decoration: none; border-color: var(--ink); }
+.plate.action .how { color: var(--tag-ink); }
+.plate.action:hover { outline: 3px solid var(--ink); outline-offset: 3px; }
+.plate.action .arrow { width: 28px; height: 28px; margin-top: auto; }
+
+.example-note { font-size: 14.5px; color: var(--ink-2); margin: 14px 0 0; }
+
+/* Sections */
+section { padding-block: var(--step) 0; }
+section h2, .page h1, .page h2 { font-family: "Anton", sans-serif; font-weight: 400; text-transform: uppercase; line-height: .95; letter-spacing: 0; }
+section h2 { font-size: clamp(40px, 6.4vw, 96px); margin: 0 0 clamp(18px, 2vw, 28px); max-width: 16ch; }
+.prose { max-width: var(--measure); }
+.prose p { margin: 0 0 1em; }
+
+.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(28px, 5vw, 80px); align-items: start; }
+
+/* Reading key: observed / you confirmed / Unknown */
+.key { list-style: none; margin: 0; padding: 0; border-top: 3px solid var(--rule); }
+.key li { display: grid; grid-template-columns: 11ch 1fr; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.key b { font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 15px; padding-top: 2px; }
+
+/* Reach line: a source and the things it can reach */
+.reach { position: relative; border: 3px solid var(--rule); background: var(--plate); padding: 22px; }
+.reach + .reach { margin-top: 18px; }
+.reach h3 { margin: 0 0 4px; font-family: "Anton", sans-serif; font-weight: 400; text-transform: uppercase; font-size: 28px; line-height: 1; }
+.reach .src-state { margin: 0 0 14px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 15px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.chips li { border: 2px solid var(--rule); padding: 6px 12px; font-weight: 700; font-size: 15px; }
+.chips li::before { content: "\""; } .chips li::after { content: "\""; }
+.reach.off .chips li { border-style: dashed; color: var(--ink-2); }
+
+/* Two doors */
+.doors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3px; background: var(--rule); border: 3px solid var(--rule); }
+.door { padding: clamp(24px, 3.4vw, 44px); background: var(--cotton); }
+.door h3 { font-family: "Anton", sans-serif; font-weight: 400; text-transform: uppercase; font-size: clamp(30px, 3.4vw, 48px); line-height: .95; margin: 0 0 16px; }
+.door ul { margin: 0; padding-left: 1.1em; }
+.door li { margin-bottom: .5em; }
+
+/* Won't-do list */
+.wont { list-style: none; margin: 0; padding: 0; columns: 2 320px; column-gap: clamp(28px, 4vw, 64px); }
+.wont li { break-inside: avoid; padding: 14px 0 16px; border-top: 3px solid var(--rule); margin-bottom: 8px; }
+.wont b { display: block; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; font-size: 16px; margin-bottom: 4px; }
+
+/* Close */
+.close { margin-top: var(--step); background: var(--ink); color: var(--cotton); padding-block: clamp(48px, 7vw, 96px); }
+.close h2 { color: var(--cotton); font-family: "Anton", sans-serif; font-weight: 400; text-transform: uppercase; font-size: clamp(44px, 8vw, 120px); line-height: .92; margin: 0 0 20px; max-width: 14ch; }
+.close p { max-width: 52ch; margin: 0 0 28px; color: var(--cotton); }
+.btn { display: inline-flex; align-items: center; gap: 12px; background: var(--tag); color: var(--tag-ink); border: 3px solid var(--tag-ink); padding: 16px 24px; font-weight: 800; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; }
+.btn:hover { outline: 3px solid currentColor; outline-offset: 3px; }
+.close .btn { border-color: var(--tag); }
+.btn[aria-disabled="true"] { background: var(--blocked); color: var(--ink); border-color: var(--ink); cursor: not-allowed; background-image: repeating-linear-gradient(45deg, transparent 0 12px, rgba(0,0,0,.08) 12px 24px); }
+
+/* Footer */
+.site-foot { padding-block: 32px 40px; font-size: 14.5px; color: var(--ink-2); }
+main:has(> .close:last-child) + .site-foot { background: var(--ink); color: var(--cotton); }
+.site-foot .row { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; border-top: 1px solid currentColor; padding-top: 20px; }
+.site-foot ul { display: flex; flex-wrap: wrap; gap: 8px 22px; list-style: none; margin: 0; padding: 0; }
+
+/* Inner pages (Read mode in the same world) */
+.page { padding-block: clamp(24px, 4vw, 56px) var(--step); }
+.page h1 { font-size: clamp(56px, 10vw, 150px); margin: 8px 0 clamp(20px, 3vw, 36px); }
+.page h2 { font-size: clamp(30px, 3.6vw, 48px); margin: clamp(48px, 6vw, 80px) 0 16px; padding-top: 18px; border-top: 3px solid var(--rule); max-width: none; }
+.page h3 { font-size: 19px; font-weight: 800; margin: 28px 0 6px; }
+.page .prose ul, .page .prose ol { padding-left: 1.2em; margin: 0 0 1em; }
+.page .prose li { margin-bottom: .45em; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0; border-top: 3px solid var(--rule); margin: 0; max-width: var(--measure); }
+.facts dt, .facts dd { padding: 14px 0; border-bottom: 1px solid var(--rule); margin: 0; }
+.facts dt { font-weight: 800; text-transform: uppercase; letter-spacing: .05em; font-size: 15px; padding-right: 28px; }
+.status { position: relative; border: 3px solid var(--rule); background: var(--plate); padding: 22px 24px; max-width: var(--measure); margin: 0 0 28px; }
+.status .display { font-size: 32px; display: block; margin-bottom: 8px; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; }
+.facts.spec { position: relative; border: 3px solid var(--rule); background: var(--plate); padding: 10px 28px 12px; }
+.facts.spec dt, .facts.spec dd { border-bottom-color: var(--blocked); }
+.facts.spec > :nth-last-child(-n+2) { border-bottom: 0; }
+/* Hang the opening quote so letter stems align with the gutter. */
+@media (min-width: 720px) {
+  /* Anton's opening quote plus the following stem's side bearing measures about .44em in the captures. */
+  /* Never closer than 16px to the window edge; where the gutter is too narrow, the quote hangs part way. */
+  section h2 > .q:first-child::before, .close h2 .q::before, .page h2 .q::before { margin-left: max(-.44em, calc(16px - var(--gutter))); }
+  .hero h1 .q::before, .page h1 .q::before { margin-left: max(-.44em, calc(16px - var(--gutter))); }
+}
+/* From 900px the display h1s hang fully: their column gets left padding of .44em of the h1 size plus 16px,
+   and the lede, plates and inner-page content share that edge. Sizes mirror .hero h1 and .page h1. */
+@media (min-width: 900px) {
+  .hero .wrap { padding-left: max(var(--gutter), calc(.44 * min(196px, 13.2vw) + 16px)); }
+  main.page.wrap { padding-left: max(var(--gutter), calc(.44 * min(150px, 10vw) + 16px)); }
+  .hero h1 .q::before, .page h1 .q::before { margin-left: -.44em; }
+}
+pre { background: var(--plate); border: 3px solid var(--rule); padding: 16px 18px; overflow-x: auto; max-width: var(--measure); line-height: 1.5; }
+.pending { background: var(--blocked); padding: 2px 6px; font-weight: 700; }
+
+@media (max-width: 1080px) {
+  .plates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .split { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  body { font-size: 17px; }
+  .doors { grid-template-columns: 1fr; }
+  .key li { grid-template-columns: 1fr; gap: 4px; }
+  .facts { grid-template-columns: 1fr; }
+  .facts dt { border-bottom: 0; padding-bottom: 0; }
+}
+@media (max-width: 480px) {
+  .site-head { padding-block: 16px 8px; gap: 10px; }
+  .site-nav ul { gap: 4px 12px; }
+  .site-nav a { font-size: 13px; letter-spacing: .02em; }
+  .hero .wrap[style] { padding-top: 22px !important; }
+  .plates { grid-template-columns: 1fr; gap: 24px; }
+  .plate { min-height: 0; padding: 14px 14px 12px; gap: 4px; }
+  .plate .name { font-size: 21px; }
+  .plate .state { font-size: 14px; }
+  .plate .how { font-size: 13.5px; }
+  .plates > li:last-child { order: -1; }
+  .plate.action .arrow { display: none; }
+}

@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-16T00:00:00Z",
+  "title": "Design System: AI Switch website",
+  "scope": "Website in site/ only. The macOS app's system is docs/DESIGN.md with .impeccable/design.json.",
+  "extensions": {
+    "colorMeta": {
+      "cotton":   { "role": "neutral", "displayName": "Stockroom Cotton", "canonical": "#F7F7F4", "dark": "#121212" },
+      "plate":    { "role": "neutral", "displayName": "Plate White", "canonical": "#FFFFFF", "dark": "#1B1B1A" },
+      "ink":      { "role": "neutral", "displayName": "Nylon Ink", "canonical": "#111111", "dark": "#F2F2EE" },
+      "ink-2":    { "role": "neutral", "displayName": "Worn Ink", "canonical": "#3D3D3A", "dark": "#C4C4BE" },
+      "rule":     { "role": "neutral", "displayName": "Rule", "canonical": "#111111", "dark": "#F2F2EE" },
+      "tag":      { "role": "primary", "displayName": "Safety Tag Orange", "canonical": "#FF6A13", "dark": "#FF6A13" },
+      "tag-ink":  { "role": "neutral", "displayName": "Ink on Tag", "canonical": "#111111", "dark": "#111111" },
+      "stripe-a": { "role": "neutral", "displayName": "Hazard Dark", "canonical": "#111111", "dark": "#F2F2EE" },
+      "stripe-b": { "role": "neutral", "displayName": "Hazard Light", "canonical": "#F7F7F4", "dark": "#121212" },
+      "blocked":  { "role": "neutral", "displayName": "Blocked Grey", "canonical": "#E4E4DE", "dark": "#2A2A28" },
+      "focus":    { "role": "primary", "displayName": "Focus Orange", "canonical": "#FF6A13", "dark": "#FF6A13" }
+    },
+    "themeSelection": {
+      "auto": "@media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) { dark values } }",
+      "forcedDark": ":root[data-theme=\"dark\"] { dark values }",
+      "colorScheme": "light dark",
+      "note": "No page sets data-theme; it is an override hook only (no scripts)."
+    },
+    "typographyMeta": {
+      "display":        { "displayName": "Display", "purpose": "Home hero h1 only; uppercase; nowrap from 900px." },
+      "headline-page":  { "displayName": "Page headline", "purpose": "Inner-page h1, uppercase." },
+      "headline-close": { "displayName": "Close headline", "purpose": "Home closing call on the inverted band, max 14ch." },
+      "headline":       { "displayName": "Headline", "purpose": "Home section h2, uppercase, max 16ch." },
+      "title":          { "displayName": "Title", "purpose": "Inner-page h2 under a 3px rule; door h3 uses clamp(30px, 3.4vw, 48px)." },
+      "title-plate":    { "displayName": "Plate name", "purpose": "Setting name on a plate; 21px below 480px." },
+      "title-reading":  { "displayName": "Reading title", "purpose": "Inner-page h3 questions." },
+      "lede":           { "displayName": "Lede", "purpose": "Home lede, max 56ch, key sentence at 800." },
+      "body":           { "displayName": "Body", "purpose": "Reading prose at the 66ch measure; 17px below 720px." },
+      "small":          { "displayName": "Small", "purpose": "Plate notes, example notes, footer." },
+      "label":          { "displayName": "Label", "purpose": "Uppercase key terms, reach states, fact terms." },
+      "label-state":    { "displayName": "State label", "purpose": "Quoted plate state (ON, BLOCKED); 14px below 480px." },
+      "nav":            { "displayName": "Nav", "purpose": "Quoted header links and chips; 13px at .02em below 480px." },
+      "button":         { "displayName": "Button", "purpose": "Uppercase button label." },
+      "mono":           { "displayName": "Mono", "purpose": "Paths and commands in code and pre." }
+    },
+    "fonts": [
+      { "family": "Anton", "src": "site/fonts/anton-latin.woff2", "weight": "400", "display": "swap", "preload": "index.html only", "license": "site/fonts/OFL-Anton.txt" },
+      { "family": "Archivo", "src": "site/fonts/archivo-latin.woff2", "weight": "400 800", "stretch": "75% 125%", "display": "swap", "license": "site/fonts/OFL-Archivo.txt" }
+    ],
+    "shadows": [],
+    "borders": [
+      { "name": "structure", "value": "3px solid var(--rule)", "purpose": "Plates, reach cards, status, spec, pre, doors frame, section and list top rules." },
+      { "name": "row", "value": "1px solid var(--rule)", "purpose": "Row dividers in the reading key and facts; footer rule uses currentColor." },
+      { "name": "chip", "value": "2px solid var(--rule)", "purpose": "Chips and the zip-tie outline." },
+      { "name": "off", "value": "dashed", "purpose": "Off chips and the defined (unused) unknown plate." }
+    ],
+    "patterns": [
+      { "name": "hazard-stripe", "value": "repeating-linear-gradient(45deg, var(--stripe-a) 0 14px, var(--stripe-b) 14px 28px)", "purpose": "Section cuts only, 18px tall." },
+      { "name": "blocked-stripe", "value": "repeating-linear-gradient(45deg, var(--plate) 0 12px, var(--blocked) 12px 24px)", "purpose": "Blocked plate face." },
+      { "name": "disabled-stripe", "value": "repeating-linear-gradient(45deg, transparent 0 12px, rgba(0,0,0,.08) 12px 24px)", "purpose": "Over blocked grey on the disabled download button." },
+      { "name": "rivets", "value": "four radial-gradient(circle, var(--ink) 2.5px, transparent 3px) at 7px x 7px, one per corner, inset 7px", "purpose": "Corners of plate, spec list and status panel." }
+    ],
+    "focus": { "value": "outline: 3px solid var(--focus); outline-offset: 3px", "hover": "outline: 3px solid (ink or currentColor); outline-offset: 3px on action plate and button" },
+    "motion": [
+      { "name": "tie-swing", "value": "swing 1.6s cubic-bezier(.16, 1, .3, 1) .35s both; keyframes rotate(-16deg) 0%, rotate(18deg) 55%, rotate(12deg) 100%", "purpose": "The zip-tie swings once on load; only under prefers-reduced-motion: no-preference. Resting state rotate(12deg)." }
+    ],
+    "breakpoints": [
+      { "name": "phone", "value": "480px", "query": "max-width", "purpose": "One plate column with action plate first, tighter header and plates." },
+      { "name": "narrow", "value": "720px", "query": "max-width", "purpose": "17px body; doors, key and facts stack." },
+      { "name": "hang-h2", "value": "720px", "query": "min-width", "purpose": "Quote hang max(-.44em, 16px - gutter)." },
+      { "name": "hang-h1", "value": "900px", "query": "min-width", "purpose": "h1 hangs -.44em fully; hero and page column padding max(gutter, .44 x h1 max size + 16px); hero h1 nowrap." },
+      { "name": "tablet", "value": "1080px", "query": "max-width", "purpose": "Two plate columns; split stacks." },
+      { "name": "container", "value": "1440px", "query": "max-width of .wrap", "purpose": "Content container." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one orange action, uppercase with a trailing arrow.",
+      "html": "<a class=\"ds-btn\" href=\"#\">See release status <svg width=\"22\" height=\"22\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><path d=\"M4 14h18M15 6l8 8-8 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"/></svg></a>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 12px; background: var(--tag, #FF6A13); color: var(--tag-ink, #111); border: 3px solid var(--tag-ink, #111); padding: 16px 24px; font-family: Archivo, -apple-system, 'Helvetica Neue', sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; } .ds-btn:hover { outline: 3px solid currentColor; outline-offset: 3px; } .ds-btn:focus-visible { outline: 3px solid var(--focus, #FF6A13); outline-offset: 3px; }"
+    },
+    {
+      "name": "Disabled Download",
+      "kind": "button",
+      "refersTo": "button-disabled",
+      "description": "The unpublished download: blocked grey with a faint 45 degree stripe.",
+      "html": "<a class=\"ds-btn-disabled\" aria-disabled=\"true\" role=\"link\">Download the Technical Preview</a>",
+      "css": ".ds-btn-disabled { display: inline-flex; align-items: center; background: var(--blocked, #E4E4DE); background-image: repeating-linear-gradient(45deg, transparent 0 12px, rgba(0,0,0,.08) 12px 24px); color: var(--ink, #111); border: 3px solid var(--ink, #111); padding: 16px 24px; font-family: Archivo, -apple-system, 'Helvetica Neue', sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; cursor: not-allowed; }"
+    },
+    {
+      "name": "Quoted Nav",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Header links in generated straight quotes; current page underlined in orange.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-q\" href=\"#\">How it works</a><a class=\"ds-q\" href=\"#\">Privacy</a><a class=\"ds-q\" href=\"#\" aria-current=\"page\">Download</a></nav>",
+      "css": ".ds-nav { display: flex; gap: 32px; flex-wrap: wrap; } .ds-nav a { color: var(--ink, #111); font-family: Archivo, -apple-system, 'Helvetica Neue', sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; padding: 6px 0; } .ds-nav a:hover { text-decoration: underline; text-decoration-color: var(--tag, #FF6A13); text-decoration-thickness: 2px; text-underline-offset: 4px; } .ds-nav a[aria-current=\"page\"] { text-decoration: underline; text-decoration-color: var(--tag, #FF6A13); text-decoration-thickness: 3px; text-underline-offset: 4px; } .ds-nav a:focus-visible { outline: 3px solid var(--focus, #FF6A13); outline-offset: 3px; } .ds-q::before, .ds-q::after { content: '\"'; }"
+    },
+    {
+      "name": "Label Plate (on, with zip-tie)",
+      "kind": "card",
+      "refersTo": "plate",
+      "description": "Square riveted plate for a reading that is on; the tie swings once.",
+      "html": "<div class=\"ds-plate\"><span class=\"ds-tie\" aria-hidden=\"true\"></span><span class=\"ds-plate-name ds-q\">Siri</span><span class=\"ds-plate-state ds-q\">On</span><span class=\"ds-plate-how\">Observed on this Mac</span></div>",
+      "css": ".ds-plate { position: relative; background: var(--plate, #fff); color: var(--ink, #111); border: 3px solid var(--rule, #111); padding: 18px 20px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; } .ds-plate::after { content: ''; position: absolute; inset: 7px; pointer-events: none; background: radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 0 0 / 7px 7px no-repeat, radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 100% 0 / 7px 7px no-repeat, radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 0 100% / 7px 7px no-repeat, radial-gradient(circle, var(--ink, #111) 2.5px, transparent 3px) 100% 100% / 7px 7px no-repeat; } .ds-plate-name { font-family: Anton, sans-serif; text-transform: uppercase; font-size: 32px; line-height: 1; } .ds-plate-state { font-family: Archivo, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; } .ds-plate-how { font-family: Archivo, sans-serif; font-size: 14.5px; line-height: 1.4; color: var(--ink-2, #3D3D3A); } .ds-q::before, .ds-q::after { content: '\"'; } .ds-tie { position: absolute; right: 14px; top: -16px; width: 18px; height: 44px; background: var(--tag, #FF6A13); border: 2px solid var(--ink, #111); border-radius: 3px 3px 9px 9px; transform-origin: 50% 0; transform: rotate(12deg); } .ds-tie::before { content: ''; position: absolute; left: 50%; top: 6px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--cotton, #F7F7F4); border: 2px solid var(--ink, #111); } @media (prefers-reduced-motion: no-preference) { .ds-tie { animation: ds-swing 1.6s cubic-bezier(.16, 1, .3, 1) .35s both; } @keyframes ds-swing { 0% { transform: rotate(-16deg); } 55% { transform: rotate(18deg); } 100% { transform: rotate(12deg); } } }"
+    },
+    {
+      "name": "Blocked Plate",
+      "kind": "card",
+      "refersTo": "plate-blocked",
+      "description": "A reading blocked by a profile: tonal 45 degree stripe, no tie.",
+      "html": "<div class=\"ds-plate-blocked\"><span class=\"ds-pb-name ds-q\">Image Playground</span><span class=\"ds-pb-state ds-q\">Blocked</span><span class=\"ds-pb-how\">Restricted by a configuration profile</span></div>",
+      "css": ".ds-plate-blocked { position: relative; background: repeating-linear-gradient(45deg, var(--plate, #fff) 0 12px, var(--blocked, #E4E4DE) 12px 24px); color: var(--ink, #111); border: 3px solid var(--rule, #111); padding: 18px 20px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; } .ds-pb-name { font-family: Anton, sans-serif; text-transform: uppercase; font-size: 32px; line-height: 1; } .ds-pb-state { font-family: Archivo, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; } .ds-pb-how { font-family: Archivo, sans-serif; font-size: 14.5px; line-height: 1.4; } .ds-q::before, .ds-q::after { content: '\"'; }"
+    },
+    {
+      "name": "Action Plate",
+      "kind": "card",
+      "refersTo": "plate-action",
+      "description": "The orange Download plate, the primary action in the plate row.",
+      "html": "<a class=\"ds-plate-action\" href=\"#\"><span class=\"ds-pa-name ds-q\">Get the preview</span><span class=\"ds-pa-state ds-q\">Not published yet</span><span class=\"ds-pa-how\">macOS 27 · Apple silicon · free</span><svg class=\"ds-pa-arrow\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><path d=\"M4 14h18M15 6l8 8-8 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"/></svg></a>",
+      "css": ".ds-plate-action { position: relative; background: var(--tag, #FF6A13); color: var(--tag-ink, #111); border: 3px solid var(--ink, #111); padding: 18px 20px; min-height: 128px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; text-decoration: none; } .ds-plate-action:hover { outline: 3px solid var(--ink, #111); outline-offset: 3px; } .ds-plate-action:focus-visible { outline: 3px solid var(--focus, #FF6A13); outline-offset: 3px; } .ds-pa-name { font-family: Anton, sans-serif; text-transform: uppercase; font-size: 32px; line-height: 1; } .ds-pa-state { font-family: Archivo, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; } .ds-pa-how { font-family: Archivo, sans-serif; font-size: 14.5px; line-height: 1.4; } .ds-pa-arrow { width: 28px; height: 28px; margin-top: auto; } .ds-q::before, .ds-q::after { content: '\"'; }"
+    },
+    {
+      "name": "Reach Chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Quoted chips naming what a source can reach; dashed and muted when the source is off.",
+      "html": "<ul class=\"ds-chips\"><li>Messages</li><li>Photos</li></ul><ul class=\"ds-chips ds-chips-off\"><li>Writing Tools</li></ul>",
+      "css": ".ds-chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 12px; padding: 0; } .ds-chips li { border: 2px solid var(--rule, #111); color: var(--ink, #111); padding: 6px 12px; font-family: Archivo, sans-serif; font-weight: 700; font-size: 15px; } .ds-chips li::before, .ds-chips li::after { content: '\"'; } .ds-chips-off li { border-style: dashed; color: var(--ink-2, #3D3D3A); }"
+    },
+    {
+      "name": "Hazard Stripe",
+      "kind": "custom",
+      "refersTo": "hazard-stripe",
+      "description": "Full-bleed section cut; never on content.",
+      "html": "<div class=\"ds-stripe\" role=\"presentation\"></div>",
+      "css": ".ds-stripe { height: 18px; background: repeating-linear-gradient(45deg, var(--stripe-a, #111) 0 14px, var(--stripe-b, #F7F7F4) 14px 28px); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Quote Grammar",
+    "overview": "The site names the obvious, in quotes. Each AI setting it shows is set like a literal label plate (\"SIRI\" \"ON\"): Anton capitals inside straight quotes, stamped on square, riveted plates with a 3px black border. It turns the app's honest-state habit (Observed, You confirmed, Unknown) into a visual grammar. The materials come from a stockroom: cotton-white ground, black nylon ink, a safety-orange zip-tie tag hung only on things that are on, and a black-and-white 45° hazard stripe that cuts the page.\n\nThe site is flat and heavy-lined. It has no shadows and no rounded containers. Depth comes from 3px rules, white plates on a cotton ground, and outlines that step out on hover. Home is a Persuade surface; Download, Privacy and Support are Read surfaces in the same world. They share the header, the cut stripe, the hanging quotes and the 3px rules, and they hold prose to a 66ch measure.\n\nThe site is static: four HTML pages, one stylesheet, two self-hosted WOFF2 fonts (Anton, Archivo; OFL licenses in `site/fonts/`) and an SVG icon. It has no JavaScript, cookies, analytics, CDN or third-party fonts. Light and dark modes are pure CSS.",
+    "keyCharacteristics": [
+      "Display words in Anton capitals inside straight quotes, generated by the stylesheet.",
+      "Square plates: 3px border and four corner rivets.",
+      "An orange zip-tie, with one swing, marks only readings that are on.",
+      "The black-and-white hazard stripe cuts the page; blocked states get a quieter tonal stripe.",
+      "Opening quotes hang into the margin so the letter stems line up with the text column.",
+      "No shadows, no scripts, no tracking. Light and dark come from `prefers-color-scheme` and `data-theme`."
+    ],
+    "rules": [
+      { "name": "The Tag Rule", "body": "Orange means on, go, or focus. It marks an active reading (the zip-tie), the one primary action, and keyboard focus or selection. It is never a text color and never decoration.", "section": "colors" },
+      { "name": "The Cut Rule", "body": "The full-width black-and-white hazard stripe (18px, 14px bands at 45°) appears only as a cut. On Home it sits between the lede and the plates; on inner pages it sits under the header. Blocked things use the same 45° angle in tonal greys instead: the blocked plate stripes plate with blocked in 12px bands, and the disabled download lays a faint dark 12px stripe over blocked grey.", "section": "colors" },
+      { "name": "The Quote Rule", "body": "Display words and state words are wrapped in straight double quotes (U+0022), which the stylesheet generates around the `q` class and around chips. The quotes are never typed into the content. Quoted: nav links, every Anton heading, plate names and states, reading-key terms and reach states. Running prose quotes a word only when it names a state (\"Unknown\", \"Off\").", "section": "typography" },
+      { "name": "The Hang Rule", "body": "Opening quotes hang into the margin so the letter stems sit on the text edge. From 720px, h2s (section, close and inner-page) hang by -0.44em but never closer than 16px to the window edge: `max(-.44em, calc(16px - gutter))`. The h1s follow the same clamp from 720px. From 900px the h1s hang the full -0.44em, and their column's left padding grows to match: `max(gutter, .44 × the h1's maximum size + 16px)`, using 196px / 13.2vw for the hero and 150px / 10vw for inner pages. The lede, plates and inner-page content share that edge. The 0.44em comes from measuring Anton's quote plus the side bearing of the next stem.", "section": "typography" },
+      { "name": "The Weight-Not-Lift Rule", "body": "Surfaces separate by line weight and ground tone, never by shadow or blur. Use 3px rules for structure and 1px rules for rows.", "section": "elevation" },
+      { "name": "The Crate Rule", "body": "Every plate is square, has a 3px ink border, and carries four corner rivets. The square border is the plate's whole silhouette.", "section": "shapes" }
+    ],
+    "dos": [
+      "Do set display and state words in Anton capitals inside generated straight quotes (the `q` class), and hang the opening quote with the 16px-from-edge clamp.",
+      "Do hang the zip-tie only on a plate or card whose reading is on, and keep its single swing behind `prefers-reduced-motion: no-preference`.",
+      "Do build containers as square plates with a 3px ink border, adding the four rivets to plates, status panels and spec lists.",
+      "Do use the full black-and-white hazard stripe only as a section cut; show blocked states with the tonal 45° stripe.",
+      "Do keep orange for on, the one primary action, focus and selection, with ink text on it in both modes.",
+      "Do define every color as a custom property and give it a value in both the `prefers-color-scheme: dark` block and the `data-theme=\"dark\"` block.",
+      "Do self-host fonts as WOFF2 with `font-display: swap`, and keep the site free of scripts, cookies and analytics."
+    ],
+    "donts": [
+      "Don't add shadows, blur or rounded containers. The rivets and the zip-tie are the only round forms.",
+      "Don't put a zip-tie on an off, blocked or unknown reading, or on the action plate.",
+      "Don't use orange as a text color or as decoration.",
+      "Don't type quote characters into display copy. The stylesheet generates them.",
+      "Don't add motion beyond the tie swing."
+    ]
+  }
+}
