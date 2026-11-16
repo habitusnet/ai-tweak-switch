@@ -15,7 +15,7 @@
 ## Global Constraints
 
 - Environment: macOS 27.0.1 (`26A434`), arm64 Mac17,4, 24 GB RAM, Xcode 27 / Swift 6.4. No broader qualification claim.
-- Packaged launch floor `27.0`; Package.swift compilation floor macOS 14. Version starts at 0.6.0 build 13 and increments for qualification fixes.
+- Packaged launch floor `27.0`; Package.swift compilation floor macOS 14. Version started at 0.6.0 build 13 and increments for qualification fixes. On 2026-11-10 the owner chose to qualify `main`, including the Harnesses section: the candidate is 0.7.0 build 15. Build 14 measurements (`release/0.6.0`) are superseded wherever `main` differs, and the idle-CPU and smoke checks are repeated on build 15. Tasks 8, 10 and 12 include the Harnesses section; its online checks are exercised only with separate owner approval, because they contact outside hosts.
 - Evidence templates: `change-log.md` columns `Time | Change | Before | After | Restoration | Restored at`; `results.md` columns `ID | Check | Method | Pass/Fail/Not established | Evidence | Notes`.
 - Raw logs remain under `.build/qualification/`; sanitized evidence excludes prompts, responses, private paths, and detailed sensitive errors.
 - Every OS-visible change requires the owner present, explicit session approval, a change-log row, and restoration or an owner-approved retained state.
@@ -430,18 +430,20 @@ git commit -m "Record technical preview qualification evidence"
 Added by the owner on 2026-11-10: the project website is part of the release plan. It serves as the spec-10 download, privacy, and support destinations.
 
 **Files:**
-- Create: `site/` (static pages and assets), `.github/workflows/pages.yml` (deploys `site/` to GitHub Pages)
+- Create: `site/` (static pages and assets). No deploy workflow and no `CNAME` file: Cloudflare Pages builds from the repository itself.
 - Modify: `README.md` (link to the site), `docs/DECISIONS.md` (record the domain and hosting choices)
 
-**Owner decisions (2026-11-10, may change later):**
-- Domain: the free default, `https://habitusnet.github.io/ai-tweak-switch/`.
-- DMG download: the GitHub Release for the version. Release assets are downloadable only from a public repository, so the repository must be public before the download link goes live (Task 18 Step 3).
-- Pages from a private repository needs a paid GitHub plan. If the plan doesn't allow it, the preview deploy in Step 4 waits until the repository is public.
+**Owner decisions (may change later):**
+- Domain: `https://aiswitch.toolman.ch/` (owner, 2026-11-13). It replaces the earlier default `https://habitusnet.github.io/ai-tweak-switch/`.
+- Hosting (owner, 2026-11-14): Cloudflare Pages, like every `toolman.ch` site. A Git-connected Pages project (planned name `aiswitch-toolman`) on this repository, in the Habitusnet Cloudflare account: production branch `main`, output directory `site`, no build command, preview deployments off. The Cloudflare Workers & Pages GitHub app is already installed on the habitusnet organization. Pages builds from a private repository, so the site does not require the repository to be public.
+- Deploy gate (owner, 2026-11-14): merging to `main` is the approval. Every merge that touches `site/` publishes the site; there is no separate deploy step. Anything not yet true for the published build stays out of `site/` until it is.
+- DNS: `toolman.ch` is on Cloudflare DNS since 2026-11-14. The `aiswitch` record is created by Cloudflare when the custom domain is attached to the Pages project; nothing points at the name before that, so it cannot be claimed by anyone else. No GitHub organization domain verification is needed. The toolman-ch work (`/Users/groot/github/toolman-ch`) creates the project and attaches the domain once `site/` is on `main`.
+- DMG download (owner, 2026-11-14): decided later, by Task 18. The options are the GitHub Release for the version (public only once the repository is public) or Cloudflare R2 on a `toolman.ch` subdomain such as `downloads.toolman.ch`.
 
 **Defaults (Claude's calls, to confirm in Step 1):**
 - Static HTML and CSS built by hand, readable without JavaScript, following the app's design language in `docs/DESIGN.md`, with light and dark appearance.
 - No analytics, cookies, external fonts, or CDNs, consistent with the app's no-analytics promise. Everything is served from the site itself.
-- The pages live in `site/` rather than `docs/`, because `docs/` holds the internal documents. A Pages workflow deploys `site/`.
+- The pages live in `site/` rather than `docs/`, because `docs/` holds the internal documents. Cloudflare Pages publishes `site/` as it is.
 - The name and icon are used as `TRADEMARKS.md` describes.
 
 - [ ] **Step 1: Agree content and structure**
@@ -461,9 +463,9 @@ Capture from a clean demo macOS account with no personal tools, models, history,
 
 Keyboard and VoiceOver navigation work. The pages read correctly at phone width. Every link resolves. Nothing the site says goes beyond `docs/VALIDATION.md`.
 
-- [ ] **Step 4: Deploy a preview**
+- [ ] **Step 4: First publish**
 
-Deploy only with explicit owner approval. Verify HTTPS, the custom domain if one was chosen, and that every spec-10 statement is present. The download link stays disabled until Task 18 Step 2.
+The merge that first adds `site/` to `main` publishes it (owner: merge = approval). Then the Pages project is created and the custom domain attached. Verify that `aiswitch.toolman.ch` resolves to the Pages project, that the certificate is valid and HTTP redirects to HTTPS, that preview deployments are off, and that every spec-10 statement is present. The download link stays disabled until Task 18 Step 2.
 
 ### Task 18: Complete external publication gates
 
@@ -479,7 +481,7 @@ Archive the previous destination artifact and make the validated DMG public only
 
 - [ ] **Step 3: Repository visibility**
 
-Required: the DMG is downloaded from the GitHub Release, which is public only once the repository is. Change visibility only with separate owner approval, then turn on private vulnerability reporting and secret scanning (dismiss the `ghp_abcd…` test fixture as used in tests).
+Required if the DMG is downloaded from the GitHub Release, which is public only once the repository is; optional if it is served from Cloudflare R2 (the DMG host is decided by this task). Change visibility only with separate owner approval, then turn on private vulnerability reporting and secret scanning (dismiss the `ghp_abcd…` test fixture as used in tests).
 
 - [ ] **Step 4: Announce**
 

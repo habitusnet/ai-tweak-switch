@@ -168,7 +168,7 @@ Six passing baseline tests do not exercise nonzero process exits, real restorati
 | Process/user ownership | Single-writer coordination, crash recovery and setting scope/acting identity | T23 and persistent mutation |
 | Model/runtime trust | Pinned sources/revisions, validation method, import boundaries and custom-code policy | T25/T15 production preparation |
 | Update/removal recovery | Active-session reconciliation, compatible migrations, manual recovery and selected update mechanism | T26 and public/update delivery |
-| Project website | Added 2026-11-10: a static site serving the download, privacy, and support destinations; GitHub Pages default address and GitHub Release download (owner, 2026-11-10); screenshots from a clean demo account; no analytics. Plan: qualification Task 17A | Public download and announcement |
+| Project website | Added 2026-11-10: a static site serving the download, privacy, and support destinations; Cloudflare Pages at `aiswitch.toolman.ch`, Git-connected to `main`, merge = publish (owner, 2026-11-13/14); DMG host GitHub Release or Cloudflare R2, decided by Task 18; screenshots from a clean demo account; no analytics. Plan: qualification Task 17A | Public download and announcement |
 
 ### Preview scope classification — 2026-10-30
 
