@@ -50,7 +50,7 @@ cask "ai-switch" do
   url "$CASK_URL"
   name "AI Switch"
   desc "Shows what Apple Intelligence, Siri and coding agents can reach"
-  homepage "https://aiswitch.toolman.ch"
+  homepage "https://aiswitch.toolman.ch/"
 
   livecheck do
     url :url
@@ -58,7 +58,7 @@ cask "ai-switch" do
   end
 
   depends_on arch: :arm64
-  depends_on macos: ">= :golden_gate"
+  depends_on macos: :golden_gate
 
   app "AI Switch.app"
 
