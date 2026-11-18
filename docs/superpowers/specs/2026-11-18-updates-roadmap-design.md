@@ -1,6 +1,6 @@
 # Updates roadmap: Homebrew cask and built-in updater
 
-Status: proposal (2026-11-18). Nothing here is accepted until the owner amends `docs/DECISIONS.md`.
+Status: accepted by the owner on 2026-11-18 (`docs/DECISIONS.md`): DMG host the version's GitHub Release; Homebrew cask from the preview on; Sparkle 2 after the preview. Phase 1 plan: `docs/superpowers/plans/2026-11-18-homebrew-cask.md`.
 
 ## Why
 
