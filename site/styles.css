@@ -163,7 +163,7 @@ section h2 { font-size: clamp(30px, 3.8vw, 48px); line-height: 1.08; letter-spac
 .facts dt { font-weight: 600; padding-right: 28px; }
 .facts dd { color: var(--text-2); }
 code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .88em; }
-code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; }
+code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; overflow-wrap: anywhere; }
 .pending { background: var(--bg-alt); padding: 2px 8px; border-radius: 6px; font-weight: 600; color: var(--text); }
 .actions .pending { font-size: 15px; padding: 4px 10px; }
 
@@ -181,6 +181,8 @@ code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; }
   .facts dt { border-bottom: 0; padding-bottom: 0; }
 }
 .status p { margin: 0 0 16px; }
+.status .cmd { margin: 16px 0 0; }
+.status .cmd code { background: var(--bg); }
 
 /* Recording captions: a numbered list that works on its own. With the script, each item becomes a button
    that plays from its time, and a pill over the video follows playback (hidden on phones, where the list does it). */

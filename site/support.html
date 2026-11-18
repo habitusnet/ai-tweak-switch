@@ -42,8 +42,9 @@
   <div class="prose">
     <ol>
       <li>Open History and decide any pending Siri change first. Deleting the app doesn’t restore preferences.</li>
-      <li>Quit AI Switch and move it to the Trash.</li>
-      <li>To remove its data too, delete <code>~/Library/Application Support/AI Switch/</code>.</li>
+      <li>If you turned on <b>Launch at login</b>, turn it off in AI Switch’s Settings.</li>
+      <li>Quit AI Switch and move it to the Trash. If you installed it with Homebrew, run <code>brew uninstall --cask ai-switch</code> instead; that keeps its data.</li>
+      <li>To remove its data too, delete <code>~/Library/Application Support/AI Switch/</code>. With Homebrew, <code>brew uninstall --zap --cask ai-switch</code> moves that folder, including the recovery history and any models in its Models folder, to the Trash.</li>
       <li>Models you downloaded or imported are not removed with the app; delete their folders yourself if you no longer need them.</li>
     </ol>
   </div>
