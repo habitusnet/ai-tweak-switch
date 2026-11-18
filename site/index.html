@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Switch: see which AI features your Mac has switched on</title>
+<meta name="description" content="AI Switch is a free Mac app that shows which Apple Intelligence, Siri and outside AI features are on, what they can reach, and what changed since you last looked. Technical Preview for macOS 27 on Apple silicon.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap site-head">
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32"><span>AI Switch</span></a>
+  <nav class="site-nav" aria-label="Site">
+    <ul>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="support.html">Support</a></li>
+      <li><a href="download.html">Release status</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+  <div class="hero wrap">
+    <h1>See which AI is switched on.</h1>
+    <p class="lede">Apple Intelligence, Siri and outside AI providers each keep their settings somewhere else. AI Switch puts them on one map, shows what each can reach, and tells you what changed since you last looked. <strong>It changes only Siri, and records the original value so you can restore it.</strong></p>
+    <div class="actions">
+      <a class="btn" href="download.html">Release status</a>
+      <span class="pending">Not published yet</span>
+      <a href="#watch">Watch the 15-second tour</a>
+    </div>
+    <p class="meta">Free Technical Preview · macOS 27 · Apple silicon</p>
+    <figure class="shot">
+      <a class="zoom" href="shots/hero-light.png" data-dark="shots/hero-dark.png"><picture>
+        <source srcset="shots/hero-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="shots/hero-light.png" width="1060" height="740" alt="The AI Switch window showing Overview at What AI can reach: Apple Intelligence on, Siri on with actions for 8 areas and marked Changed, ChatGPT installed but not enabled, with the apps and features each can reach.">
+      </picture></a>
+      <figcaption>Overview on a Mac in daily use. The app shows yours.</figcaption>
+    </figure>
+  </div>
+
+  <section id="how" aria-labelledby="how-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="how-h">How it works, in three steps.</h2>
+        <p>AI Switch reads your settings. It doesn’t watch network traffic or what you ask, so it shows what is configured, not what has been used.</p>
+      </div>
+      <ol class="steps">
+        <li class="step">
+          <div class="step-text">
+            <span class="num" aria-hidden="true">1</span>
+            <h3>See what’s on, and what it can’t read.</h3>
+            <p>Each AI source appears with its state in words and the apps and features it can reach.</p>
+            <p>Some settings macOS doesn’t let apps read. For those, a short guided review asks you, and your answer counts only on the macOS version you gave it on. <strong>Until then they stay Unknown, never Off.</strong></p>
+          </div>
+          <figure class="shot">
+            <a class="zoom" href="shots/privacy-review-light.png" data-dark="shots/privacy-review-dark.png"><picture>
+              <source srcset="shots/privacy-review-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/privacy-review-light.png" width="1060" height="740" loading="lazy" alt="The Privacy section listing settings AI Switch can’t read, each with a question for the guided review.">
+            </picture></a>
+          </figure>
+        </li>
+        <li class="step">
+          <div class="step-text">
+            <span class="num" aria-hidden="true">2</span>
+            <h3>Notice what changed.</h3>
+            <p>A macOS update, a new app or a profile from work can switch things on. When anything differs from your last review, <strong>What changed</strong> leads Overview, grouped by where each change lives.</p>
+            <p><strong>Mark as Reviewed</strong> changes no settings. It makes today’s readings the new starting point.</p>
+          </div>
+          <figure class="shot">
+            <a class="zoom" href="shots/changed-light.png" data-dark="shots/changed-dark.png"><picture>
+              <source srcset="shots/changed-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/changed-light.png" width="1060" height="740" loading="lazy" alt="Overview with What changed at the top, listing a setting that changed since the last review and a Mark as Reviewed button.">
+            </picture></a>
+          </figure>
+        </li>
+        <li class="step">
+          <div class="step-text">
+            <span class="num" aria-hidden="true">3</span>
+            <h3>Change Siri, with a way back.</h3>
+            <p>Siri is the one system setting AI Switch changes. Before it does, it records the original value. <strong>History</strong> lets you restore it, as long as nothing else has changed it since.</p>
+            <p>For everything else, AI Switch names the System Settings pane where you switch it yourself.</p>
+          </div>
+          <figure class="shot">
+            <a class="zoom" href="shots/history-light.png" data-dark="shots/history-dark.png"><picture>
+              <source srcset="shots/history-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/history-light.png" width="1060" height="740" loading="lazy" alt="History with a Siri preference change from Off to On that needs review, with Check and Restore Original and Keep Current; Dismiss Recovery, above an earlier change that was dismissed.">
+            </picture></a>
+          </figure>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="alt" aria-labelledby="read-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="read-h">How to read the map.</h2>
+        <p>Words always name the state. Shape and colour only back them up.</p>
+      </div>
+      <div class="annotated">
+        <figure class="shot marked">
+          <a class="zoom" href="shots/overview-advanced-light.png" data-dark="shots/overview-advanced-dark.png"><picture>
+            <source srcset="shots/overview-advanced-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="shots/overview-advanced-light.png" width="1060" height="740" loading="lazy" alt="Overview in Advanced: the count of observed settings, the key for On, Off and Unknown, and AI sources with what each can reach.">
+          </picture></a>
+          <!-- Marker positions are percentages of the image, measured on the capture of 2026-11-18. -->
+          <span class="marker" style="--x:36.6%; --y:83.6%" aria-hidden="true">1</span>
+          <span class="marker" style="--x:91.5%; --y:83.7%" aria-hidden="true">2</span>
+          <span class="marker" style="--x:51.6%; --y:23.6%" aria-hidden="true">3</span>
+          <span class="marker" style="--x:45%; --y:19%" aria-hidden="true">4</span>
+        </figure>
+        <ol class="legend">
+          <li><span class="n" aria-hidden="true">1</span><div><b>A source and its state</b><span>Apple Intelligence, Siri, an outside provider or a configuration profile, with its state in words.</span></div></li>
+          <li><span class="n" aria-hidden="true">2</span><div><b>What it can reach</b><span>Apps and features joined to the source. These are installed capabilities: they don’t prove anything has been used.</span></div></li>
+          <li><span class="n" aria-hidden="true">3</span><div><b>Unknown, drawn differently</b><span>A reading the app can’t take is labelled Unknown and drawn dotted with a question mark, so it is never mistaken for Off.</span></div></li>
+          <li><span class="n" aria-hidden="true">4</span><div><b>What it could and couldn’t read</b><span>How many settings were observed On or Off, and how many still need checking.</span></div></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="watch" aria-labelledby="watch-h">
+    <div class="wrap">
+      <div class="section-head center">
+        <h2 id="watch-h">See it in 15 seconds.</h2>
+        <p>What changed, what AI can reach, the settings macOS hides, and History. No sound.</p>
+      </div>
+      <figure class="recording" data-beats>
+        <div class="stage">
+          <video controls muted loop playsinline preload="none" width="1060" height="740" poster="shots/demo-poster.png" aria-label="15-second recording of AI Switch" aria-describedby="beats-demo">
+            <source src="shots/demo.mp4" type="video/mp4">
+            <a href="shots/demo.mp4">Download the recording (MP4)</a>
+          </video>
+          <p class="beat-pill" aria-hidden="true" hidden><span class="n"></span><span class="t"></span></p>
+        </div>
+        <ol class="beats" id="beats-demo">
+          <li data-start="0" data-end="2.0">What changed since your last review leads Overview</li>
+          <li data-start="2.0" data-end="7.5">What AI can reach, source by source</li>
+          <li data-start="7.5" data-end="11">Settings macOS hides stay Unknown, never Off</li>
+          <li data-start="11" data-end="15">History: each Siri change, and how restoring works</li>
+        </ol>
+        <figcaption>Recorded on a Mac in daily use.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="modes-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="modes-h">Standard for everyone. Advanced for developers.</h2>
+        <p>One switch in the sidebar. Standard keeps to what most people need; Advanced adds the tools for people who build with AI.</p>
+      </div>
+      <div class="compare">
+        <div>
+          <figure class="shot">
+            <a class="zoom" href="shots/standard-privacy-light.png" data-dark="shots/standard-privacy-dark.png"><picture>
+              <source srcset="shots/standard-privacy-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/standard-privacy-light.png" width="1060" height="740" loading="lazy" alt="AI Switch in Standard, with Overview, Privacy and History in the sidebar, showing Privacy: the review of settings AI Switch can’t read and the AI asset folders on disk.">
+            </picture></a>
+          </figure>
+          <h3>Standard</h3>
+          <p>Overview, Privacy and History.</p>
+          <ul>
+            <li>The map of what’s on and what it can reach.</li>
+            <li>The guided review for settings macOS hides.</li>
+            <li>What changed since your last review.</li>
+            <li>Siri changes, and restoring them.</li>
+          </ul>
+        </div>
+        <div>
+          <figure class="shot">
+            <a class="zoom" href="shots/harnesses-light.png" data-dark="shots/harnesses-dark.png"><picture>
+              <source srcset="shots/harnesses-dark.png" media="(prefers-color-scheme: dark)">
+              <img src="shots/harnesses-light.png" width="1060" height="740" loading="lazy" alt="AI Switch in Advanced, showing Harnesses: installed coding-agent tools with the evidence behind each copy.">
+            </picture></a>
+          </figure>
+          <h3>Advanced</h3>
+          <p>Adds Discover, Local AI and Harnesses.</p>
+          <ul>
+            <li>Claude Code, Codex, Gemini CLI and similar tools found on your Mac, with the evidence behind each copy.</li>
+            <li>What changed in their skills, agents, hooks and MCP entries.</li>
+            <li>MLX models run on your Mac, where prompts stay.</li>
+            <li>Background AI processes and their memory.</li>
+          </ul>
+          <p class="example-note">AI Switch never runs these tools and never changes them. <a href="support.html#developers">How the checks work</a></p>
+        </div>
+      </div>
+      <figure class="recording tour" data-beats>
+        <h3 class="tour-head">Advanced tour · 17 seconds · No sound</h3>
+        <div class="stage">
+          <video controls muted loop playsinline preload="none" width="1060" height="740" poster="shots/demo-advanced-poster.png" aria-label="17-second recording of the Advanced perspective" aria-describedby="beats-tour">
+            <source src="shots/demo-advanced.mp4" type="video/mp4">
+            <a href="shots/demo-advanced.mp4">Download the recording (MP4)</a>
+          </video>
+          <p class="beat-pill" aria-hidden="true" hidden><span class="n"></span><span class="t"></span></p>
+        </div>
+        <ol class="beats" id="beats-tour">
+          <li data-start="0.4" data-end="3.6">Advanced adds Discover, Local AI and Harnesses</li>
+          <li data-start="3.6" data-end="7.1">Discover: each capability, its evidence and its limits</li>
+          <li data-start="7.1" data-end="9.9">Local AI: MLX models run on your Mac, where prompts stay</li>
+          <li data-start="9.9" data-end="12.9">Harnesses: coding agents on your Mac, with the evidence behind each copy</li>
+          <li data-start="12.9" data-end="16.6">What changed in their skills, agents, hooks and MCP entries</li>
+        </ol>
+        <figcaption>Advanced, in 17 seconds. Recorded on a Mac in daily use; version details hidden.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="wont-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="wont-h">What it won’t do.</h2>
+      </div>
+      <ul class="wont">
+        <li><b>Guess</b>When a reading isn’t available, it says Unknown.</li>
+        <li><b>Promise effects</b>No claims about speed or battery. Measured runs are observations.</li>
+        <li><b>Ask for admin rights</b>No administrator path, no arbitrary commands, no deleting Apple’s protected model files or a model you imported.</li>
+        <li><b>Send your data anywhere</b>No analytics, no automatic uploads. Network only when you download a model, or turn on the optional harness checks, which name every host first.</li>
+        <li><b>Keep your conversations</b>Prompts stay in memory and never reach History or diagnostic exports, unless you choose Save Conversation.</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="close wrap">
+    <h2>See what’s on.</h2>
+    <p>AI Switch is a free Technical Preview for Macs with Apple silicon running macOS 27 or later. It has been tested on that setup only.</p>
+    <div class="actions">
+      <a class="btn" href="download.html">Release status</a>
+      <span class="pending">Not published yet</span>
+    </div>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap row">
+    <span>AI Switch is published by Habitusnet Consulting AG. The name AI Switch and its icon identify <a href="download.html#verify">official builds</a>.</span>
+    <ul>
+      <li><a href="download.html">Release status</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="support.html">Support</a></li>
+    <li><a href="https://toolman.ch/tools/ai-switch/">A toolman tool</a></li></ul>
+  </div>
+</footer>
+<script>
+// The page works without this script. It sends nothing. It does two things:
+// capture links open the file that matches the page's appearance, and the recording captions follow playback.
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const zooms = [...document.querySelectorAll("a.zoom[data-dark]")];
+zooms.forEach(a => { a.dataset.light = a.getAttribute("href"); });
+const theme = () => zooms.forEach(a => { a.href = dark.matches ? a.dataset.dark : a.dataset.light; });
+theme();
+dark.addEventListener("change", theme);
+
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+for (const fig of document.querySelectorAll("[data-beats]")) {
+  const video = fig.querySelector("video"), pill = fig.querySelector(".beat-pill");
+  const items = [...fig.querySelectorAll(".beats li")];
+  const seek = t => {
+    const go = () => { video.currentTime = t; video.play().catch(() => {}); };
+    if (video.readyState >= 1) go();
+    else { video.addEventListener("loadedmetadata", go, { once: true }); video.preload = "metadata"; video.load(); }
+  };
+  const buttons = items.map(li => {
+    const text = li.textContent.trim(), button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.setAttribute("aria-label", `Play from ${clock(+li.dataset.start)}: ${text}`);
+    button.addEventListener("click", () => seek(+li.dataset.start + 0.3));
+    li.textContent = "";
+    li.append(button);
+    return button;
+  });
+  let shown = -1, failed = false;
+  const sync = () => {
+    const t = video.currentTime;
+    let at = -1;
+    items.forEach((li, i) => { if (t >= +li.dataset.start && t < +li.dataset.end) at = i; });
+    if ((video.paused && t === 0) || failed) at = -1;
+    if (at === shown) return;
+    shown = at;
+    items.forEach((li, i) => li.classList.toggle("on", i === at));
+    buttons.forEach((b, i) => i === at ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"));
+    if (at < 0) { pill.hidden = true; return; }
+    pill.querySelector(".n").textContent = at + 1;
+    pill.querySelector(".t").textContent = buttons[at].textContent;
+    pill.hidden = false;
+    pill.classList.remove("in"); void pill.offsetWidth; pill.classList.add("in");
+  };
+  const fail = () => { failed = true; sync(); };
+  video.addEventListener("error", fail);
+  video.querySelector("source").addEventListener("error", fail);
+  video.addEventListener("timeupdate", sync);
+  video.addEventListener("seeked", sync);
+  fig.classList.add("live");
+}
+</script>
+</body>
+</html>

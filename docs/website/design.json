@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-16T00:00:00Z",
+  "title": "Design System: AI Switch website",
+  "scope": "Website in site/ only. The macOS app's system is docs/DESIGN.md.",
+  "extensions": {
+    "colorMeta": {
+      "accent":      { "role": "primary", "displayName": "System Blue", "canonical": "#0071E3", "dark": "#0071E3", "note": "White text stays at 4.7:1 in both themes." },
+      "accent-text": { "role": "primary", "displayName": "Link Blue", "canonical": "#0066CC", "dark": "#3B9CFF" },
+      "on-accent":   { "role": "neutral", "displayName": "On Accent", "canonical": "#FFFFFF", "dark": "#FFFFFF" },
+      "bg":          { "role": "neutral", "displayName": "Page", "canonical": "#FFFFFF", "dark": "#000000" },
+      "bg-alt":      { "role": "neutral", "displayName": "Band Grey", "canonical": "#F5F5F7", "dark": "#161617" },
+      "text":        { "role": "neutral", "displayName": "Ink", "canonical": "#1D1D1F", "dark": "#F5F5F7" },
+      "text-2":      { "role": "neutral", "displayName": "Secondary Ink", "canonical": "#6E6E73", "dark": "#A1A1A6" },
+      "line":        { "role": "neutral", "displayName": "Hairline", "canonical": "#D2D2D7", "dark": "#424245" },
+      "overlay":     { "role": "neutral", "displayName": "Caption Overlay", "canonical": "rgba(28, 28, 30, .88)", "dark": "rgba(28, 28, 30, .88)", "note": "Caption pill over the light-only recordings." },
+      "on-overlay":  { "role": "neutral", "displayName": "On Overlay", "canonical": "#FFFFFF", "dark": "#FFFFFF" }
+    },
+    "themeSelection": {
+      "auto": "@media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) { dark values } }",
+      "forcedDark": ":root[data-theme=\"dark\"] { dark values }",
+      "colorScheme": "light dark",
+      "note": "No page sets data-theme; it is an override hook only. Home has one small script, for the recording captions and the capture links; it sends nothing, and pages work without it."
+    },
+    "typographyMeta": {
+      "display":        { "displayName": "Display", "purpose": "Home hero h1, max 16ch, centred." },
+      "headline-close": { "displayName": "Close headline", "purpose": "Home closing call, max 18ch, centred." },
+      "headline-page":  { "displayName": "Page headline", "purpose": "Inner-page h1." },
+      "headline":       { "displayName": "Headline", "purpose": "Home section h2." },
+      "title":          { "displayName": "Title", "purpose": "Step h3." },
+      "title-page":     { "displayName": "Page title", "purpose": "Inner-page h2." },
+      "lede":           { "displayName": "Lede", "purpose": "Hero lede in text-2, max 40em." },
+      "body":           { "displayName": "Body", "purpose": "Running copy; 17px below 600px; prose max 62ch." },
+      "label":          { "displayName": "Label", "purpose": "Button labels." },
+      "caption":        { "displayName": "Caption", "purpose": "Figure captions, footer, example note." },
+      "mono":           { "displayName": "Mono", "purpose": "Paths and commands in code." }
+    },
+    "shadows": [
+      { "name": "shot-shadow", "value": "0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28)", "dark": "0 1px 2px rgba(0, 0, 0, .6), 0 18px 48px -12px rgba(0, 0, 0, .8)", "purpose": "App captures and the recording only." },
+      { "name": "marker-lift", "value": "0 0 0 3px var(--bg-alt), 0 2px 8px rgba(0, 0, 0, .25)", "purpose": "Numbered markers on the annotated capture." }
+    ],
+    "focus": { "value": "outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px", "purpose": "All :focus-visible elements." },
+    "motion": [],
+    "breakpoints": [
+      { "name": "narrow", "value": "900px", "effect": "Steps, annotated map and compare collapse to one column; even steps put text first." },
+      { "name": "small", "value": "600px", "effect": "Body 17px, nav 14px, markers 24px, facts stack." }
+    ],
+    "captures": {
+      "pixels": "2120x1480",
+      "points": "1060x740",
+      "scale": 2,
+      "themes": ["light", "dark"],
+      "source": "A Mac in daily use, checked for personal data with text recognition and by eye, coding-agent version lines covered (docs/website/CAPTURE.md).",
+      "placeholder": "Labelled \"Screenshot to come\" at the final name and size."
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action; accent pill with white label.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Release status</a>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: var(--accent, #0071E3); color: var(--on-accent, #FFFFFF); text-decoration: none; } .ds-btn:hover { filter: brightness(1.08); } .ds-btn:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A lesser action; link-blue ring.",
+      "html": "<a class=\"ds-btn-secondary\" href=\"#\">Support</a>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: transparent; color: var(--accent-text, #0066CC); box-shadow: inset 0 0 0 1.5px currentColor; text-decoration: none; } .ds-btn-secondary:hover { background: color-mix(in srgb, var(--accent, #0071E3) 10%, transparent); } .ds-btn-secondary:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; }"
+    },
+    {
+      "name": "Disabled Button",
+      "kind": "button",
+      "refersTo": "button-disabled",
+      "description": "An action not yet available; aria-disabled link without href.",
+      "html": "<a class=\"ds-btn-disabled\" aria-disabled=\"true\" role=\"link\">Download the Technical Preview</a>",
+      "css": ".ds-btn-disabled { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: var(--bg-alt, #F5F5F7); color: var(--text-2, #6E6E73); box-shadow: inset 0 0 0 1.5px var(--line, #D2D2D7); cursor: not-allowed; }"
+    },
+    {
+      "name": "Site Navigation",
+      "kind": "nav",
+      "description": "Brand left, quiet text links right; current page in text colour and 600.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-brand\" href=\"#\">AI Switch</a><ul><li><a href=\"#\">How it works</a></li><li><a href=\"#\" aria-current=\"page\">Privacy</a></li><li><a href=\"#\">Support</a></li></ul></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding-block: 16px; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; } .ds-brand { color: var(--text, #1D1D1F); font-weight: 600; font-size: 17px; text-decoration: none; } .ds-nav ul { display: flex; flex-wrap: wrap; gap: 4px 22px; list-style: none; margin: 0; padding: 0; } .ds-nav ul a { display: inline-block; padding: 8px 0; color: var(--text-2, #6E6E73); font-size: 15px; text-decoration: none; } .ds-nav ul a:hover, .ds-nav ul a[aria-current=\"page\"] { color: var(--text, #1D1D1F); } .ds-nav ul a[aria-current=\"page\"] { font-weight: 600; } .ds-nav a:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; border-radius: 4px; }"
+    },
+    {
+      "name": "Screenshot Figure",
+      "kind": "custom",
+      "description": "A real app capture, light and dark via <picture>, 1060x740 with the window shadow.",
+      "html": "<figure class=\"ds-shot\"><picture><source srcset=\"shots/hero-dark.png\" media=\"(prefers-color-scheme: dark)\"><img src=\"shots/hero-light.png\" width=\"1060\" height=\"740\" alt=\"The AI Switch window showing Overview.\"></picture><figcaption>Overview, from a Mac in daily use.</figcaption></figure>",
+      "css": ".ds-shot { margin: 0; } .ds-shot img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28); } .ds-shot figcaption { font-size: 14px; color: var(--text-2, #6E6E73); margin-top: 14px; }"
+    },
+    {
+      "name": "Annotated Marker and Legend",
+      "kind": "custom",
+      "description": "Numbered accent circles at --x/--y percentages over a capture, explained in a legend.",
+      "html": "<div class=\"ds-marked\"><div class=\"ds-img\"></div><span class=\"ds-marker\" style=\"--x:30%; --y:34%\" aria-hidden=\"true\">1</span></div><ol class=\"ds-legend\"><li><span class=\"ds-n\" aria-hidden=\"true\">1</span><div><b>A source and its state</b><span>With its state in words.</span></div></li></ol>",
+      "css": ".ds-marked { position: relative; } .ds-img { aspect-ratio: 1060 / 740; background: var(--bg, #FFFFFF); border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28); } .ds-marker { position: absolute; left: var(--x); top: var(--y); width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; display: grid; place-items: center; background: var(--accent, #0071E3); color: #FFFFFF; font: 700 15px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 3px var(--bg-alt, #F5F5F7), 0 2px 8px rgba(0, 0, 0, .25); } .ds-legend { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 20px; font-family: -apple-system, system-ui, sans-serif; } .ds-legend li { display: grid; grid-template-columns: 30px 1fr; gap: 14px; } .ds-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent, #0071E3); color: #FFFFFF; font-size: 15px; font-weight: 700; } .ds-legend b { display: block; font-weight: 600; margin-bottom: 2px; } .ds-legend span { color: var(--text-2, #6E6E73); font-size: 16.5px; }"
+    },
+    {
+      "name": "Status",
+      "kind": "card",
+      "refersTo": "status",
+      "description": "Inner-page state box; the 22px line states the state in words.",
+      "html": "<div class=\"ds-status\" role=\"status\"><span class=\"ds-display\">Not published yet</span><p>The download appears here once the signed build has passed its checks.</p></div>",
+      "css": ".ds-status { border-radius: 14px; background: var(--bg-alt, #F5F5F7); padding: 24px 26px; max-width: 62ch; font-family: -apple-system, system-ui, sans-serif; color: var(--text, #1D1D1F); } .ds-display { display: block; font-size: 22px; font-weight: 700; margin-bottom: 6px; } .ds-status p { margin: 0; }"
+    },
+    {
+      "name": "Facts with Pending",
+      "kind": "custom",
+      "refersTo": "pending",
+      "description": "Hairline term/value list; unknown values shown as a pending chip.",
+      "html": "<dl class=\"ds-facts\"><dt>Mac</dt><dd>Apple silicon</dd><dt>Version</dt><dd><span class=\"ds-pending\">Listed at release</span></dd></dl>",
+      "css": ".ds-facts { display: grid; grid-template-columns: max-content 1fr; margin: 0; max-width: 62ch; border-top: 1px solid var(--line, #D2D2D7); font-family: -apple-system, system-ui, sans-serif; } .ds-facts dt, .ds-facts dd { padding: 14px 0; border-bottom: 1px solid var(--line, #D2D2D7); margin: 0; } .ds-facts dt { font-weight: 600; padding-right: 28px; } .ds-facts dd { color: var(--text-2, #6E6E73); } .ds-pending { background: var(--bg-alt, #F5F5F7); padding: 2px 8px; border-radius: 6px; font-weight: 600; color: var(--text, #1D1D1F); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The App Shows Itself",
+    "overview": "The site wears the app's own native-Mac look: the system font, the system greys, one system blue, and a lot of white (or black) space. Nothing on the page competes with the screenshots, because the screenshots are the argument. Each claim in the copy sits beside a real capture of the app window that shows it, in the visitor's own appearance, light or dark.\n\nThe page is quiet and centred where it introduces (hero, close) and two-column where it explains (steps, annotated map, compare). Depth comes from one soft window shadow under each capture; every other surface is flat, separated by a pale alternate band or a hairline. The site is static: no scripts, no cookies, no analytics, no web fonts, and media that only plays when asked.",
+    "keyCharacteristics": [
+      "System font stack only; bold, tightly tracked headings over a calm 18px body.",
+      "One accent, #0071E3, for the primary action, step numbers and map markers.",
+      "Real app captures, light and dark, as the main visual material.",
+      "Flat surfaces; the only shadow belongs to the app window.",
+      "Light and dark follow the visitor's system setting, with a data-theme override hook."
+    ],
+    "rules": [
+      { "name": "The One Blue Rule", "body": "The accent fills only the primary button, step numbers and markers, and draws the focus ring. Links use the text blue. No other colour enters the page chrome; colour inside the screenshots belongs to the app.", "section": "colors" },
+      { "name": "The System Face Rule", "body": "The site loads no web fonts. Type is the visitor's system face, the same one the app is drawn in.", "section": "typography" },
+      { "name": "The Window Shadow Rule", "body": "Only app captures carry a shadow. Text blocks, the status box and buttons stay flat.", "section": "elevation" },
+      { "name": "Real Captures Only", "body": "Captures come from a Mac in daily use, are checked for personal data with text recognition and by eye, and are 2120x1480 at 2x for a 1060x740 window, light and dark. Placeholders are labelled \"Screenshot to come\".", "section": "components" },
+      { "name": "The Words State the State", "body": "State is always written in words; colour, shape and markers only back the words up.", "section": "components" },
+      { "name": "No Autoplay", "body": "Video has controls, is muted, preloads nothing and has a poster; it plays only when asked.", "section": "components" },
+      { "name": "Static Site", "body": "No cookies, analytics or web fonts. One small script on Home, for the recording captions and capture links; it sends nothing, and pages work without it.", "section": "components" }
+    ],
+    "dos": [
+      "Do use real captures only: taken on a Mac in daily use (docs/DECISIONS.md, 2026-11-18), checked for personal data with text recognition and by eye, with coding-agent version lines covered, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled \"Screenshot to come\".",
+      "Do let the words state the state: \"Not published yet\", \"Unknown\", \"Listed at release\". Colour, shape and markers only back the words up.",
+      "Do give every capture both light and dark files through the <picture> pattern, with explicit 1060 × 740 dimensions and descriptive alt text.",
+      "Do keep text on the accent white, and the accent at #0071E3, so it stays at 4.7:1.",
+      "Do place markers by percentage and repeat their meaning in the legend.",
+      "Do keep caption copy to claims already on the page, and keep caption times contiguous.",
+      "Do keep recordings light only; their posters and caption pill are drawn for that."
+    ],
+    "donts": [
+      "Don't autoplay. Video waits for the visitor's play, is muted and loads nothing until then (preload=\"none\").",
+      "Don't add cookies, analytics or web fonts, or any script beyond Home's caption and capture-link script.",
+      "Don't use mock-ups, illustrations or edited captures in place of the app; the one allowed edit is an opaque bar over personal data.",
+      "Don't put a shadow on anything but a capture or the recording.",
+      "Don't add a second accent colour to the page chrome."
+    ]
+  }
+}

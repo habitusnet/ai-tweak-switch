@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support: AI Switch</title>
+<meta name="description" content="Getting help with AI Switch, restoring Siri, removing the app, and known limitations of the Technical Preview.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap site-head">
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32"><span>AI Switch</span></a>
+  <nav class="site-nav" aria-label="Site">
+    <ul>
+      <li><a href="./#how">How it works</a></li>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="support.html" aria-current="page">Support</a></li>
+      <li><a href="download.html">Release status</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main" class="page wrap">
+  <h1>Support.</h1>
+
+  <h2>Contact</h2>
+  <div class="prose">
+    <p>Questions and bug reports: <a href="mailto:support@toolman.ch">support@toolman.ch</a></p>
+    <p>Security problems: <a href="mailto:security@toolman.ch">security@toolman.ch</a>. Please report them privately, never in public.</p>
+    <p>You get an automatic reply with a reference number. A person answers from the same address.</p>
+    <p>Include what you did, what happened, your macOS version, and the AI Switch version and build (select the app in Finder and choose <b>Get Info</b>).</p>
+  </div>
+
+  <h2>Undo a Siri change</h2>
+  <div class="prose">
+    <p>Open <b>History</b> in AI Switch and choose to restore or keep the change. A pending change is not undone automatically when you quit. AI Switch restores Siri only while it still has the value AI Switch set, so a change you made yourself in System Settings afterwards is never overwritten.</p>
+  </div>
+
+  <h2>Remove AI Switch</h2>
+  <div class="prose">
+    <ol>
+      <li>Open History and decide any pending Siri change first. Deleting the app doesn’t restore preferences.</li>
+      <li>Quit AI Switch and move it to the Trash.</li>
+      <li>To remove its data too, delete <code>~/Library/Application Support/AI Switch/</code>.</li>
+      <li>Models you downloaded or imported are not removed with the app; delete their folders yourself if you no longer need them.</li>
+    </ol>
+  </div>
+
+  <h2 id="developers">For developers</h2>
+  <div class="prose">
+    <p>AI Switch finds coding-agent tools such as Claude Code, Codex and Gemini CLI by looking for their installed copies. It never runs a program it finds, never reads a credential, and never stores a secret value.</p>
+    <ul>
+      <li>Each installed copy is shown with the evidence behind it, such as who published it and where it came from. It is marked as verified by its publisher only when that publisher’s own records, or its expected signing team, back it.</li>
+      <li>A redacted baseline of skills, agents, hooks and MCP entries is kept on your Mac, so later checks can list what changed. Its text never leaves the baseline folder.</li>
+      <li>Online checks are off until you turn them on, and name every host they will contact before they run.</li>
+      <li>Local AI runs MLX models on your Mac. Models come pinned to an exact revision and are checked by hash; prompts stay in memory.</li>
+    </ul>
+  </div>
+
+  <h2>Known limitations</h2>
+  <div class="prose">
+    <ul>
+      <li>Most readings come from undocumented, read-only macOS sources. They can change with a macOS update; when one can’t be read, it shows Unknown.</li>
+      <li>Some settings can’t be read by apps at all. The guided review asks you, and your answer applies only to the macOS version you gave it on.</li>
+      <li>Only the Apple Intelligence &amp; Siri pane opens directly. For other settings AI Switch names the pane, and you find it in System Settings.</li>
+      <li>Configuration-profile restrictions are read as reported. Their effect on macOS 27 hasn’t been verified.</li>
+      <li>Harness checks run only while AI Switch is open.</li>
+      <li>Technical Preview: tested on Apple silicon with macOS 27 only.</li>
+    </ul>
+  </div>
+
+  <h2>Questions</h2>
+  <div class="prose">
+    <h3>Can AI Switch turn Apple Intelligence off?</h3>
+    <p>No. It shows whether it’s on and names where to change it. Siri is the only system setting it changes, and only with a way back.</p>
+    <h3>Should I use RemoveMacAI instead?</h3>
+    <p>They do different jobs. RemoveMacAI turns features off with a configuration profile and deletes downloaded models. AI Switch changes nothing there: it shows what’s on, and it recognizes RemoveMacAI’s profile when it’s installed, so you can see the result.</p>
+    <h3>Does AI Switch see what Siri or a chatbot sends?</h3>
+    <p>No. It doesn’t watch network traffic. It shows which features and outside providers are switched on and what they can reach, so you know where a request could go.</p>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap row">
+    <span>AI Switch is published by Habitusnet Consulting AG. The name AI Switch and its icon identify <a href="download.html#verify">official builds</a>.</span>
+    <ul><li><a href="./">Home</a></li><li><a href="download.html">Release status</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="https://toolman.ch/tools/ai-switch/">A toolman tool</a></li></ul>
+  </div>
+</footer>
+</body>
+</html>

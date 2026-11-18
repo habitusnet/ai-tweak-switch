@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <!-- AI Switch app icon: a brain outline matching the menu bar symbol; one half observed (outline), one half active (warm). -->
+ <defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C2F3A"/><stop offset="1" stop-color="#121318"/></linearGradient>
+  <linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD58A"/><stop offset="1" stop-color="#F29A4A"/></linearGradient>
+  <path id="hemi" d="M480,318 A62,62 0 0 0 376,296 A70,70 0 0 0 284,364 A72,72 0 0 0 252,470 A74,74 0 0 0 276,580 A70,70 0 0 0 340,664 A72,72 0 0 0 432,712 A52,52 0 0 0 480,690 Z"/>
+  <path id="folds" d="M480,420 C436,420 404,396 396,352 M252,470 C304,476 340,500 352,540 M480,560 C424,556 394,590 388,640"/>
+ </defs>
+ <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+ <rect x="100" y="100" width="824" height="412" rx="185" fill="#fff" opacity=".05"/>
+ <!-- Mirrored so the warm, active half sits on the left. -->
+ <g fill="none" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" transform="translate(1024 0) scale(-1 1)">
+  <g stroke="#D9DCE6"><use href="#hemi"/><use href="#folds"/></g>
+  <g transform="translate(1024 0) scale(-1 1)">
+   <use href="#hemi" fill="url(#warm)" stroke="url(#warm)"/>
+   <use href="#folds" stroke="#121318" stroke-opacity=".55"/>
+  </g>
+ </g>
+</svg>
