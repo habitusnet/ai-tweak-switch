@@ -33,11 +33,18 @@ refuse() { echo "Refused: $1" >&2; exit 1; }
 NAME="$(basename "$DMG")"
 [[ "$NAME" =~ ^AI\ Switch-([0-9]+(\.[0-9]+)+)\.dmg$ ]] || refuse "$NAME is not named AI Switch-<version>.dmg"
 VERSION="${BASH_REMATCH[1]}"
-[[ "$URL" == https://* ]] || refuse "the download URL must use https"
-[[ "$URL" == *"$VERSION"* ]] || refuse "the download URL doesn't name version $VERSION"
-[[ "$URL" != *'"'* && "$URL" != *'\'* && "$URL" != *'#{'* ]] || refuse "the download URL contains quote, backslash or #{ characters"
+# Only plain, percent-encoded URL characters: no spaces, quotes, backslashes, # or control characters.
+URL_CHARS='^https://[A-Za-z0-9._~:/?@!$&()*+,;=%-]+$'
+[[ "$URL" =~ $URL_CHARS ]] || refuse "the download URL must be https and percent-encoded (no spaces, quotes, # or backslashes)"
+# The file name at the end must be this version's DMG. GitHub stores "AI Switch-1.2.dmg" as
+# "AI.Switch-1.2.dmg"; a percent-encoded space or a hyphen are accepted too.
+LAST="${URL##*/}"
+EXPECTED="AI(%20|\.|-)Switch-${VERSION//./\\.}\.dmg"
+[[ "$LAST" =~ ^${EXPECTED}$ ]] || refuse "the download URL must end in AI%20Switch-$VERSION.dmg (or AI.Switch-$VERSION.dmg), not $LAST"
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
-CASK_URL="${URL//$VERSION/#\{version\}}"
+# Replace each whole occurrence of the version (not part of a longer number) with #{version}.
+# perl, not ${URL//…}: bash 3.2 (/bin/bash on macOS) keeps the backslashes that bash 5 drops.
+CASK_URL="$(V="$VERSION" U="$URL" perl -e '$u = $ENV{U}; $v = quotemeta $ENV{V}; $u =~ s/(?<![0-9])(?<![0-9]\.)$v(?![0-9])(?!\.[0-9])/#{version}/g; print $u')"
 
 mkdir -p "$(dirname "$OUT")"
 TMP="$(mktemp "$(dirname "$OUT")/.ai-switch.rb.XXXXXX")"
