@@ -46,6 +46,23 @@ SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 # perl, not ${URL//…}: bash 3.2 (/bin/bash on macOS) keeps the backslashes that bash 5 drops.
 CASK_URL="$(V="$VERSION" U="$URL" perl -e '$u = $ENV{U}; $v = quotemeta $ENV{V}; $u =~ s/(?<![0-9])(?<![0-9]\.)$v(?![0-9])(?!\.[0-9])/#{version}/g; print $u')"
 
+# Homebrew asks casks to name the download's source when it isn't the homepage's domain.
+HOST="$(printf '%s' "$URL" | sed -E 's|^https://([^/:]+).*|\1|')"
+VERIFIED=""
+if [ "$HOST" != "aiswitch.toolman.ch" ]; then
+  if [ "$HOST" = "github.com" ]; then
+    VERIFIED="$(printf '%s' "$URL" | sed -E 's|^https://(github\.com/[^/]+/[^/]+/).*|\1|')"
+  else
+    VERIFIED="$HOST/"
+  fi
+fi
+if [ -n "$VERIFIED" ]; then
+  URL_STANZA="  url \"$CASK_URL\",
+      verified: \"$VERIFIED\""
+else
+  URL_STANZA="  url \"$CASK_URL\""
+fi
+
 mkdir -p "$(dirname "$OUT")"
 TMP="$(mktemp "$(dirname "$OUT")/.ai-switch.rb.XXXXXX")"
 trap 'rm -f "$TMP"' EXIT
@@ -54,7 +71,7 @@ cask "ai-switch" do
   version "$VERSION"
   sha256 "$SHA"
 
-  url "$CASK_URL"
+$URL_STANZA
   name "AI Switch"
   desc "Shows what Apple Intelligence, Siri and coding agents can reach"
   homepage "https://aiswitch.toolman.ch/"
