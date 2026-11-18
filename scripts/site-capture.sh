@@ -1,10 +1,11 @@
 #!/bin/bash
 # Captures the website screenshots and screen recording of AI Switch.
 #
-# Run it ONLY in the clean demo macOS account (docs/DECISIONS.md, 2026-11-10), following
-# docs/website/CAPTURE.md. It never changes AI Switch's settings or data: it resizes the
-# AI Switch window, switches the system appearance between light and dark (and puts it back),
-# and takes window captures. You arrange each scene in the app; the script waits for Enter.
+# Run it on the Mac whose readings the site shows (docs/DECISIONS.md, 2026-11-18), following
+# docs/website/CAPTURE.md; check every file for personal data before it is published.
+# It never changes AI Switch's settings or data: it resizes the AI Switch window, switches the
+# system appearance between light and dark (and puts it back), and takes window captures.
+# You arrange each scene in the app; the script waits for Enter.
 #
 # Needs, for the app you run this from (Terminal): Accessibility (to resize the window and
 # switch appearance) and Screen & System Audio Recording (to capture the window).
@@ -66,9 +67,10 @@ shoot() { # name, instructions
   echo
   echo "── $name"
   echo "$what"
+  place_window   # size it first, so the scene is arranged (and scrolled) at the captured size
   read -r -p "Arrange it, then press Enter (or type s to skip): " answer </dev/tty
   [ "$answer" = "s" ] && { echo "skipped"; return 0; }
-  place_window
+  osascript -e "tell application \"$APP\" to activate" >/dev/null; sleep 0.5
   for scheme in light dark; do
     if [ "$scheme" = light ]; then set_dark false; else set_dark true; fi
     read -r id _ < <(window)
@@ -78,18 +80,19 @@ shoot() { # name, instructions
   set_dark false
 }
 
-shoot overview-standard "Standard perspective, Overview selected, map visible, nothing pending in What changed."
+shoot hero              "Standard perspective, Overview selected. Scroll to the end, so What AI can reach sits right under the toolbar."
+shoot standard-privacy  "Standard, Privacy selected. Scroll until Review settings AI Switch can't read is in the lower half of the window."
 shoot privacy-review    "Standard, Privacy selected, the settings AI Switch can't read and the guided review visible."
 shoot changed           "Standard, Overview with What changed leading (a change since the last review), before Mark as Reviewed."
 shoot history           "Standard, History selected, showing the Siri change AI Switch made, with its Restore action."
-shoot overview-advanced "Advanced perspective, Overview selected, map and the 'Observed: … On, … Off' count line visible."
+shoot overview-advanced "Advanced perspective, Overview selected. Scroll until What AI can reach, its count line and the map are all in the window."
 shoot harnesses         "Advanced, Harnesses selected, at least one installed tool with its evidence. Online checks off."
 
 if [ -z "$ONLY" ] || [ "$ONLY" = demo ]; then
   echo
   echo "── demo (screen recording, 30 seconds, no sound)"
   echo "Set the scene: light appearance, Standard, Overview with one change pending."
-  echo "When recording starts: look over the map, open What changed, Mark as Reviewed,"
+  echo "When recording starts: scroll down to the map, back up to What changed, Mark as Reviewed,"
   echo "then go to History and restore the Siri change. Move the pointer slowly."
   read -r -p "Press Enter to start a 3-second countdown (or s to skip): " answer </dev/tty
   if [ "$answer" != "s" ]; then
@@ -104,4 +107,4 @@ fi
 
 echo
 echo "Done. Files are in $OUT."
-echo "Check every image by eye for personal data before it leaves this account (docs/website/CAPTURE.md)."
+echo "Check every file for personal data before it is published (docs/website/CAPTURE.md, section 3)."

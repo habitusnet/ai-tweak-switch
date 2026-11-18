@@ -12,13 +12,15 @@
       "bg-alt":      { "role": "neutral", "displayName": "Band Grey", "canonical": "#F5F5F7", "dark": "#161617" },
       "text":        { "role": "neutral", "displayName": "Ink", "canonical": "#1D1D1F", "dark": "#F5F5F7" },
       "text-2":      { "role": "neutral", "displayName": "Secondary Ink", "canonical": "#6E6E73", "dark": "#A1A1A6" },
-      "line":        { "role": "neutral", "displayName": "Hairline", "canonical": "#D2D2D7", "dark": "#424245" }
+      "line":        { "role": "neutral", "displayName": "Hairline", "canonical": "#D2D2D7", "dark": "#424245" },
+      "overlay":     { "role": "neutral", "displayName": "Caption Overlay", "canonical": "rgba(28, 28, 30, .88)", "dark": "rgba(28, 28, 30, .88)", "note": "Caption pill over the light-only recordings." },
+      "on-overlay":  { "role": "neutral", "displayName": "On Overlay", "canonical": "#FFFFFF", "dark": "#FFFFFF" }
     },
     "themeSelection": {
       "auto": "@media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) { dark values } }",
       "forcedDark": ":root[data-theme=\"dark\"] { dark values }",
       "colorScheme": "light dark",
-      "note": "No page sets data-theme; it is an override hook only (no scripts)."
+      "note": "No page sets data-theme; it is an override hook only. Home has one small script, for the recording captions and the capture links; it sends nothing, and pages work without it."
     },
     "typographyMeta": {
       "display":        { "displayName": "Display", "purpose": "Home hero h1, max 16ch, centred." },
@@ -48,7 +50,7 @@
       "points": "1060x740",
       "scale": 2,
       "themes": ["light", "dark"],
-      "source": "Clean demo macOS account, no personal data, checked by eye by the owner (docs/website/CAPTURE.md).",
+      "source": "A Mac in daily use, checked for personal data with text recognition and by eye, coding-agent version lines covered (docs/website/CAPTURE.md).",
       "placeholder": "Labelled \"Screenshot to come\" at the final name and size."
     }
   },
@@ -88,7 +90,7 @@
       "name": "Screenshot Figure",
       "kind": "custom",
       "description": "A real app capture, light and dark via <picture>, 1060x740 with the window shadow.",
-      "html": "<figure class=\"ds-shot\"><picture><source srcset=\"shots/overview-standard-dark.png\" media=\"(prefers-color-scheme: dark)\"><img src=\"shots/overview-standard-light.png\" width=\"1060\" height=\"740\" alt=\"The AI Switch window showing Overview.\"></picture><figcaption>Overview, from a demo Mac.</figcaption></figure>",
+      "html": "<figure class=\"ds-shot\"><picture><source srcset=\"shots/hero-dark.png\" media=\"(prefers-color-scheme: dark)\"><img src=\"shots/hero-light.png\" width=\"1060\" height=\"740\" alt=\"The AI Switch window showing Overview.\"></picture><figcaption>Overview, from a Mac in daily use.</figcaption></figure>",
       "css": ".ds-shot { margin: 0; } .ds-shot img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 18px 48px -12px rgba(0, 0, 0, .28); } .ds-shot figcaption { font-size: 14px; color: var(--text-2, #6E6E73); margin-top: 14px; }"
     },
     {
@@ -129,22 +131,24 @@
       { "name": "The One Blue Rule", "body": "The accent fills only the primary button, step numbers and markers, and draws the focus ring. Links use the text blue. No other colour enters the page chrome; colour inside the screenshots belongs to the app.", "section": "colors" },
       { "name": "The System Face Rule", "body": "The site loads no web fonts. Type is the visitor's system face, the same one the app is drawn in.", "section": "typography" },
       { "name": "The Window Shadow Rule", "body": "Only app captures carry a shadow. Text blocks, the status box and buttons stay flat.", "section": "elevation" },
-      { "name": "Real Captures Only", "body": "Captures come from a clean demo macOS account, are checked by eye, and are 2120x1480 at 2x for a 1060x740 window, light and dark. Placeholders are labelled \"Screenshot to come\".", "section": "components" },
+      { "name": "Real Captures Only", "body": "Captures come from a Mac in daily use, are checked for personal data with text recognition and by eye, and are 2120x1480 at 2x for a 1060x740 window, light and dark. Placeholders are labelled \"Screenshot to come\".", "section": "components" },
       { "name": "The Words State the State", "body": "State is always written in words; colour, shape and markers only back the words up.", "section": "components" },
       { "name": "No Autoplay", "body": "Video has controls, is muted, preloads nothing and has a poster; it plays only when asked.", "section": "components" },
-      { "name": "Static Site", "body": "No scripts, cookies, analytics or web fonts.", "section": "components" }
+      { "name": "Static Site", "body": "No cookies, analytics or web fonts. One small script on Home, for the recording captions and capture links; it sends nothing, and pages work without it.", "section": "components" }
     ],
     "dos": [
-      "Do use real captures only: taken from a clean demo macOS account with no personal data, checked by eye by the owner, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled \"Screenshot to come\".",
+      "Do use real captures only: taken on a Mac in daily use (docs/DECISIONS.md, 2026-11-18), checked for personal data with text recognition and by eye, with coding-agent version lines covered, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled \"Screenshot to come\".",
       "Do let the words state the state: \"Not published yet\", \"Unknown\", \"Listed at release\". Colour, shape and markers only back the words up.",
       "Do give every capture both light and dark files through the <picture> pattern, with explicit 1060 × 740 dimensions and descriptive alt text.",
       "Do keep text on the accent white, and the accent at #0071E3, so it stays at 4.7:1.",
-      "Do place markers by percentage and repeat their meaning in the legend."
+      "Do place markers by percentage and repeat their meaning in the legend.",
+      "Do keep caption copy to claims already on the page, and keep caption times contiguous.",
+      "Do keep recordings light only; their posters and caption pill are drawn for that."
     ],
     "donts": [
       "Don't autoplay. Video waits for the visitor's play, is muted and loads nothing until then (preload=\"none\").",
-      "Don't add scripts, cookies, analytics or web fonts.",
-      "Don't use mock-ups, illustrations or edited captures in place of the app.",
+      "Don't add cookies, analytics or web fonts, or any script beyond Home's caption and capture-link script.",
+      "Don't use mock-ups, illustrations or edited captures in place of the app; the one allowed edit is an opaque bar over personal data.",
       "Don't put a shadow on anything but a capture or the recording.",
       "Don't add a second accent colour to the page chrome."
     ]

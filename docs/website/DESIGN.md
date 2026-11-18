@@ -10,6 +10,8 @@ colors:
   text: "#1D1D1F"
   text-2: "#6E6E73"
   line: "#D2D2D7"
+  overlay: "#1C1C1EE0"
+  on-overlay: "#FFFFFF"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Helvetica Neue, sans-serif"
@@ -133,7 +135,7 @@ This document covers the website in `site/` only. The macOS app's native design 
 
 The site wears the app's own native-Mac look: the system font, the system greys, one system blue, and a lot of white (or black) space. Nothing on the page competes with the screenshots, because the screenshots are the argument. Each claim in the copy sits beside a real capture of the app window that shows it, in the visitor's own appearance, light or dark.
 
-The page is quiet and centred where it introduces (hero, close) and two-column where it explains (steps, annotated map, compare). Depth comes from one soft window shadow under each capture; every other surface is flat, separated by a pale alternate band or a hairline. The site is static: no scripts, no cookies, no analytics, no web fonts, and media that only plays when asked.
+The page is quiet and centred where it introduces (hero, close) and two-column where it explains (steps, annotated map, compare). Depth comes from one soft window shadow under each capture; every other surface is flat, separated by a pale alternate band or a hairline. The site is static: no cookies, no analytics, no web fonts, and media that only plays when asked. Home carries one small script, for the recording captions and the capture links; it sends nothing, and every page works without it.
 
 **Key Characteristics:**
 - System font stack only; bold, tightly tracked headings over a calm 18px body.
@@ -156,6 +158,8 @@ A neutral Apple-system palette with a single blue; the blue marks actions and po
 | `--accent` | `#0071E3` | `#0071E3` | Primary button fill, step numbers, markers, focus ring, selection tint |
 | `--accent-text` | `#0066CC` | `#3B9CFF` | Links and secondary button text |
 | `--on-accent` | `#FFFFFF` | `#FFFFFF` | Text on the accent |
+| `--overlay` | `rgba(28,28,30,.88)` | same | Caption pill over a recording (the recordings are light only) |
+| `--on-overlay` | `#FFFFFF` | `#FFFFFF` | Text and number disc on the caption pill |
 
 Dark values apply under `@media (prefers-color-scheme: dark)` unless `:root[data-theme="light"]`, and always under `:root[data-theme="dark"]`. No page sets `data-theme`; it is an override hook only. `color-scheme: light dark` is declared on `:root`.
 
@@ -233,10 +237,10 @@ Soft, Mac-like corners: captures and video at 12px, the status box at `--radius`
 - **Focus:** all focusable elements get a 3px accent outline with 3px offset.
 
 ### Hero
-Centred: display `h1`, lede with one bold sentence in `text`, an actions row (primary button and a 15px `text-2` meta line), then the large screenshot, max 1060px, with a centred caption.
+Centred: display `h1`, lede with one bold sentence in `text`, an actions row (primary button, the "Not published yet" pending chip until a release exists, and a text link to the 15-second recording), a 15px `text-2` meta line, then the large screenshot, max 1060px, with a centred caption. The top padding and the gap above the screenshot are kept small enough that the top of the window shows in a 1280 × 800 first view.
 
 ### Screenshot figure (`.shot`)
-A `<figure>` holding a `<picture>`: a `<source>` for the dark capture under `(prefers-color-scheme: dark)` and an `<img>` of the light capture with `width="1060" height="740"`, a descriptive `alt`, and `loading="lazy"` below the fold. Image corners 12px with the window shadow; optional 14px `text-2` caption.
+A `<figure>` holding a `<picture>`: a `<source>` for the dark capture under `(prefers-color-scheme: dark)` and an `<img>` of the light capture with `width="1060" height="740"`, a descriptive `alt`, and `loading="lazy"` below the fold. The `<picture>` sits inside `<a class="zoom">` linking to the full-size light file, with `data-dark` naming the dark one; the script points the link at the file that matches the page's appearance, and without the script it opens the light file. The image has a band-grey background, so a loading or missing capture is a quiet window shape with its alt text. Image corners 12px with the window shadow; optional 14px `text-2` caption.
 
 ### Three-step story
 An ordered list of steps. Each step pairs text with a screenshot; odd steps put text left (5fr / 7fr), even steps put it right. A 32px accent circle carries the number, followed by a title `h3` and `text-2` paragraphs with `text`-coloured bold phrases.
@@ -245,7 +249,14 @@ An ordered list of steps. Each step pairs text with a screenshot; odd steps put 
 A capture (8fr) beside a legend (4fr). Numbered markers are absolutely placed at `--x` / `--y` percentages of the image, so they stay on target at any width; 30px accent circles (24px below 600px), `aria-hidden`. The legend repeats each number in a matching circle with a bold label and a `text-2` explanation, so the meaning lives in the text.
 
 ### Recording
-A `<figure>` with a `<video>` that has `controls`, `muted`, `playsinline`, `preload="none"` and a `poster`, never `autoplay` (it also carries `loop`). Max 1060px, 12px corners, window shadow, band-grey background until it loads; centred caption.
+A `<figure>` with a `<video>` that has `controls`, `muted`, `playsinline`, `preload="none"` and a `poster`, never `autoplay` (it also carries `loop`), an `aria-label` and `aria-describedby` pointing at its caption list, and a "Download the recording (MP4)" link inside it as fallback. Max 1060px, 12px corners, window shadow, band-grey background until it loads; centred caption. The posters show a scene from the middle of each recording, so the two never look alike. A secondary recording (the Advanced tour) is narrower (760px) and carries a small 15px 600 `text-2` heading naming its length.
+
+Recordings are light only, on purpose: one cut per recording keeps the personal-data check to one set of frames. Their posters and caption pill are drawn for that.
+
+### Recording captions (`.beats`, `.beat-pill`)
+An ordered list under the video; each `<li>` carries `data-start` and `data-end` in seconds, and the ranges are contiguous (one item ends where the next starts). Each item shows a 22px numbered circle in band grey and 15px `text-2` copy. Without the script the list is plain text. With it, each item becomes a `<button>` (min-height 44px, labelled "Play from 0:02: …") that plays from its time, waiting for the video's metadata on first use; the current item gets `aria-current` and an accent number. A pill over the video repeats the current item: `--overlay` fill, `--on-overlay` text, no shadow, a short rise-in that reduced motion turns off. The pill is hidden below 560px, where the list follows playback, and whenever the video fails to load. There is no live region: the list is the accessible version.
+
+Caption copy only restates a claim already on the page, in the same words or fewer. When page copy changes, search the caption lists for the same claim and change both together.
 
 ### Standard / Advanced compare
 Two equal columns, each a screenshot, a 22px `h3`, a `text-2` line and a short bulleted list. A 14px example note can close a column.
@@ -268,7 +279,7 @@ Band-grey with a top hairline, 14px `text-2`: publisher line left, links right w
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use real captures only: taken from a clean demo macOS account with no personal data, checked by eye by the owner, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled "Screenshot to come".
+- **Do** use real captures only: taken on a Mac in daily use (`docs/DECISIONS.md`, 2026-11-18), checked for personal data with text recognition and by eye, with coding-agent version lines covered, at 2120 × 1480 pixels (2x) from the app's 1060 × 740-point window, in both light and dark. Until then, a placeholder at the final name and size is labelled "Screenshot to come".
 - **Do** let the words state the state: "Not published yet", "Unknown", "Listed at release". Colour, shape and markers only back the words up.
 - **Do** give every capture both light and dark files through the `<picture>` pattern, with explicit 1060 × 740 dimensions and descriptive alt text.
 - **Do** keep text on the accent white, and the accent at `#0071E3`, so it stays at 4.7:1.
@@ -276,7 +287,7 @@ Band-grey with a top hairline, 14px `text-2`: publisher line left, links right w
 
 ### Don't:
 - **Don't** autoplay. Video waits for the visitor's play, is muted and loads nothing until then (`preload="none"`).
-- **Don't** add scripts, cookies, analytics or web fonts.
-- **Don't** use mock-ups, illustrations or edited captures in place of the app.
+- **Don't** add cookies, analytics or web fonts, or any script beyond Home's caption and capture-link script. That script sends nothing and every page works without it.
+- **Don't** use mock-ups, illustrations or edited captures in place of the app. The one edit allowed is covering personal data, such as version lines, with an opaque bar.
 - **Don't** put a shadow on anything but a capture or the recording.
 - **Don't** add a second accent colour to the page chrome.

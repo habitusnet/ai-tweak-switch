@@ -9,7 +9,7 @@ SRC="${1:?usage: scripts/site-shots-import.sh <folder>}"
 DEST="site/shots"
 [ -d "$DEST" ] || { echo "Run from the repo root." >&2; exit 1; }
 
-names=(overview-standard privacy-review changed history overview-advanced harnesses)
+names=(hero standard-privacy privacy-review changed history overview-advanced harnesses)
 for n in "${names[@]}"; do
   for s in light dark; do
     f="$SRC/$n-$s.png"
