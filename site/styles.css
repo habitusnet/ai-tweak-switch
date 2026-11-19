@@ -43,6 +43,8 @@ body {
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Links inside running text are underlined, not marked by colour alone (WCAG 1.4.1). */
+main p a:not(.btn), main li a:not(.btn), main dd a, .site-foot span a { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 img, video { max-width: 100%; height: auto; display: block; }
 h1, h2, h3 { text-wrap: balance; }
@@ -59,13 +61,13 @@ p { text-wrap: pretty; }
 .brand:hover { text-decoration: none; }
 .brand img { width: 32px; height: 32px; }
 .site-nav ul { display: flex; flex-wrap: wrap; gap: 4px 22px; list-style: none; margin: 0; padding: 0; }
-.site-nav a { display: inline-block; padding: 8px 0; color: var(--text-2); font-size: 15px; }
+.site-nav a { display: inline-block; padding: 11px 0; color: var(--text-2); font-size: 15px; }
 .site-nav a:hover, .site-nav a[aria-current="page"] { color: var(--text); text-decoration: none; }
 .site-nav a[aria-current="page"] { font-weight: 600; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 20px; border-radius: 980px; font-size: 16px; font-weight: 600; background: var(--accent); color: var(--on-accent); }
-.btn:hover { text-decoration: none; filter: brightness(1.08); }
+.btn:hover { text-decoration: none; filter: brightness(0.92); }
 .btn.secondary { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px currentColor; }
 .btn.secondary:hover { filter: none; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .btn[aria-disabled="true"] { background: var(--bg-alt); color: var(--text-2); box-shadow: inset 0 0 0 1.5px var(--line); cursor: not-allowed; filter: none; }
@@ -163,7 +165,7 @@ section h2 { font-size: clamp(30px, 3.8vw, 48px); line-height: 1.08; letter-spac
 .facts dt { font-weight: 600; padding-right: 28px; }
 .facts dd { color: var(--text-2); }
 code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .88em; }
-code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; }
+code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; overflow-wrap: anywhere; }
 .pending { background: var(--bg-alt); padding: 2px 8px; border-radius: 6px; font-weight: 600; color: var(--text); }
 .actions .pending { font-size: 15px; padding: 4px 10px; }
 
@@ -181,6 +183,8 @@ code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; }
   .facts dt { border-bottom: 0; padding-bottom: 0; }
 }
 .status p { margin: 0 0 16px; }
+.status .cmd { margin: 16px 0 0; }
+.status .cmd code { background: var(--bg); }
 
 /* Recording captions: a numbered list that works on its own. With the script, each item becomes a button
    that plays from its time, and a pill over the video follows playback (hidden on phones, where the list does it). */
@@ -192,7 +196,7 @@ code { background: var(--bg-alt); padding: 1px 6px; border-radius: 5px; }
 .live .beats li::before { content: none; }
 .beats button { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .beats button:hover { background: var(--bg-alt); }
-.beats button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.beats button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .beats li.on { color: var(--text); }
 .beats li.on button::before { background: var(--accent); color: var(--on-accent); }
 .beat-pill { position: absolute; left: 18.3%; right: 0; bottom: calc(3% + 48px); margin: 0 auto; width: max-content; max-width: calc(81.7% - 24px);

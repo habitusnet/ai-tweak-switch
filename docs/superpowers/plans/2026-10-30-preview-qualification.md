@@ -479,6 +479,10 @@ The Task 17A website provides the support, privacy, and download destinations. V
 
 Archive the previous destination artifact and make the validated DMG public only with explicit owner approval.
 
+- [ ] **Step 2a: Publish the Homebrew cask** (plan: `docs/superpowers/plans/2026-11-18-homebrew-cask.md`)
+
+Once the DMG's public URL works: check that the DMG's name matches the app's `CFBundleShortVersionString`, run `scripts/make-cask.sh "build/AI Switch-<version>.dmg" <public URL>` and `scripts/tests/cask-audit.sh packaging/homebrew/ai-switch.rb`, and confirm the cask's `sha256` equals the release-cut value on `download.html`. Commit `packaging/homebrew/ai-switch.rb`, then, with owner approval, copy it to `Casks/ai-switch.rb` in the public `habitusnet/homebrew-tap` repository. `brew fetch --cask habitusnet/tap/ai-switch` must then download the file and pass its checksum.
+
 - [ ] **Step 3: Repository visibility**
 
 Required if the DMG is downloaded from the GitHub Release, which is public only once the repository is; optional if it is served from Cloudflare R2 (the DMG host is decided by this task). Change visibility only with separate owner approval, then turn on private vulnerability reporting and secret scanning (dismiss the `ghp_abcd…` test fixture as used in tests).
