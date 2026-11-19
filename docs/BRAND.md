@@ -6,7 +6,7 @@ The one source for how AI Switch names itself, describes itself and sounds, in t
 
 **See which AI is switched on.**
 
-What it stands for, in one sentence that may follow it: Apple Intelligence, Siri and outside AI providers each keep their settings somewhere else; AI Switch puts them on one map, shows what each can reach and what changed, and changes only what it can put back.
+What it stands for, in one sentence that may follow it: Apple Intelligence, Siri and outside AI providers each keep their settings somewhere else; AI Switch puts them on one map, shows what each can reach and what changed, and, of your settings, changes only Siri, with a way to restore it.
 
 Where length is fixed, use the descriptive form. The Homebrew `desc` is "Shows what Apple Intelligence, Siri and coding agents can reach": `brew audit` doesn't allow the app name or a sentence-ending period. Every other short description uses the line.
 
