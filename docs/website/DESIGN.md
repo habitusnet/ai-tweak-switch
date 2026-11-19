@@ -231,7 +231,7 @@ Soft, Mac-like corners: captures and video at 12px, the status box at `--radius`
 
 ### Buttons
 - **Shape:** pill (980px), min 44px tall, 10px 20px padding, 16px 600 label.
-- **Primary:** accent fill, white text; hover brightens (`filter: brightness(1.08)`).
+- **Primary:** accent fill, white text; hover darkens (`filter: brightness(0.92)`, white text 5.4:1).
 - **Secondary:** transparent, link-blue text with a 1.5px inset ring in the same colour; hover adds a 10% accent tint.
 - **Disabled:** `aria-disabled="true"` on a link without `href`: band-grey fill, `text-2` label, 1.5px `line` ring, `not-allowed` cursor, no hover change.
 - **Focus:** all focusable elements get a 3px accent outline with 3px offset.

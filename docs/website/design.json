@@ -61,7 +61,7 @@
       "refersTo": "button-primary",
       "description": "The main action; accent pill with white label.",
       "html": "<a class=\"ds-btn\" href=\"#\">Release status</a>",
-      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: var(--accent, #0071E3); color: var(--on-accent, #FFFFFF); text-decoration: none; } .ds-btn:hover { filter: brightness(1.08); } .ds-btn:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; }"
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 20px; border-radius: 980px; font: 600 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: var(--accent, #0071E3); color: var(--on-accent, #FFFFFF); text-decoration: none; } .ds-btn:hover { filter: brightness(0.92); } .ds-btn:focus-visible { outline: 3px solid var(--accent, #0071E3); outline-offset: 3px; }"
     },
     {
       "name": "Secondary Button",
