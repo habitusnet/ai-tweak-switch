@@ -4,6 +4,11 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 ## Unreleased
 
+### Name and publisher
+
+- Finder's Get Info now shows who publishes AI Switch: "© 2026 Habitusnet Consulting AG. A toolman tool. Technical Preview."
+- The Standard/Advanced tooltip now lists Harnesses among what Advanced adds.
+
 ### Coding-agent harnesses
 
 - New Harnesses section (Advanced). It lists each coding agent found on this Mac (Claude Code, Codex, Gemini CLI, OpenCode, GitHub Copilot and eight more), with its place, version and likely install method. Each copy gets one level: Verified by publisher, Unchanged since first seen, Unverified, or Failed. Each finding comes with steps to fix it, and AI Switch never changes a harness itself.
