@@ -30,6 +30,7 @@ Copyright line (`NSHumanReadableCopyright`, shown in Finder's Get Info; the app 
 3. **No promised effects.** No claims about speed, battery or privacy gains. Measurements are observations.
 4. **Standard reads like the website.** Use plain sentences and everyday words. Technical terms (SIGTERM, readback, allowlist, PID) belong in Advanced and in documentation.
 5. **Short and calm.** No exclamation marks, no "simply", no fear words ("spying", "secretly").
+6. **British spelling in our own words** (colour, recognise, notarised, organisation, licence as a noun). Apple's and other publishers' names stay as they write them ("Siri AI (Beta)", "Privacy & Security", "Color" in a macOS menu).
 
 ## Vocabulary
 

@@ -35,9 +35,29 @@ Plan agreed with the owner (option B): fix the site and documents before 0.7.0; 
 
 Recorded in `docs/BRAND.md`.
 
-## Next
+Spelling (owner, 2026-11-19): British in our own words, on the site, in the app and in documents.
 
-1. The owner answers the five decisions above.
-2. One-page brand brief (`docs/BRAND.md`): the line, the line-up, voice rules, and the vocabulary list. `docs/DESIGN.md`, `docs/website/DESIGN.md` and `PRODUCT.md` point to it.
-3. One branch applies the site and document fixes (gaps 1–4, 7–9, site side) and is checked against `VALIDATION.md`.
-4. Rendered pass: a design and accessibility review of the live site, and a look at the app's screens against the brief, which feeds the next release's app changes.
+## Done before 0.7.0
+
+- Brief written (`docs/BRAND.md`); README, `PRODUCT.md` and both design documents point to it (#28).
+- App: copyright line in Get Info, tooltip lists Harnesses (#28).
+- Site (#27, goes live with the release): reclamation named, Harnesses paired with coding agents, History buttons quoted, and the rendered review's fixes — underlined text links, hover contrast, 404 page and `robots.txt`, clean links, one footer order, tap targets, focus ring, "Verify this release", British spelling.
+
+Rendered site review: Lighthouse accessibility 95–96, best practices 100, no console errors, no horizontal scroll at 390 px; the only failed accessibility audit (colour-only links) is fixed.
+
+## Next release: the app (screens are frozen for 0.7.0)
+
+From a review of the published captures and the view code against the brief. Changing History's button names means changing the Support page's quote in the same release.
+
+1. Standard Siri wording: the outcome line (`AppModel.swift:1103`, "readback verified") and the confirmation (`WorkspaceView.swift:110`) use the plain `siriExplanation` wording instead.
+2. History: buttons "Restore Earlier Setting" and "Keep Current Setting" (`WorkspaceView.swift:607, 610`); outcome "You kept the current setting. Nothing was changed." (`AppModel.swift:1146`); record title "Siri set to On" (`:1096`); the "Applied" status under Needs your review becomes "Can be restored" (`OperationJournal.swift:11`); empty state "No changes recorded yet" (`WorkspaceView.swift:536`).
+3. Overview's large title "Understand this Mac" (`WorkspaceView.swift:139`) becomes "Overview", matching the sidebar.
+4. "Coding agents" where the section is Harnesses: "Review Coding Agents" (`WorkloadViews.swift:38`), the PATH message (`AppModel.swift:1492–1495`), the Settings section (`AppSettingsView.swift:22`), the capability category (`Capabilities.swift:45, 50`). Agent *files* become "agent definitions".
+5. Helper reclamation, five names today (`WorkspaceView.swift:99–100, 239, 240, 245`, `WorkspaceNavigation.swift:30, 67`, `AppModel.swift:1155`, `WorkloadViews.swift:77`): "Ask Helpers to Quit…", "Ask these helpers to quit?", "Ask to Quit". The administrator note stops reading like a roadmap.
+6. The warning preference has three names (`AppSettingsView.swift:13, 63`, `ExposureViews.swift:875, 1059`): section "Keep-off warnings", toggle "Warn me when an AI setting reads as On".
+7. Standard jargon: "catalogued system extensions", "system metrics snapshot", "Profile blocks…", "Baseline recorded.", "Equal-value comparisons…", "writable recovery storage", "capability IDs" (`ExposureViews.swift:111, 699, 1084`, `ExposureMap.swift:99, 114`, `WorkspaceView.swift:122, 313, 576`, `AppSettingsView.swift:24`).
+8. Title case for buttons (`WorkspaceView.swift:291, ~400`, `GuidedReviewView.swift:144`); one rule for link buttons.
+9. "Model storage" in Settings shows in Standard although Local AI is Advanced only.
+10. Visual: one date style in History and What changed (`WorkspaceView.swift:597` and `ExposureViews.swift:705`); one "Open Apple Intelligence & Siri Settings…" on Overview, not two; cap the width of label/value rows on wide windows; the Privacy warnings heading at `.title3` like its neighbours; the Local AI sidebar symbol aligned with the others.
+11. British spelling in the app's own strings.
+12. Not reviewed (no captures): the menu-bar panel, Settings window, guided review sheet, dialogs, Discover and Local AI, truncation at the minimum width, VoiceOver. Review these in a test account before the release.
