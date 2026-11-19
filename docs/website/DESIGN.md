@@ -129,6 +129,8 @@ This document covers the website in `site/` only. The macOS app's native design 
 
 # Design System: AI Switch website
 
+Naming, voice and vocabulary follow `docs/BRAND.md`; the line is "See which AI is switched on."
+
 ## Overview
 
 **Creative North Star: "The App Shows Itself"**
