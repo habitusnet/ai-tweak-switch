@@ -192,6 +192,8 @@ final class AppModel: ObservableObject {
     /// Not published: no view reads it, and each publish re-lays out the window (qualification B12.2).
     private(set) var refreshing = false
     private var refreshQueued = false
+    /// A ⌘R or toolbar Refresh that arrived during a refresh; it runs as user-initiated once that one ends.
+    private var userRefreshQueued = false
     /// The menu panel's window. SwiftUI keeps MenuBarExtra content alive between openings, so its
     /// appearance callbacks do not report closing; the window's own visibility does.
     private weak var menuWindow: NSWindow?
@@ -610,7 +612,10 @@ final class AppModel: ObservableObject {
 
     /// Refresh (⌘R and the toolbar) also samples helper memory when it is shown.
     func refresh(userInitiated: Bool) {
-        guard !refreshing else { refreshQueued = true; return }
+        guard !refreshing else {
+            if userInitiated { userRefreshQueued = true } else { refreshQueued = true }
+            return
+        }
         refreshing = true
         let measuring = measuresHelperMemory
         let footprints = Self.samplesHelperMemory(measuring: measuring, wasMeasuring: helperMemoryShown,
@@ -623,7 +628,11 @@ final class AppModel: ObservableObject {
             await observeExposure(next)
             refreshing = false
             await runAlerts()
-            if refreshQueued { refreshQueued = false; refreshIfNeeded() }
+            if userRefreshQueued {
+                // The person asked for fresh readings (and a helper-memory sample); never drop it as "recent".
+                userRefreshQueued = false; refreshQueued = false
+                refresh(userInitiated: true)
+            } else if refreshQueued { refreshQueued = false; refreshIfNeeded() }
         }
     }
 

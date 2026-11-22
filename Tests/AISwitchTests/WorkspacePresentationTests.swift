@@ -49,6 +49,24 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertEqual(AppModel.refreshInterval(onScreen: false, advanced: true), 30)
     }
 
+    /// ⌘R pressed while an automatic refresh runs used to be queued without its user intent, then dropped
+    /// because the fresh snapshot was under 4 s old. Two presses during one refresh still make one follow-up.
+    func testRefreshRequestedDuringAutomaticRefreshRunsAsUserInitiated() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let gate = CaptureGate()
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureSnapshot: { _ in gate.capture(Self.snapshot) }, captureExposure: { _ in Self.exposure })
+        model.refresh()
+        try await wait { gate.calls == 1 }
+        model.refresh(userInitiated: true)
+        model.refresh(userInitiated: true)
+        gate.open()
+        try await wait { gate.calls == 2 && !model.refreshing }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(gate.calls, 2, "presses during one refresh coalesce into one user-initiated follow-up")
+    }
+
     func testHelperSampleTimeIsShownWhenOlderThanTheSnapshot() {
         var value = Self.snapshot
         XCTAssertNil(AppModel.helperSampleCaption(value), "no helper sample")
@@ -393,4 +411,20 @@ final class WorkspacePresentationTests: XCTestCase {
         .init(date: Date(timeIntervalSince1970: 1_000), processes: [], siri: false, intelligence: true, pressure: .normal,
               physicalMemory: 24 * 1024 * 1024 * 1024, appFootprint: 64 * 1024 * 1024, memoryInUse: 12 * 1024 * 1024 * 1024)
     }
+}
+
+/// Holds the first snapshot capture until opened, so a test can act while a refresh is running.
+private final class CaptureGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let released = DispatchSemaphore(value: 0)
+    private var count = 0
+    var calls: Int { lock.withLock { count } }
+
+    func capture(_ snapshot: SystemSnapshot) -> SystemSnapshot {
+        let first = lock.withLock { count += 1; return count == 1 }
+        if first { released.wait() }
+        return snapshot
+    }
+
+    func open() { released.signal() }
 }
