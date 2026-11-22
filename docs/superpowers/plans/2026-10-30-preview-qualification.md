@@ -44,15 +44,15 @@
 - Optional `AISWITCH_DATA_DIR`, default `~/Library/Application Support/AI Switch`.
 - Prints `$SESSION`; creates environment/initial-state files, change/results templates, and a mode-0700 `backup/` with self-verified `SHA256SUMS`.
 
-- [ ] **Step 1: Confirm initial failure**
+- [x] **Step 1: Confirm initial failure**
 
 Run `AISWITCH_DATA_DIR="$(mktemp -d)" ./scripts/qualification/start-session.sh`; expected: no such file.
 
-- [ ] **Step 2: Implement capture and backup**
+- [x] **Step 2: Implement capture and backup**
 
 Use strict Bash, `umask 077`, `--help`, and repo-root resolution. Record `sw_vers`, architecture, hardware/memory, toolchain, commit, packaged metadata when present, Siri domain read (absence tolerated), AISwitch processes, disk space, and available global accessibility/appearance defaults (missing keys remain Unknown, never guessed). Copy data with `ditto`, hash every copied file, then run `shasum -a 256 -c SHA256SUMS`; refuse success on verification failure.
 
-- [ ] **Step 3: Verify on scratch data and commit**
+- [x] **Step 3: Verify on scratch data and commit**
 
 Create scratch `operations.json`, run the script with the override, and assert all templates exist and the manifest verifies. Run `--help` and `bash -n`; expect success.
 
@@ -70,15 +70,15 @@ git commit -m "Add qualification state capture and verified backup"
 - `sample-runtime.sh <session-dir> <label> <seconds>` samples AISwitch; optional `AISWITCH_PID` supplies a deterministic test PID.
 - Writes `runtime-<label>.csv` (`timestamp,cpu_percent,rss_kb,top_children_seen`) and a summary with mean/max CPU, max RSS, distinct top runs, and duration.
 
-- [ ] **Step 1: Confirm initial failure**
+- [x] **Step 1: Confirm initial failure**
 
 Run the command with a scratch session; expected: no such file.
 
-- [ ] **Step 2: Implement sampling**
+- [x] **Step 2: Implement sampling**
 
 Resolve the PID from `AISWITCH_PID` or `pgrep -x AISwitch`; fail clearly when absent. Sample `ps` once per second and poll direct children at 0.1 seconds to count distinct `top` invocations. Write summaries on normal exit, early process exit, and Ctrl-C via `trap`.
 
-- [ ] **Step 3: Verify against a stand-in and commit**
+- [x] **Step 3: Verify against a stand-in and commit**
 
 ```bash
 tmp=$(mktemp -d)
@@ -103,11 +103,11 @@ git commit -m "Add qualification runtime and top-cadence sampling"
 **Interfaces:**
 - `AISWITCH_DATA_DIR=<override> ./scripts/qualification/measure-storage.sh <session-dir> <label>` appends timestamped sizes for `operations.json`, `exposure-baseline.json`, `confirmed-settings.json`, `Models/`, and the whole data directory to `storage.csv`; missing items read `absent`.
 
-- [ ] **Step 1: Confirm initial failure, then implement**
+- [x] **Step 1: Confirm initial failure, then implement**
 
 Run against scratch data and observe no-such-file failure. Implement strict Bash, `--help`, CSV-header initialization, `stat -f %z`, and `du -sk`; absence is data, not an error.
 
-- [ ] **Step 2: Verify append/absence behavior and commit**
+- [x] **Step 2: Verify append/absence behavior and commit**
 
 Run twice against scratch data containing only `operations.json`; expect two rows and `absent` for confirmed settings. Run `bash -n`.
 
@@ -130,7 +130,7 @@ readSiriPreference: @escaping @Sendable () -> Bool? = { SystemSettings.siriEnabl
 writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) }
 ```
 
-- [ ] **Step 1: Write failing boundary tests**
+- [x] **Step 1: Write failing boundary tests**
 
 Use a Sendable test spy that can refuse a write or apply then throw. Add:
 
@@ -151,11 +151,11 @@ XCTAssertEqual(model.recoveryRecords.count, 1)       // migration never replays/
 
 The migration characterization test may pass immediately; if it fails, stop and fix that interaction before continuing.
 
-- [ ] **Step 2: Verify missing-seam failure and implement**
+- [x] **Step 2: Verify missing-seam failure and implement**
 
 Run the first focused test; expect an extra-argument compile failure. Route Siri reads/writes in `setSiri` and `restore` through the closures inside existing detached work. No behavior change for default callers.
 
-- [ ] **Step 3: Verify and commit**
+- [x] **Step 3: Verify and commit**
 
 Run `swift test --filter AppModelTests && swift test`; expect zero failures.
 
@@ -174,11 +174,11 @@ git commit -m "Add deterministic Siri mutation failure-injection coverage"
 - Both skip unless `AISWITCH_MEASURE=1`; append `test,timestamp,sample,seconds` to `AISWITCH_MEASURE_OUT` when set.
 - Core: 20 snapshot captures without system footprints and 5 with them. App: 50 scratch-default preset publish/remove cycles and 10 refresh round trips.
 
-- [ ] **Step 1: Add sanity-only measurements**
+- [x] **Step 1: Add sanity-only measurements**
 
 Record positive durations but do not make performance targets CI assertions. Use scratch state and existing opt-in skip conventions.
 
-- [ ] **Step 2: Verify skip and opt-in paths**
+- [x] **Step 2: Verify skip and opt-in paths**
 
 ```bash
 swift test --filter MeasurementTests
@@ -188,7 +188,7 @@ AISWITCH_MEASURE=1 AISWITCH_MEASURE_OUT="$PWD/.build/qualification/measure-smoke
 
 Expected: default skips; opt-in passes and writes positive samples from both suites.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add Tests/AISwitchCoreTests/MeasurementTests.swift Tests/AISwitchTests/MeasurementTests.swift
@@ -199,11 +199,11 @@ git commit -m "Add opt-in observation and action-latency measurements"
 
 **Files:** none.
 
-- [ ] **Step 1: Verify one clean candidate source state**
+- [x] **Step 1: Verify one clean candidate source state**
 
 Run `git status --porcelain` and `git rev-parse HEAD`; stop on unrelated changes. Confirm build metadata `27.0`, `0.6.0`, build `13` or later, scope reconciliation, and build-12 read-only evidence.
 
-- [ ] **Step 2: Verify implementation gates**
+- [x] **Step 2: Verify implementation gates**
 
 Run both required guided-review regressions and `swift test`; expect PASS. Confirm `scripts/make-dmg.sh` exists from the release-support plan; do not run its credentialed path.
 
