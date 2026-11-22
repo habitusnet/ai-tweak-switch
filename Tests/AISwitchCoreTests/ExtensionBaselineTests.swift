@@ -63,6 +63,40 @@ final class ExtensionBaselineTests: XCTestCase {
         XCTAssertTrue(result.flags.contains { $0.placeLabel.hasSuffix("big/data.txt") })
     }
 
+    func testOversizeSettingsFileIsFlaggedNotCopied() throws {
+        try file(".claude.json", #"{"mcpServers":{"x":{"command":"npx"}},"pad":""# + String(repeating: "x", count: BaselineCapture.maxSettingsBytes) + #""}"#)
+        let result = try capture()
+        XCTAssertFalse(result.items.contains { $0.kind == .settingsHooksAndMCP && $0.name == ".claude.json" })
+        XCTAssertTrue(result.flags.contains { $0.placeLabel == "~/.claude.json" })
+    }
+
+    /// A FIFO with no writer where a text or settings file would be must neither block the capture nor be read.
+    func testFIFOsAreSkippedWithoutBlocking() throws {
+        try file(".claude/skills/pipe/SKILL.md", "ok\n")
+        try fm.createDirectory(at: home.appendingPathComponent(".claude/agents"), withIntermediateDirectories: true)
+        for relative in [".claude/skills/pipe/notes.md", ".claude/agents/pipe.md", ".claude.json"] {
+            XCTAssertEqual(mkfifo(home.appendingPathComponent(relative).path, 0o600), 0, relative)
+        }
+        let finished = expectation(description: "capture finished")
+        let home = self.home!
+        nonisolated(unsafe) var result: (items: [BaselineItem], flags: [BaselineFlag], unreadable: [String])?
+        DispatchQueue.global().async {
+            result = (try? HarnessCatalogue.bundled()).map { BaselineCapture(catalogue: $0, home: home).capture() }
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 10)
+        let captured = try XCTUnwrap(result)
+        XCTAssertEqual(captured.items.first { $0.name == "pipe" && $0.kind == .skill }?.files.map(\.relativePath), ["SKILL.md"])
+        XCTAssertFalse(captured.items.contains { $0.kind == .agent && $0.name == "pipe" })
+        XCTAssertFalse(captured.items.contains { $0.name == ".claude.json" })
+    }
+
+    func testBoundedReadRefusesFIFOWithoutBlocking() throws {
+        let path = home.appendingPathComponent("fifo").path
+        XCTAssertEqual(mkfifo(path, 0o600), 0)
+        XCTAssertEqual(BoundedFile.read(path, cap: BaselineCapture.maxFileBytes), .failure(.notRegularFile))
+    }
+
     func testSymlinkedSkillIsFollowedWithBothLabels() throws {
         try file("tools/gstack/review/SKILL.md", "# Review\n")
         try fm.createDirectory(at: home.appendingPathComponent(".claude/skills"), withIntermediateDirectories: true)

@@ -455,3 +455,18 @@ Routing spec task T5 (owner gate 6, decision D12): which processes and sockets O
 **Consequence for the reader.** Matching the exact, case-sensitive process name `ollama` reports only `127.0.0.1:11434`: the runner and the desktop app are not name-matched. The parent-PID rule (D12) stays as a backstop for runners that share the server's name (the spec's earlier assumption, `ollama runner`). `RoutingTests` encodes this layout with injected socket records.
 
 **Not verified.** An "Expose Ollama to the network" listener (`0.0.0.0`), two instances at once, and runner layouts of other Ollama versions.
+
+## Pre-qualification gate (plan Task 6) — 2026-11-22
+
+Candidate 0.7.0 build 15 from `main` (69eabce) plus the `ExtensionBaseline` bounded read (routing T6), which the owner chose to include in build 15. macOS 27.0 (Darwin 27.0.0), Apple silicon, Xcode 27 / Swift 6.4.
+
+| Check | Result |
+| --- | --- |
+| `swift test --build-system swiftbuild` | AISwitchTests 141 (2 opt-in skips), AISwitchCoreTests 239 (3 opt-in skips), 0 failures |
+| `testConfirmedAnswersExpireOnBuildChangeAndLoseToObserved`, `testGuidedReviewResumesAtFirstUnansweredRow` | Pass |
+| `./build.sh --no-install` | Packaged and ad-hoc signed; `codesign --verify --strict` passes; Info.plist 0.7.0, build 15, `LSMinimumSystemVersion` 27.0 |
+| `make-dmg.sh` credential-free checks | `bash -n` ok; `--help` 0; `--bogus` 2; no credentials 1 and fake credentials 1, both "Run scripts/notarize.sh before packaging."; no `build/dmg-staging` or DMG left. Credentialed path not run |
+| Tasks 1–3 scripts | `bash -n` and `--help` pass; `start-session.sh` on scratch data writes the templates and a backup whose `SHA256SUMS` verifies; `sample-runtime.sh` against a `sleep` stand-in writes 3 samples and fails on an invalid PID; `measure-storage.sh` appends two rows with `absent` for missing files |
+| Tasks 4–5 | Siri read/write seams in `AppModel` and the four named failure-injection tests are present and pass in the suite; `MeasurementTests` skip by default |
+
+Build-12 read-only evidence and scope reconciliation are recorded above (2026-10-30 entries and `DECISIONS.md` 2026-11-10). The installed build 11 in `~/Applications` was not replaced (needed for Task 16). Next: Task 7, which needs the owner present and session approval.
