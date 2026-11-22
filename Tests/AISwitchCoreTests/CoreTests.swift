@@ -14,6 +14,14 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(Catalog.reclaimable.contains("Siri"))
     }
 
+    func testMacOS27_2AdditionsAreShownButNeverReclaimable() {
+        let intelligence = ["modelcatalogd", "ModelCatalogAgent", "privatecloudcomputed", "intelligenceplatformd",
+                            "visualintelligenced", "imageplaygroundd", "knowledge-agent"]
+        for name in intelligence { XCTAssertEqual(Catalog.feature(of: name), .intelligence, name) }
+        XCTAssertEqual(Catalog.feature(of: "siriappintentsd"), .siri)
+        for name in intelligence + ["siriappintentsd"] { XCTAssertFalse(Catalog.reclaimable.contains(name), name) }
+    }
+
     func testOptInReadsOnlyNumericFeatureKeys() {
         XCTAssertEqual(SystemSettings.intelligenceOptedIn(
             ["107146490": NSNumber(value: 1), "auto_opt_in": NSNumber(value: 1)]), true)
