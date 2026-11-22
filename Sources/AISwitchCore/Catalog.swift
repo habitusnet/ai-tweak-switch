@@ -7,7 +7,9 @@ public enum Feature: String, CaseIterable, Sendable {
 }
 
 /// The processes this app knows about, by executable name (last path component).
-/// Names were taken from a live macOS 27.0.1 process list; an unknown name is simply not shown.
+/// Names were taken from a live macOS 27.0.1 process list, with the additions marked below seen on 27.2.1
+/// (`26B131`; evidence in docs/VALIDATION.md). An unknown name is simply not shown. Additions are shown only,
+/// never added to `reclaimable` without their own review.
 public enum Catalog {
     public static let intelligence: Set<String> = [
         "TGOnDeviceInferenceProviderService",
@@ -20,6 +22,14 @@ public enum Catalog {
         "PCCAgentClientExtension",
         "AppleIntelligenceReportingSELFIngestor",
         "Siri AI",
+        // Seen on macOS 27.2.1.
+        "modelcatalogd",
+        "ModelCatalogAgent",
+        "privatecloudcomputed",
+        "intelligenceplatformd",
+        "visualintelligenced",
+        "imageplaygroundd",
+        "knowledge-agent",
     ]
 
     public static let siri: Set<String> = [
@@ -32,6 +42,8 @@ public enum Catalog {
         "SiriTTSTrainingAgent",
         "SiriSuggestionsBookkeepingService",
         "SiriSetupSettingsIntents",
+        // Seen on macOS 27.2.1.
+        "siriappintentsd",
     ]
 
     /// Explicit helper allowlist. SIGTERM can interrupt work; idle state is not observable.

@@ -20,7 +20,7 @@ public enum Capabilities {
               purpose: "Check resource conditions before demanding work.", source: "Kernel pressure level; unavailable values remain Unknown.",
               tradeoff: "A pressure reading does not identify which app caused it.", recovery: "Read-only.", destination: "Overview", sourceURL: nil),
         .init(id: "ai.activity", name: "AI process activity", category: "Understand this Mac", kind: .observation,
-              purpose: "Inspect known Siri and Apple Intelligence helpers and their measured memory.", source: "Darwin process APIs and top; process names catalogued on macOS 27.0.1.",
+              purpose: "Inspect known Siri and Apple Intelligence helpers and their measured memory.", source: "Darwin process APIs and top; process names catalogued on macOS 27.0.1 and 27.2.1.",
               tradeoff: "An incomplete catalog or missing readings cannot establish inactivity.", recovery: "Read-only.", destination: "Overview", sourceURL: nil),
         .init(id: "ai.preferences", name: "Apple Intelligence preferences", category: "Privacy", kind: .observation,
               purpose: "Inspect observed opt-in preferences and open Apple's controls.", source: "Undocumented numeric preference keys; interpretation may change with macOS.",

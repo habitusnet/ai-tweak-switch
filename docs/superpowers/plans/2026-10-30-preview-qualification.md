@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Environment: macOS 27.0.1 (`26A434`), arm64 Mac17,4, 24 GB RAM, Xcode 27 / Swift 6.4. No broader qualification claim.
+- Environment: macOS 27.2.1 (`26B131`), arm64 Mac17,4, 24 GB RAM, Xcode 27.2 / Swift 6.4.2 (updated 2026-11-22 from 27.0.1 `26A434`, Xcode 27 / Swift 6.4, after the first qualification pass). No broader qualification claim.
 - Packaged launch floor `27.0`; Package.swift compilation floor macOS 14. Version started at 0.6.0 build 13 and increments for qualification fixes. On 2026-11-10 the owner chose to qualify `main`, including the Harnesses section: the candidate is 0.7.0 build 15. Build 14 measurements (`release/0.6.0`) are superseded wherever `main` differs, and the idle-CPU and smoke checks are repeated on build 15. The first qualification pass (2026-11-22) found the ⌘[ Back defect; its fix makes the candidate 0.7.0 build 16, and the session restarts from Task 7 on it. Tasks 8, 10 and 12 include the Harnesses section; its online checks are exercised only with separate owner approval, because they contact outside hosts.
 - Evidence templates: `change-log.md` columns `Time | Change | Before | After | Restoration | Restored at`; `results.md` columns `ID | Check | Method | Pass/Fail/Not established | Evidence | Notes`.
 - Raw logs remain under `.build/qualification/`; sanitized evidence excludes prompts, responses, private paths, and detailed sensitive errors.

@@ -108,7 +108,7 @@ The runner packages `AISwitchSmoke` with the release app's exact resources and c
 
 - Limit reclamation to `Catalog.reclaimable`, same-UID processes, and SIGTERM after fresh PID/name/start-time/UID checks. Helpers can restart and termination can interrupt work; success means requested, not proven memory reclamation.
 - There is no elevated execution path. `adminKillCommand` remains compiled for validation tests only, accepts positive numeric PIDs, and must not become an administrator executor. Do not add an arbitrary shell executor.
-- `Catalog.swift` records process names from macOS 27.0.1, and `ExposureReader.verifiedVersions` currently identifies macOS 27.0 as reviewed. Recheck both after OS updates.
+- `Catalog.swift` records process names from macOS 27.0.1 plus eight seen on 27.2.1, and `ExposureReader.verifiedVersions` currently identifies macOS 27.0 as reviewed. Recheck both after OS updates.
 - Siri changes, reclamation, model downloads/loads, and generation must persist an `OperationRecord` through `JournalService` before starting work, then update that record with the outcome. Restoration writes only when the current value still equals the recorded applied value and updates the existing record.
 - Login registration, model import/removal, app preference changes, Unload, and Clear Conversation do not create new operation records. Do not claim every mutation is journaled.
 - Recovery data defaults to `~/Library/Application Support/AI Switch/`: directory mode 0700, journal/baseline mode 0600, symlink rejection, version/UID checks, and an `flock`-based single writer per journal directory. Corrupt or incompatible data fails closed and is not overwritten as empty history.

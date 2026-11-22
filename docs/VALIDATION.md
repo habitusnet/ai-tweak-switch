@@ -479,3 +479,20 @@ Candidate 0.7.0 build 15 at a754279, packaged and ad-hoc signed; session `.build
 - Fail, fixed: ⌘[ Back did nothing as the "[" character, the ü key or ⌘⌥5. The shortcut sat on the link-style "Back to …" button; it is now View › Back, which macOS shows as ⌘Ö on this layout, and ⌘Ö returned from Discover › Memory pressure to Discover with the item then disabled. That check ran on an unnumbered local rebuild of b399cfd, not on a candidate; the fix ships as build 16 (with View › Back's disabled reason, "No focused task to return from."), which the restarted session qualifies.
 - Not established, skipped by the owner: VoiceOver, Full Keyboard Access traversal, Increase Contrast, Reduce Motion, accent variants, menu contrast; focus return after the save panel (the frontmost app read as Preview).
 - Paused before Task 9 at the owner's request, to restart Tasks 7 onward on the rebuilt candidate after the coming macOS patch update (the plan's environment names 27.0.1 `26A434`; `Catalog.swift` process names and confirmed answers need rechecking on the new build). Siri was not changed; dark mode was restored.
+
+## Process catalogue recheck on macOS 27.2.1 — 2026-11-22
+
+After the owner updated the Mac to macOS 27.2.1 (`26B131`; Xcode 27.2 / Swift 6.4.2), the live process list was compared with `Catalog.swift`. 16 of the 18 catalogued names were running; `AppleIntelligenceReportingSELFIngestor` and `PCCAgentClientExtension` were not (on-demand helpers, kept). Eight running names were not catalogued; the owner chose to add all eight. Each is an Apple platform binary (`codesign` "Platform identifier"):
+
+| Name | Feature | Executable | Signing identifier | Seen running as |
+|---|---|---|---|---|
+| `modelcatalogd` | Apple Intelligence | `/System/Library/PrivateFrameworks/ModelCatalogRuntime.framework/Versions/A/modelcatalogd` | `com.apple.modelcatalogd` | root (LaunchDaemon) |
+| `ModelCatalogAgent` | Apple Intelligence | `…/ModelCatalogRuntime.framework/Versions/A/ModelCatalogAgent` | `com.apple.ModelCatalogAgent` | user (LaunchAgent) |
+| `privatecloudcomputed` | Apple Intelligence | `/System/Library/PrivateFrameworks/PrivateCloudCompute.framework/privatecloudcomputed.app/Contents/MacOS/privatecloudcomputed` | `com.apple.privatecloudcomputed` | user |
+| `intelligenceplatformd` | Apple Intelligence | `/System/Library/PrivateFrameworks/IntelligencePlatformCore.framework/Versions/A/intelligenceplatformd` | `com.apple.intelligenceplatformd` | user (LaunchAgent; on demand) |
+| `visualintelligenced` | Apple Intelligence | `/System/Library/PrivateFrameworks/VisualIntelligenceServices.framework/visualintelligenced` | `com.apple.visualintelligenced` | user (LaunchAgent; on demand) |
+| `imageplaygroundd` | Apple Intelligence | `/System/Library/PrivateFrameworks/SuggestedImage.framework/Support/imageplaygroundd` | `com.apple.imageplaygroundd` | user |
+| `knowledge-agent` | Apple Intelligence | `/usr/libexec/knowledge-agent` | `com.apple.knowledge-agent` | user (LaunchAgent) |
+| `siriappintentsd` | Siri | `/System/Library/PrivateFrameworks/SiriAppIntentsRuntime.framework/siriappintentsd` | `com.apple.siriappintentsd` | user (LaunchAgent) |
+
+The additions are shown in the AI processes list only; none is added to `Catalog.reclaimable` (`testMacOS27_2AdditionsAreShownButNeverReclaimable`). Whether they all existed on 27.0.1 was not recorded. The feature grouping follows the framework names and is not proof of what each process does; `knowledge-agent` in particular is a general on-device knowledge store that Apple Intelligence draws on, not an Apple Intelligence-only helper. The qualification plan's environment line now names 27.2.1.
