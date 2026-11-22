@@ -56,8 +56,7 @@ struct WorkspaceView: View {
                                 Button { model.goBack() } label: {
                                     Label("Back to \(model.origin?.title ?? model.section.rawValue)", systemImage: "chevron.backward")
                                 }
-                                .keyboardShortcut("[", modifiers: .command)
-                                .help("Return to \(model.origin?.title ?? model.section.rawValue) (⌘[).")
+                                .help("Return to \(model.origin?.title ?? model.section.rawValue). View › Back has the keyboard shortcut.")
                                 if model.origin?.section != model.section || model.origin?.focus != nil {
                                     Button("Show all of \(model.section.rawValue)") { model.showFullSection() }
                                         .help("Show the complete \(model.section.rawValue) section instead of \(focus.title).")

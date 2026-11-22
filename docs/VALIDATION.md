@@ -470,3 +470,12 @@ Candidate 0.7.0 build 15 from `main` (69eabce) plus the `ExtensionBaseline` boun
 | Tasks 4–5 | Siri read/write seams in `AppModel` and the four named failure-injection tests are present and pass in the suite; `MeasurementTests` skip by default |
 
 Build-12 read-only evidence and scope reconciliation are recorded above (2026-10-30 entries and `DECISIONS.md` 2026-11-10). The installed build 11 in `~/Applications` was not replaced (needed for Task 16). Next: Task 7, which needs the owner present and session approval.
+
+## Qualification session, first pass (Tasks 7–8) — 2026-11-22
+
+Candidate 0.7.0 build 15 at a754279, packaged and ad-hoc signed; session `.build/qualification/20261122-081902.eZpp1P` (backup verified, including models). Checks driven through System Events and window captures on the owner's Mac (macOS 27.0.1, Swiss German keyboard).
+
+- Pass: single instance holding `writer.lock`, no storage warning; dark mode across the 3 Standard and 6 Advanced sections (tops of each); minimum window 840 × 662 with wrapping and no clipping; ⌘R, ⌘,; export sheet Escape, and Return opening the save panel whose cancel closes both without a file.
+- Fail, fixed: ⌘[ Back did nothing as the "[" character, the ü key or ⌘⌥5. The shortcut sat on the link-style "Back to …" button; it is now View › Back, which macOS shows as ⌘Ö on this layout, and ⌘Ö returned from Discover › Memory pressure to Discover with the item then disabled. That check ran on an unnumbered local rebuild of b399cfd, not on a candidate; the fix ships as build 16 (with View › Back's disabled reason, "No focused task to return from."), which the restarted session qualifies.
+- Not established, skipped by the owner: VoiceOver, Full Keyboard Access traversal, Increase Contrast, Reduce Motion, accent variants, menu contrast; focus return after the save panel (the frontmost app read as Preview).
+- Paused before Task 9 at the owner's request, to restart Tasks 7 onward on the rebuilt candidate after the coming macOS patch update (the plan's environment names 27.0.1 `26A434`; `Catalog.swift` process names and confirmed answers need rechecking on the new build). Siri was not changed; dark mode was restored.

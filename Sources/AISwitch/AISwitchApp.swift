@@ -33,6 +33,10 @@ struct AISwitchApp: App {
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                 }
                 Divider()
+                // A menu item, not only the in-page link: link-style buttons don't take key equivalents, and menu
+                // shortcuts follow macOS's per-layout remapping (Swiss German, for example).
+                Button("Back") { model.goBack() }.keyboardShortcut("[")
+                    .disabled(because: model.focusedTarget == nil ? "No focused task to return from." : nil)
                 Button("Refresh Readings") { model.userRefresh() }.keyboardShortcut("r")
                 Button("Stop Work") { model.stop() }.keyboardShortcut(".")
                     .disabled(because: model.stopDisabledReason)
