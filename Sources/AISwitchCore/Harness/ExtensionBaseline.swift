@@ -42,6 +42,8 @@ public struct BaselineFlag: Codable, Sendable, Hashable {
 /// `maxLinkDepth` with a loop guard; a link that leaves the home folder is flagged and not read.
 public struct BaselineCapture {
     public static let maxFileBytes = 256 * 1024
+    /// A settings file is read whole before its hook and MCP entries are extracted, so it gets a larger cap.
+    public static let maxSettingsBytes = 8 * maxFileBytes
     public static let maxFilesPerItem = 200
     public static let maxLinkDepth = 4
     static let maxWalkDepth = 6
@@ -190,13 +192,19 @@ public struct BaselineCapture {
         return files
     }
 
+    /// `path` is already resolved, so the bounded read's `O_NOFOLLOW` refuses a link swapped in after the walk
+    /// checked it, and its `fstat` refuses a FIFO or device, instead of a stat followed by a separate read.
     private func readText(_ path: String, relative: String, flagAs: String, _ context: inout Context) -> BaselineFile? {
-        var info = stat()
-        guard stat(path, &info) == 0 else { return nil }
-        guard info.st_size <= Self.maxFileBytes else {
+        let data: Data
+        switch BoundedFile.read(path, cap: Self.maxFileBytes) {
+        case .success(let read): data = read
+        case .failure(.missing): return nil
+        case .failure(.tooLarge):
             context.flags.append(BaselineFlag(placeLabel: label(flagAs), reason: "Larger than \(Self.maxFileBytes / 1024) KiB; not copied.")); return nil
+        case .failure:
+            context.flags.append(BaselineFlag(placeLabel: label(flagAs), reason: "Not readable as text; not copied.")); return nil
         }
-        guard let data = fileManager.contents(atPath: path), let text = String(data: data, encoding: .utf8) else {
+        guard let text = String(data: data, encoding: .utf8) else {
             context.flags.append(BaselineFlag(placeLabel: label(flagAs), reason: "Not readable as text; not copied.")); return nil
         }
         return BaselineFile(relativePath: relative, sha256: BaselineItem.digest(data), text: text)
@@ -266,8 +274,7 @@ public struct BaselineCapture {
         guard readableRoot((path as NSString).deletingLastPathComponent, &context) else { return }
         if fileKind == S_IFLNK { guard let resolved = follow(path, &context) else { return }; target = resolved }
         guard kindOf(target) == S_IFREG else { return }
-        var info = stat()
-        guard stat(target, &info) == 0, info.st_size <= 8 * Self.maxFileBytes, let data = fileManager.contents(atPath: target) else {
+        guard case .success(let data) = BoundedFile.read(target, cap: Self.maxSettingsBytes) else {
             context.flags.append(BaselineFlag(placeLabel: label(path), reason: "Too large or unreadable; not copied.")); return
         }
         let name = (path as NSString).lastPathComponent

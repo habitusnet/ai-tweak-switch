@@ -530,7 +530,7 @@ Synthesized from this review's findings. Each task derives from a specific findi
   - Surfaced by: F7 / O2 (D12)
   - Files: none
   - Verify: recorded in docs/VALIDATION.md
-- [ ] **T6 (P3, human: ~2h / CC: ~15min)** — core — Separate change: bounded read for ExtensionBaseline
+- [x] **T6 (P3, human: ~2h / CC: ~15min)** — core — Separate change: bounded read for ExtensionBaseline
   - Surfaced by: O5 side note
   - Files: Sources/AISwitchCore/Harness/ExtensionBaseline.swift
   - Verify: existing baseline tests plus FIFO/oversize cases
