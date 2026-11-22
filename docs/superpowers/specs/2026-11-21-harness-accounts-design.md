@@ -1,6 +1,6 @@
 # Harness accounts: plan, subscription and usage as cached by each harness (design, 21 Nov 2026)
 
-Status: **proposed, awaiting the owner's decision; amended by the eng review of 21 Nov 2026 (decisions D1 to D13 at the end), by the design review of 21 Nov 2026, its re-run and its 22 Nov re-check (DR3 to DR20), and by the eng re-run of 21 Nov 2026 (D17 to D22, shared with the routing spec).** Post-preview work: the preview's feature freeze (DECISIONS.md, 2026-10-30) stands, and nothing here is built before the preview ships. The harness-integrity decision (DECISIONS.md, 2026-11-09) names "quota reading" as later work; adopting this needs a DECISIONS.md amendment (see "Decisions this changes"). Sibling of [the local-inference routing design](2026-11-21-local-inference-routing-design.md), whose eng-review lessons (D1 to D16) are applied here from the start.
+Status: **accepted by the owner and built on 22 Nov 2026 (DECISIONS.md amendment of that date; see IMPLEMENTATION_PLAN.md for what remains); previously proposed, amended by the eng review of 21 Nov 2026 (decisions D1 to D13 at the end), by the design review of 21 Nov 2026, its re-run and its 22 Nov re-check (DR3 to DR20), and by the eng re-run of 21 Nov 2026 (D17 to D22, shared with the routing spec).** Post-preview work: the preview's feature freeze (DECISIONS.md, 2026-10-30) stands, and nothing here is built before the preview ships. The harness-integrity decision (DECISIONS.md, 2026-11-09) names "quota reading" as later work; adopting this needs a DECISIONS.md amendment (see "Decisions this changes"). Sibling of [the local-inference routing design](2026-11-21-local-inference-routing-design.md), whose eng-review lessons (D1 to D16) are applied here from the start.
 
 ## Why
 
@@ -466,23 +466,23 @@ Synthesized from this review's findings. Each task derives from a specific findi
   - Surfaced by: outside voice H3 (D10)
   - Files: docs/VALIDATION.md
   - Verify: four outcomes recorded (refresh, usage change, sign-out, account switch)
-- [ ] **T2 (P1, human: ~2h / CC: ~15min)** — docs — Observation record and allowlist sources in THIRD_PARTY_FACTS.md; DECISIONS amendment draft
+- [x] **T2 (P1, human: ~2h / CC: ~15min)** — docs — Observation record and allowlist sources in THIRD_PARTY_FACTS.md; DECISIONS amendment draft
   - Surfaced by: H2 (D9); owner gates 1 and 4
   - Files: docs/THIRD_PARTY_FACTS.md, docs/DECISIONS.md
   - Verify: each displayed value cites a source
-- [ ] **T3 (P1, human: ~2h / CC: ~15min)** — core — Shared `BoundedFile` (O_NOFOLLOW|O_NONBLOCK, fstat, cap)
+- [x] **T3 (P1, human: ~2h / CC: ~15min)** — core — Shared `BoundedFile` (O_NOFOLLOW|O_NONBLOCK, fstat, cap)
   - Surfaced by: D1, G6 (D7), H5 (D12)
   - Files: Sources/AISwitchCore/Harness/BoundedFile.swift
   - Verify: FIFO, symlink and cap+1 tests pass under a deadline
-- [ ] **T4 (P1, human: ~1d / CC: ~40min)** — core — `AccountSnapshot`: groups, dates, units, allowlist, identity comparison, retry
+- [x] **T4 (P1, human: ~1d / CC: ~40min)** — core — `AccountSnapshot`: groups, dates, units, allowlist, identity comparison, retry
   - Surfaced by: G1 to G5, H1, H2, H4
   - Files: Sources/AISwitchCore/Harness/Accounts.swift, Sources/AISwitchCore/Resources/Harnesses.json, Sources/AISwitchCore/Harness/HarnessCatalogue.swift
   - Verify: `swift test --filter AccountTests`
-- [ ] **T5 (P1, human: ~1d / CC: ~30min)** — tests — Account tests per the test plan
+- [x] **T5 (P1, human: ~1d / CC: ~30min)** — tests — Account tests per the test plan
   - Surfaced by: Test review
   - Files: Tests/AISwitchCoreTests
   - Verify: `swift test`
-- [ ] **T6 (P2, human: ~4h / CC: ~25min)** — app — Per-tool summary (usage lines, details disclosure), states table, clock-derived freshness, accessibility, export states, capabilities, DESIGN.md "Harnesses" paragraph
+- [x] **T6 (P2, human: ~4h / CC: ~25min)** — app — Per-tool summary (usage lines, details disclosure), states table, clock-derived freshness, accessibility, export states, capabilities, DESIGN.md "Harnesses" paragraph
   - Surfaced by: H6 (D13), export assertion, design review DR3, DR4, DR8 to DR11, DR13 to DR18; eng re-run J1, D17, D18, D19, D22; design re-check DR20
   - Files: Sources/AISwitch/HarnessViews.swift, Sources/AISwitch/AppModel.swift, Sources/AISwitchCore/Capabilities.swift, docs/DESIGN.md, Tests/AISwitchTests
   - Verify: `swift test`; packaged-app check across a reset; VoiceOver and largest-text pass

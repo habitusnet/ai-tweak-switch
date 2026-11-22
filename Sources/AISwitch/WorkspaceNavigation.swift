@@ -13,13 +13,13 @@ struct WorkspaceLocation: Hashable {
 
 /// A specific task inside a workspace section. These are ephemeral navigation, not saved settings.
 enum WorkspaceFocus: Hashable {
-    case memory, processes, reclamation, aiSettings, settingsPane(SettingsPane), siri, permissions, keepAwake
+    case memory, processes, reclamation, aiSettings, settingsPane(SettingsPane), siri, permissions, keepAwake, cloudModels
 
     var section: WorkspaceSection {
         switch self {
         case .memory, .processes, .reclamation: .overview
         case .aiSettings, .settingsPane, .siri, .permissions: .privacy
-        case .keepAwake: .localAI
+        case .keepAwake, .cloudModels: .localAI
         }
     }
 
@@ -33,12 +33,13 @@ enum WorkspaceFocus: Hashable {
         case .siri: "Siri preference control"
         case .permissions: "Mac privacy permissions"
         case .keepAwake: "Keep awake during local generation"
+        case .cloudModels: "Cloud-forwarding model files"
         }
     }
 
     var requiresAdvanced: Bool {
         switch self {
-        case .memory, .processes, .reclamation, .keepAwake: true
+        case .memory, .processes, .reclamation, .keepAwake, .cloudModels: true
         default: false
         }
     }

@@ -1,6 +1,6 @@
 # Local-inference routing: where harness requests go (design, 21 Nov 2026)
 
-Status: **proposed, awaiting the owner's decision; amended by the eng review of 21 Nov 2026 (decisions D1 to D16 at the end), by the design review of 21 Nov 2026, its re-run and its 22 Nov re-check (DR3 to DR20), and by the eng re-run of 21 Nov 2026 (D17 to D22).** Post-preview work: the preview's feature freeze (DECISIONS.md, 2026-10-30) stands, and nothing here is built before the preview ships. The harness-integrity decision (DECISIONS.md, 2026-11-09) names "local-inference routing" as later work; adopting any phase below needs a DECISIONS.md amendment (see "Decisions this changes").
+Status: **accepted by the owner and built on 22 Nov 2026 (DECISIONS.md amendment of that date; see IMPLEMENTATION_PLAN.md for what remains); previously proposed, amended by the eng review of 21 Nov 2026 (decisions D1 to D16 at the end), by the design review of 21 Nov 2026, its re-run and its 22 Nov re-check (DR3 to DR20), and by the eng re-run of 21 Nov 2026 (D17 to D22).** Post-preview work: the preview's feature freeze (DECISIONS.md, 2026-10-30) stands, and nothing here is built before the preview ships. The harness-integrity decision (DECISIONS.md, 2026-11-09) names "local-inference routing" as later work; adopting any phase below needs a DECISIONS.md amendment (see "Decisions this changes").
 
 ## Why
 
@@ -510,23 +510,23 @@ Lane A: T1 → T2 → T3. Lane B: T5 (independent). After T2's interface lands: 
 ## Implementation Tasks
 Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship.
 
-- [ ] **T1 (P1, human: ~2h / CC: ~15min)** — docs — Source Claude Code's route key and managed settings path in THIRD_PARTY_FACTS.md; draft the DECISIONS amendment
+- [x] **T1 (P1, human: ~2h / CC: ~15min)** — docs — Source Claude Code's route key and managed settings path in THIRD_PARTY_FACTS.md; draft the DECISIONS amendment
   - Surfaced by: Scope — F3/F4, outside voice O1; owner gates 1 and 6
   - Files: docs/THIRD_PARTY_FACTS.md, docs/DECISIONS.md
   - Verify: each catalogued key cites a source
-- [ ] **T2 (P1, human: ~1d / CC: ~45min)** — core — Build `RoutingSnapshot` (route reader, socket source, Ollama model reader, classifier) with bounded reads and catalogue validation
+- [x] **T2 (P1, human: ~1d / CC: ~45min)** — core — Build `RoutingSnapshot` (route reader, socket source, Ollama model reader, classifier) with bounded reads and catalogue validation
   - Surfaced by: D2, F1, F5, F6, F8, O1 to O5
   - Files: Sources/AISwitchCore/Harness/Routing.swift, Sources/AISwitchCore/Resources/Harnesses.json, Sources/AISwitchCore/Harness/HarnessCatalogue.swift
   - Verify: `swift test --filter RoutingTests`
-- [ ] **T3 (P1, human: ~1d / CC: ~30min)** — tests — Routing tests per the test plan
+- [x] **T3 (P1, human: ~1d / CC: ~30min)** — tests — Routing tests per the test plan
   - Surfaced by: Test review gaps
   - Files: Tests/AISwitchCoreTests
   - Verify: `swift test`
-- [ ] **T4 (P2, human: ~1d / CC: ~40min)** — app — Snapshot timing, per-tool endpoint reading, Local model servers block and Check Again, states table, accessibility, "Readings checked" caption, export categories, capabilities
+- [x] **T4 (P2, human: ~1d / CC: ~40min)** — app — Snapshot timing, per-tool endpoint reading, Local model servers block and Check Again, states table, accessibility, "Readings checked" caption, export categories, capabilities
   - Surfaced by: F2 (D4), O6 (D16), export assertion, design review DR3, DR5 to DR8, DR10, DR12 to DR15, DR17, DR18; eng re-run J1, J6, J8, D17, D18, D21, K2, K3, K5; design re-check DR19
   - Files: Sources/AISwitch/AppModel.swift, Sources/AISwitch/HarnessViews.swift, Sources/AISwitch/WorkloadViews.swift, Sources/AISwitch/WorkspaceNavigation.swift, Sources/AISwitch/WorkspaceView.swift, Sources/AISwitch/AISwitchApp.swift, Sources/AISwitchCore/Capabilities.swift, Tests/AISwitchTests
   - Verify: `swift test`; packaged-app check of both views; VoiceOver and largest-text pass
-- [ ] **T5 (P1, human: ~1h / CC: ~10min)** — verification — Live probe with a loaded Ollama model: runner processes, parents, sockets
+- [x] **T5 (P1, human: ~1h / CC: ~10min)** — verification — Live probe with a loaded Ollama model: runner processes, parents, sockets
   - Surfaced by: F7 / O2 (D12)
   - Files: none
   - Verify: recorded in docs/VALIDATION.md

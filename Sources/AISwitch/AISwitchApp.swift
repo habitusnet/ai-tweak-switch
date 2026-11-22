@@ -33,7 +33,7 @@ struct AISwitchApp: App {
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                 }
                 Divider()
-                Button("Refresh Readings") { model.refresh(userInitiated: true) }.keyboardShortcut("r")
+                Button("Refresh Readings") { model.userRefresh() }.keyboardShortcut("r")
                 Button("Stop Work") { model.stop() }.keyboardShortcut(".")
                     .disabled(because: model.stopDisabledReason)
                 Divider()

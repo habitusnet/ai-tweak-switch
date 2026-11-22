@@ -214,6 +214,18 @@ final class AppModel: ObservableObject {
     /// The last harness check. Skill text in it stays in memory and in the owner-only baseline folder only.
     @Published private(set) var harness: HarnessCheckResult?
     @Published private(set) var harnessChecking = false
+    /// Where each harness's settings point and which local model servers listen (routing spec). Ephemeral.
+    @Published private(set) var routing: RoutingSnapshot = .empty
+    /// Each harness's cached plan and usage (accounts spec). Ephemeral; identifiers never leave the reader.
+    @Published private(set) var accounts: AccountSnapshot = .empty
+    @Published private(set) var routingReading = false
+    @Published private(set) var accountsReading = false
+    private var routingQueued = false
+    private var accountsQueued = false
+    private let readRouting: @Sendable () -> RoutingSnapshot
+    private let readAccounts: @Sendable () -> AccountSnapshot
+    /// Whether a window was on screen at the last occlusion change, so a window coming back requests readings once.
+    private var wasOnScreen = false
     /// Off by default: turning it on lets checks contact the hosts `OnlineVerifier.disclosure` lists.
     @Published var harnessOnlineChecks = false {
         didSet { defaults.set(harnessOnlineChecks, forKey: "harnessOnlineChecks") }
@@ -316,8 +328,13 @@ final class AppModel: ObservableObject {
          announcementSink: ((String, MessageSeverity) -> Void)? = nil,
          readSiriPreference: @escaping @Sendable () -> Bool? = { SystemSettings.siriEnabled() },
          writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) },
-         harnessService: HarnessService? = nil) {
+         harnessService: HarnessService? = nil,
+         readRouting: (@Sendable () -> RoutingSnapshot)? = nil,
+         readAccounts: (@Sendable () -> AccountSnapshot)? = nil) {
         harnessServiceOverride = harnessService
+        // An isolated model (automaticMonitoring off) never reads the home folder unless a test injects a reader.
+        self.readRouting = readRouting ?? (automaticMonitoring ? Self.liveRouting : Self.noRouting)
+        self.readAccounts = readAccounts ?? (automaticMonitoring ? Self.liveAccounts : Self.noAccounts)
         if let legacyDefaults { PreferenceMigration.run(from: legacyDefaults, to: defaults) }
         self.runtime = runtime; self.defaults = defaults; self.automaticMonitoring = automaticMonitoring
         self.registerLoginItem = registerLoginItem
@@ -385,7 +402,7 @@ final class AppModel: ObservableObject {
         // A window or the menu panel coming on screen gets current readings without waiting for a tick.
         occlusionObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
                                                                    object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.refreshIfNeeded() }
+            Task { @MainActor in self?.windowVisibilityChanged() }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                             object: nil, queue: .main) { [weak self] _ in
@@ -650,6 +667,15 @@ final class AppModel: ObservableObject {
         guard automaticMonitoring else { return }
         let stale = Date().timeIntervalSince(snapshot?.date ?? .distantPast) >= 4
         if stale || (measuresHelperMemory && !helperMemoryShown) { refresh() }
+    }
+
+    /// A window or the menu panel changed occlusion: refresh if stale, and when a window comes back on screen with
+    /// Harnesses or Local AI selected, re-read that section's snapshots (routing spec K5).
+    private func windowVisibilityChanged() {
+        refreshIfNeeded()
+        let visible = onScreen
+        defer { wasOnScreen = visible }
+        if visible, !wasOnScreen { sectionAppeared(section) }
     }
 
     func attachMenuWindow(_ window: NSWindow?) {
@@ -1470,11 +1496,36 @@ final class AppModel: ObservableObject {
                                            "baselineItems": harness.baselineItems.count, "baselineFindings": baselineFindings,
                                            "onlineChecks": harnessOnlineChecks]
                 }
+                if harnessReadingsCheckedAt != nil || localServersCheckedAt != nil {
+                    // Categories and states only: no hosts, ports, model names, plan names, tiers, percentages or dates.
+                    export["harnessReadings"] = Self.readingsExport(routing: routing, accounts: accounts)
+                }
                 exportPreview = String(decoding: try JSONSerialization.data(withJSONObject: export, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
             }
             catch { pendingSeverity = .failure; message = "Diagnostic export is unavailable. \(error.localizedDescription)" }
         }
     }
+    /// The diagnostic export's routing and account part (routing and accounts specs, "Persistence and export").
+    static func readingsExport(routing: RoutingSnapshot, accounts: AccountSnapshot) -> [String: Any] {
+        var out: [String: Any] = [:]
+        if routing.takenAt != .distantPast {
+            out["routeCategories"] = routing.harnessRoutes.filter { $0.value != .notCatalogued }
+                .mapValues { $0.categories.map(\.rawValue) }
+            out["serverScopes"] = routing.servers.listeners.map { listener -> String in
+                switch listener.scope {
+                case .loopbackOnly: "loopback only"
+                case .allInterfaces: "all interfaces"
+                case .specific: "specific address"
+                }
+            }
+            out["serverDetailsUnreadable"] = routing.servers.someUnreadable
+        }
+        if accounts.takenAt != .distantPast {
+            out["accountStates"] = accounts.harnesses.filter { $0.value != .notCatalogued }.mapValues { $0.exportState(now: Date()) }
+        }
+        return out
+    }
+
     // MARK: - Harnesses
 
     var harnessAttention: HarnessAttention? { Self.harnessAttention(harness) }
@@ -1515,6 +1566,8 @@ final class AppModel: ObservableObject {
     /// Runs one check now. App data is written only while recovery storage is writable.
     func checkHarnesses() async {
         guard !harnessChecking, !quitting else { return }
+        // Routing and account readings are taken with each harness check and on Check Now (routing D4).
+        requestRoutingSnapshot(); requestAccountsSnapshot()
         harnessChecking = true; defer { harnessChecking = false }
         let service = harnessService
         let result = await service.check(online: harnessOnlineVerifier(), persist: canWrite)
@@ -1523,6 +1576,80 @@ final class AppModel: ObservableObject {
     }
 
     func applyHarnessResult(_ result: HarnessCheckResult) { harness = result }
+
+    // MARK: - Routing and account snapshots
+
+    static let liveRouting: @Sendable () -> RoutingSnapshot = {
+        RoutingSnapshot.read(catalogue: HarnessPresentation.catalogue, home: FileManager.default.homeDirectoryForCurrentUser,
+                             sockets: LibprocSocketSource())
+    }
+    static let liveAccounts: @Sendable () -> AccountSnapshot = {
+        AccountSnapshot.read(catalogue: HarnessPresentation.catalogue, home: FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    static let noRouting: @Sendable () -> RoutingSnapshot = { .empty }
+    static let noAccounts: @Sendable () -> AccountSnapshot = { .empty }
+
+    /// One routing read at a time, off the main actor. A request during a read becomes one follow-up read, and a
+    /// result replaces the one shown only when it is newer (D17).
+    func requestRoutingSnapshot() {
+        guard !routingReading else { routingQueued = true; return }
+        routingReading = true
+        let read = readRouting
+        Task {
+            let next = await Task.detached(priority: .utility) { read() }.value
+            if next.takenAt > routing.takenAt { routing = next }
+            routingReading = false
+            if routingQueued { routingQueued = false; requestRoutingSnapshot() }
+        }
+    }
+
+    /// The same discipline for the account snapshot (D17).
+    func requestAccountsSnapshot() {
+        guard !accountsReading else { accountsQueued = true; return }
+        accountsReading = true
+        let read = readAccounts
+        Task {
+            let next = await Task.detached(priority: .utility) { read() }.value
+            if next.takenAt > accounts.takenAt { accounts = next }
+            accountsReading = false
+            if accountsQueued { accountsQueued = false; requestAccountsSnapshot() }
+        }
+    }
+
+    /// Harnesses or Local AI came on screen. Honors automaticMonitoring, like permissions on appearance (K5).
+    func sectionAppeared(_ shown: WorkspaceSection) {
+        guard automaticMonitoring else { return }
+        requestSnapshots(for: shown)
+    }
+
+    private func requestSnapshots(for shown: WorkspaceSection) {
+        switch shown {
+        case .harnesses: requestRoutingSnapshot(); requestAccountsSnapshot()
+        case .localAI: requestRoutingSnapshot()
+        default: break
+        }
+    }
+
+    /// The one user-refresh entry point for ⌘R and the toolbar Refresh: re-reads the snapshots the visible section
+    /// shows before the refresh guard, so a refresh that overlaps a periodic one still reads (DR17, J6, K3).
+    /// The periodic `refresh()` never reads them.
+    func userRefresh() {
+        requestSnapshots(for: section)
+        refresh(userInitiated: true)
+    }
+
+    /// Local AI's servers-only Check Again: the routing snapshot alone, no harness check and no network (DR5).
+    func checkLocalServers() { requestRoutingSnapshot() }
+
+    /// Harnesses' one "Readings checked" time: the older of the two snapshots, since Check Again in Local AI
+    /// refreshes routing alone (D18). Nil until both have been read.
+    var harnessReadingsCheckedAt: Date? {
+        let older = min(routing.takenAt, accounts.takenAt)
+        return older == .distantPast ? nil : older
+    }
+
+    var localServersCheckedAt: Date? { routing.takenAt == .distantPast ? nil : routing.takenAt }
 
     /// Accepts the current skills baseline as reviewed, then checks again so the lists and Overview update.
     /// App data, not an operation record; refused while recovery storage isn't writable.
