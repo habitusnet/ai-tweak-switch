@@ -55,7 +55,8 @@ enum ReadingPresentation {
                                 sentence: "Points at a server on this Mac that AI Switch doesn't recognize.", caption: caption,
                                 problem: nil, showsCloudModelsLink: false)
         case .otherHost(let host, let port):
-            return EndpointLine(value: "other host · \(host)" + (port.map { ":\($0)" } ?? ""),
+            let shown = host.contains(":") ? "[\(host)]" : host
+            return EndpointLine(value: "other host · \(shown)" + (port.map { ":\($0)" } ?? ""),
                                 sentence: "Requests may leave this Mac.", caption: caption, problem: nil, showsCloudModelsLink: false)
         case .unknown(let reason):
             return EndpointLine(value: "Unknown", sentence: nil, caption: "\(notVerified) · Couldn't read \(reading.file)",
@@ -156,7 +157,7 @@ enum ReadingPresentation {
     }
 
     static func serverRows(_ scan: ServerScan) -> [ServerRow] {
-        scan.listeners.map { listener in
+        scan.distinctListeners.map { listener in
             let scope: String
             var warning: String?
             switch listener.scope {

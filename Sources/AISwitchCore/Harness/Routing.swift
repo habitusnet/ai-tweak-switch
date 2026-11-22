@@ -105,6 +105,16 @@ extension HarnessRoute {
 }
 
 public struct ServerScan: Sendable, Equatable {
+    /// One listener per server, port and scope, for display and export: a dual-stack `::` listener reports both
+    /// families, which route matching needs but a person reading the list doesn't.
+    public var distinctListeners: [ServerListener] {
+        var out: [ServerListener] = []
+        for listener in listeners where !out.contains(where: { $0.serverID == listener.serverID && $0.port == listener.port && $0.scope == listener.scope }) {
+            out.append(listener)
+        }
+        return out
+    }
+
     public let listeners: [ServerListener]
     /// A matched process whose sockets couldn't be listed (another user's, or libproc refused).
     public let someUnreadable: Bool
@@ -267,8 +277,10 @@ enum RouteReader {
             guard let next = object[String(key)] else { return .success(nil) }
             node = next
         }
+        if node is NSNull { return .success(nil) }
         guard let text = node as? String else { return .failure(ReadFailure("Not a text value")) }
-        return .success(text)
+        // An empty value is a cleared setting, not a malformed URL.
+        return .success(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text)
     }
 
     static func classify(_ endpoint: Endpoint, servers: [LocalServerSpec], scan: ServerScan) -> RouteClassification {
@@ -306,16 +318,25 @@ struct Endpoint: Equatable {
     /// The explicit port, or the scheme's default (http 80, https 443); nil when neither is known.
     let port: Int?
 
+    /// Addresses that connect to this Mac: `localhost`, 127/8 (including short forms such as `127.1`), `0.0.0.0`,
+    /// `::1`, `::`, and IPv4-mapped 127/8 or `0.0.0.0`.
     var loopback: Loopback? {
         if host == "localhost" || host == "localhost." { return .name }
-        var v4 = in_addr()
-        if inet_pton(AF_INET, host, &v4) == 1 { return UInt32(bigEndian: v4.s_addr) >> 24 == 127 ? .ipv4 : nil }
         var v6 = in6_addr()
-        if inet_pton(AF_INET6, host, &v6) == 1 {
+        if host.contains(":") {
+            guard inet_pton(AF_INET6, host, &v6) == 1 else { return nil }
             let bytes = withUnsafeBytes(of: v6) { Array($0) }
-            return bytes == [UInt8](repeating: 0, count: 15) + [1] ? .ipv6 : nil
+            if bytes == [UInt8](repeating: 0, count: 15) + [1] || bytes.allSatisfy({ $0 == 0 }) { return .ipv6 }
+            if bytes.prefix(12) == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff][...] {
+                return bytes[12] == 127 || bytes[12...].allSatisfy({ $0 == 0 }) ? .ipv4 : nil
+            }
+            return nil
         }
-        return nil
+        var v4 = in_addr()
+        // inet_aton accepts the short forms (`127.1`) that URL clients also resolve; digits and dots only.
+        guard host.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), inet_aton(host, &v4) == 1 else { return nil }
+        let value = UInt32(bigEndian: v4.s_addr)
+        return value >> 24 == 127 || value == 0 ? .ipv4 : nil
     }
 
     static func parse(_ text: String) -> Result<Endpoint, ReadFailure> {
@@ -400,7 +421,11 @@ public struct LibprocSocketSource: SocketSource {
             var info = proc_bsdinfo()
             let size = Int32(MemoryLayout<proc_bsdinfo>.size)
             let parent: Int32 = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? Int32(bitPattern: info.pbi_ppid) : 0
-            guard let fds = Self.socketDescriptors(pid) else { listing.someUnreadable = true; continue }
+            guard let fds = Self.socketDescriptors(pid) else {
+                // A process that exited mid-scan (ESRCH) isn't a refusal; only EPERM/EACCES makes the reading partial.
+                if errno == EPERM || errno == EACCES { listing.someUnreadable = true }
+                continue
+            }
             for fd in fds {
                 var socketInfo = socket_fdinfo()
                 let infoSize = Int32(MemoryLayout<socket_fdinfo>.size)
@@ -473,6 +498,8 @@ enum OllamaModelReader {
         static let blobUnreadable = "A model's configuration file couldn't be read"
         static let remoteHost = "A model's remote host isn't a text value"
         static let folderUnreadable = "A model folder couldn't be listed"
+        static let symlinkSkipped = "A symbolic link in the model folder wasn't followed"
+        static let blobsFolder = "The model configuration folder isn't a plain folder"
     }
 
     private static let defaultRegistry = "registry.ollama.ai"
@@ -498,6 +525,9 @@ enum OllamaModelReader {
 
         var walk = Walk(folder: folder)
         walk.budget -= top.count
+        if walk.budget < 0 { walk.note(Reason.entries); walk.stopped = true }
+        // Blobs are read by path, and O_NOFOLLOW covers only the last component, so the folder itself must be real.
+        walk.blobsUsable = kind(of: folder + "/blobs") == .directory
         walk.descend(manifests, children: top, components: [])
         return .read(cloudModels: walk.models.sorted { $0.name < $1.name }, incompleteReasons: walk.reasons)
     }
@@ -509,6 +539,7 @@ enum OllamaModelReader {
         var models: [CloudModel] = []
         var reasons: [String] = []
         var stopped = false
+        var blobsUsable = true
 
         mutating func note(_ reason: String) { if !reasons.contains(reason) { reasons.append(reason) } }
 
@@ -523,7 +554,12 @@ enum OllamaModelReader {
                     readManifest(childPath, parts: parts)
                     continue
                 }
-                guard OllamaModelReader.kind(of: childPath) == .directory else { continue }
+                switch OllamaModelReader.kind(of: childPath) {
+                case .directory: break
+                case .symlink: note(Reason.symlinkSkipped); continue
+                case .unreadable: note(Reason.folderUnreadable); continue
+                case .missing, .other: continue
+                }
                 guard let grandchildren = OllamaModelReader.entries(of: childPath) else { note(Reason.folderUnreadable); continue }
                 budget -= grandchildren.count
                 guard budget >= 0 else { note(Reason.entries); stopped = true; return }
@@ -538,6 +574,7 @@ enum OllamaModelReader {
             }
             guard let config = manifest["config"] as? [String: Any], let digest = config["digest"] as? String,
                   let hex = OllamaModelReader.hex(fromDigest: digest) else { note(Reason.digest); return }
+            guard blobsUsable else { note(Reason.blobsFolder); return }
             let blob: Data
             switch BoundedFile.read(folder + "/blobs/sha256-" + hex, cap: OllamaModelReader.blobCap) {
             case .success(let read): blob = read

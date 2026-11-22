@@ -111,7 +111,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(try classify("localhost:11434", ollamaV4), .unknown(reason: "Not a full URL"))
         XCTAssertEqual(try classify("127.0.0.1"), .unknown(reason: "Not a full URL"))
         XCTAssertEqual(try classify("file:///tmp/x"), .unknown(reason: "Not a full URL"))
-        XCTAssertEqual(try classify(""), .unknown(reason: "Not a full URL"))
+        XCTAssertNil(try classify(""), "an empty value is a cleared setting (see testEmptyOrNullRouteValueIsNotSet)")
     }
 
     func testSiblingSecretsNeverReachTheSnapshot() throws {
@@ -366,7 +366,9 @@ final class RoutingTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: "\(models)/manifests/registry.ollama.ai/library", withIntermediateDirectories: true)
         try write(#"{"remote_host":"https://ollama.com"}"#, to: "\(models)/blobs/sha256-\(digest(9))")
         try FileManager.default.createSymbolicLink(atPath: "\(models)/manifests/registry.ollama.ai/library/linked", withDestinationPath: elsewhere)
-        XCTAssertEqual(try folderState(), .read(cloudModels: [], incompleteReasons: []))
+        // A skipped link makes the list incomplete, never a silent "no cloud models".
+        XCTAssertEqual(try folderState(), .read(cloudModels: [], incompleteReasons: [OllamaModelReader.Reason.symlinkSkipped]))
+        try FileManager.default.removeItem(atPath: "\(models)/manifests/registry.ollama.ai/library/linked")
 
         // A symlinked manifest file is refused by BoundedFile and noted.
         try FileManager.default.createDirectory(atPath: "\(models)/manifests/registry.ollama.ai/library/m", withIntermediateDirectories: true)
@@ -377,6 +379,36 @@ final class RoutingTests: XCTestCase {
         try FileManager.default.removeItem(atPath: models)
         try FileManager.default.createSymbolicLink(atPath: models, withDestinationPath: elsewhere)
         XCTAssertEqual(try folderState(), .unreadable(reason: "A symbolic link; not followed"))
+    }
+
+    func testSymlinkedBlobsFolderIsNotFollowed() throws {
+        let elsewhere = home.appendingPathComponent("elsewhere-blobs").path
+        try write(#"{"remote_host":"https://ollama.com"}"#, to: "\(elsewhere)/sha256-\(digest(2))")
+        try write(#"{"config":{"digest":"sha256:\#(digest(2))"}}"#, to: "\(models)/manifests/registry.ollama.ai/library/kimi/cloud")
+        try FileManager.default.createSymbolicLink(atPath: "\(models)/blobs", withDestinationPath: elsewhere)
+        XCTAssertEqual(try folderState(), .read(cloudModels: [], incompleteReasons: [OllamaModelReader.Reason.blobsFolder]))
+    }
+
+    func testEmptyOrNullRouteValueIsNotSet() throws {
+        for value in [#""""#, #""  ""#, "null"] {
+            try write(#"{"env":{"ANTHROPIC_BASE_URL":\#(value)}}"#, to: userPath)
+            guard case .noRedirect? = try snapshot().harnessRoutes["claude-code"] else { return XCTFail(value) }
+        }
+    }
+
+    func testAddressesThatReachThisMacAreLocal() throws {
+        for url in ["http://0.0.0.0:11434", "http://127.1:11434", "http://[::ffff:127.0.0.1]:11434", "http://[::ffff:0.0.0.0]:11434"] {
+            XCTAssertEqual(try classify(url, ollamaV4), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true), url)
+        }
+        XCTAssertEqual(try classify("http://[::]:11434"), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: false))
+        XCTAssertEqual(try classify("http://127.example.com:11434"), .otherHost(host: "127.example.com", port: 11434))
+        XCTAssertEqual(try classify("http://[::ffff:10.0.0.1]:11434"), .otherHost(host: "::ffff:10.0.0.1", port: 11434))
+    }
+
+    func testDualStackListenerIsOneDisplayedRow() throws {
+        let scan = try snapshot(FakeSockets(sockets: [socket(100, "::", 11434, .ipv6), socket(100, "0.0.0.0", 11434, .ipv4)])).servers
+        XCTAssertEqual(scan.listeners.count, 2, "both families stay for route matching")
+        XCTAssertEqual(scan.distinctListeners.count, 1)
     }
 
     func testManifestCapStopsWithIncompleteReason() throws {

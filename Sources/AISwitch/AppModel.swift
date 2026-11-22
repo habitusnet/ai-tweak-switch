@@ -659,6 +659,10 @@ final class AppModel: ObservableObject {
         (NSApp?.windows ?? []).contains { $0.occlusionState.contains(.visible) && ($0.level == .normal || $0 === menuWindow) }
     }
 
+    private var workspaceOnScreen: Bool {
+        (NSApp?.windows ?? []).contains { $0.occlusionState.contains(.visible) && $0.level == .normal && $0 !== menuWindow }
+    }
+
     /// Helper memory is shown only in Advanced, so only then is top(1) sampled.
     private var measuresHelperMemory: Bool { perspective == .advanced && onScreen }
 
@@ -673,7 +677,8 @@ final class AppModel: ObservableObject {
     /// Harnesses or Local AI selected, re-read that section's snapshots (routing spec K5).
     private func windowVisibilityChanged() {
         refreshIfNeeded()
-        let visible = onScreen
+        // The workspace window only: the menu panel shows neither Harnesses nor Local AI.
+        let visible = workspaceOnScreen
         defer { wasOnScreen = visible }
         if visible, !wasOnScreen { sectionAppeared(section) }
     }
@@ -1511,7 +1516,7 @@ final class AppModel: ObservableObject {
         if routing.takenAt != .distantPast {
             out["routeCategories"] = routing.harnessRoutes.filter { $0.value != .notCatalogued }
                 .mapValues { $0.categories.map(\.rawValue) }
-            out["serverScopes"] = routing.servers.listeners.map { listener -> String in
+            out["serverScopes"] = routing.servers.distinctListeners.map { listener -> String in
                 switch listener.scope {
                 case .loopbackOnly: "loopback only"
                 case .allInterfaces: "all interfaces"
