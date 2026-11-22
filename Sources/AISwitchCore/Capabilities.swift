@@ -51,6 +51,42 @@ public enum Capabilities {
               purpose: "Keep a redacted copy of coding agents' skills, agents, hooks and MCP entries to show what changed.",
               source: "Text files in each harness's own folders at user scope; settings files keep only hook and MCP entries.",
               tradeoff: "Risk flags are pattern matches worth reading, not verdicts. Project folders are not read yet.",
-              recovery: "Read-only; AI Switch never edits, disables or removes a skill.", destination: "Harnesses", sourceURL: nil)
-    ]
+              recovery: "Read-only; AI Switch never edits, disables or removes a skill.", destination: "Harnesses", sourceURL: nil),
+        .init(id: "harness.routing", name: "Harness request routing", category: "Coding agents", kind: .observation,
+              purpose: "See which endpoint each coding agent's settings name: its publisher's service, a local server, or another host.",
+              source: "One catalogued base-URL setting per settings file, keeping scheme, host and port only.",
+              tradeoff: "A setting isn't the actual destination: shell profiles, launch variables and project settings aren't read.",
+              recovery: "Read-only.", destination: "Harnesses", sourceURL: nil),
+        .init(id: "harness.routing.guidance", name: "Point a harness at a local server", category: "Coding agents", kind: .guidance,
+              purpose: "Copy the publisher-documented setting that points a coding agent at a local model server, and how to undo it.",
+              source: "Publisher documentation, cited beside the text.",
+              tradeoff: "A local model may lack the tool use and context length a coding agent expects.",
+              recovery: "AI Switch changes nothing; remove the setting to go back.", destination: "Harnesses", sourceURL: nil),
+        .init(id: "local.servers", name: "Local model servers", category: "Run local AI", kind: .observation,
+              purpose: "See which recognized local model servers listen, whether other devices can reach them, and which model files forward to the cloud.",
+              source: "Kernel socket state for matched process names, and the server's own model files. No request is sent.",
+              tradeoff: "Only recognized servers are listed; the model folder isn't proven to be the one the running server uses.",
+              recovery: "Read-only.", destination: "Local AI", sourceURL: nil),
+        .init(id: "harness.accounts", name: "Harness plans and usage", category: "Coding agents", kind: .observation,
+              purpose: "See the plan and usage windows each coding agent cached, and how old they are.",
+              source: "Listed non-secret fields of the harness's own state file; never a credential file. No network.",
+              tradeoff: "Cached by the harness, so it may be old or from another sign-in; it is never shown as live.",
+              recovery: "Read-only.", destination: "Harnesses", sourceURL: nil)
+    ] + listedRefreshCapabilities
+
+    /// How to make each harness refresh its own usage cache (accounts spec A2), by harness id. Empty until the
+    /// owner's cache lifecycle check finds an action that rewrites the cache (owner gate 7, D10).
+    public static let accountRefreshGuidance: [String: String] = [:]
+
+    /// "Refresh a harness's usage" is listed only when A2 has text for at least one harness (D19).
+    static func accountRefreshCapabilities(guidance: [String: String]) -> [Capability] {
+        guidance.isEmpty ? [] : [
+            .init(id: "harness.accounts.refresh", name: "Refresh a harness's usage", category: "Coding agents", kind: .guidance,
+                  purpose: "Learn which action makes a coding agent refresh its own cached usage.", source: "The owner's cache lifecycle check.",
+                  tradeoff: "AI Switch runs nothing; the harness refreshes its own cache.", recovery: "Read-only.",
+                  destination: "Harnesses", sourceURL: nil)
+        ]
+    }
+
+    private static var listedRefreshCapabilities: [Capability] { accountRefreshCapabilities(guidance: accountRefreshGuidance) }
 }
