@@ -16,22 +16,35 @@ enum HarnessPresentation {
         let id: String
         let label: String
         let rows: [Row]
+        let entry: HarnessEntry
     }
 
     /// Copies grouped by harness in catalogue order; within a harness, search-path order first, then copies found
-    /// only in known places.
-    static func groups(_ verdicts: [CopyVerdict], catalogue: HarnessCatalogue, peer: HarnessReport?) -> [Group] {
+    /// only in known places. A tool with routing or account readings but no copy found keeps its group (J1, DR10).
+    static func groups(_ verdicts: [CopyVerdict], catalogue: HarnessCatalogue, peer: HarnessReport?,
+                       routing: RoutingSnapshot = .empty, accounts: AccountSnapshot = .empty) -> [Group] {
         let byHarness = Dictionary(grouping: verdicts, by: \.copy.harnessID)
         let report = HarnessReport.make(producer: "AI Switch", at: Date(), verdicts: verdicts, items: [], findings: [])
         return catalogue.harnesses.compactMap { entry in
-            guard let copies = byHarness[entry.id] else { return nil }
+            let copies = byHarness[entry.id] ?? []
+            guard !copies.isEmpty || hasReadings(entry.id, routing: routing, accounts: accounts) else { return nil }
             let sorted = copies.sorted { ($0.copy.pathRank ?? Int.max, $0.copy.placeLabel) < ($1.copy.pathRank ?? Int.max, $1.copy.placeLabel) }
             let rows = sorted.map { verdict in
                 let own = report.copies.first { $0.harnessID == verdict.copy.harnessID && $0.placeLabel == verdict.copy.placeLabel }
                 return Row(verdict: verdict, peerLine: own.flatMap { HarnessReport.peerLine(for: $0, peer: peer) },
                            fixSteps: HarnessEvidence.fixSteps(for: verdict, entry: entry))
             }
-            return Group(id: entry.id, label: entry.label, rows: rows)
+            return Group(id: entry.id, label: entry.label, rows: rows, entry: entry)
+        }
+    }
+
+    /// Something was found for the tool: an endpoint set in a settings file, or its account cache. "None set" and
+    /// a missing account file don't keep a group for a tool that isn't installed.
+    static func hasReadings(_ id: String, routing: RoutingSnapshot, accounts: AccountSnapshot) -> Bool {
+        if case .readings? = routing.harnessRoutes[id] { return true }
+        switch accounts.harnesses[id] {
+        case .read?, .unreadable?: return true
+        default: return false
         }
     }
 
@@ -111,10 +124,16 @@ struct HarnessesView: View {
                 } description: {
                     Text("A check looks for coding agents on this Mac and compares each with its publisher's proof. Nothing is run or changed.")
                 }
+                // Readings show from the on-appear snapshot before the first full check (DR10, J1).
+                if !groups(nil).isEmpty {
+                    copies(nil)
+                    Divider()
+                }
             }
             status
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { model.sectionAppeared(.harnesses) }
         .confirmationDialog("Clear the first-seen records?", isPresented: $confirmingReset) {
             Button("Clear Records", role: .destructive) { model.resetHarnessRecords() }
         } message: {
@@ -124,21 +143,42 @@ struct HarnessesView: View {
 
     // MARK: Copies
 
-    @ViewBuilder private func copies(_ result: HarnessCheckResult) -> some View {
+    private func groups(_ result: HarnessCheckResult?) -> [HarnessPresentation.Group] {
+        HarnessPresentation.groups(result?.verdicts ?? [], catalogue: HarnessPresentation.catalogue, peer: result?.peer,
+                                   routing: model.routing, accounts: model.accounts)
+    }
+
+    @ViewBuilder private func copies(_ result: HarnessCheckResult?) -> some View {
+        // Redraws once a minute so ages and passed resets update without rereading (accounts D13).
+        TimelineView(.periodic(from: .now, by: 60)) { context in
         VStack(alignment: .leading, spacing: 12) {
-            Text("Copies").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            let groups = HarnessPresentation.groups(result.verdicts, catalogue: HarnessPresentation.catalogue, peer: result.peer)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Copies").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                if model.routingReading || model.accountsReading { ProgressView().controlSize(.small) }
+                Text(model.routingReading || model.accountsReading ? "Checking…"
+                     : ReadingPresentation.checkedCaption(model.harnessReadingsCheckedAt, now: context.date))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            let groups = groups(result)
             if groups.isEmpty {
                 Text("No catalogued coding agent was found in the places AI Switch looks.").foregroundStyle(.secondary)
             }
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(group.label).font(.headline)
+                    Text(group.label).font(.headline).accessibilityAddTraits(.isHeader)
+                    ToolSummaryView(model: model, entry: group.entry, now: context.date)
+                    if result == nil {
+                        Text("Copies not checked yet").font(.callout).foregroundStyle(.secondary)
+                    } else if group.rows.isEmpty {
+                        Text("No installed copy found").font(.callout).foregroundStyle(.secondary)
+                    }
                     ForEach(group.rows) { row in copyRow(row) }
                 }
             }
             Text("\"First on the search path\" means first in the folders AI Switch searches; your shell's aliases and project settings can differ.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         }
     }
 
@@ -269,6 +309,7 @@ struct HarnessesView: View {
             SplitActions {
                 Button(model.harnessChecking ? "Checking…" : "Check Now") { Task { await model.checkHarnesses() } }
                     .disabled(because: model.harnessChecking ? "A check is already running." : nil)
+                    .help(model.harnessChecking ? "A check is already running." : ReadingPresentation.checkNowHelp)
             } trailing: {
                 Button("Clear Records…") { confirmingReset = true }
                     .disabled(because: model.canWrite ? nil : "Recovery storage isn't writable, so records can't be changed.")

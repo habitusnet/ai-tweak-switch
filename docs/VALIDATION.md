@@ -439,3 +439,19 @@ Checks of two PR #7 fixes in a packaged app: opening the workspace from a notifi
 - **Other PR #7 fixes** were not checked in the built app: the RemoveMacAI Unknown reading, the Changed tags on Privacy's "None" rows, the alert-gate migration save, and the cached comparison. Automated tests cover the reader, migration, and comparison behavior; the two Privacy "None" row tags remain unverified.
 
 **Cleanup.** The copy, its scratch home, and its preferences domain were deleted. Its entry in System Settings › Notifications remains; the owner can remove it there. No Siri write, reclamation, model work, history clearing, or export was performed.
+
+## Ollama runner probe with a loaded model — 2026-11-22
+
+Routing spec task T5 (owner gate 6, decision D12): which processes and sockets Ollama has while a model is loaded, so the server reader keeps the server's listener and no runner's.
+
+**Setup.** Ollama 0.40.16 desktop app, already running on the owner's Mac. `gemma3:4b` was loaded with one local `POST /api/generate` (three output tokens, `keep_alive` 3 minutes) sent from the terminal, not by AI Switch. Processes read with `ps -axo pid,ppid,comm,args`, listeners with `lsof -nP -iTCP -sTCP:LISTEN`; `ollama ps` showed the model on the `llamacpp` runner.
+
+**Observed.**
+- `ollama serve` (process name `ollama`, pid 2962), parent the desktop app: listening on `127.0.0.1:11434` only.
+- The runner: `llama-server --model ~/.ollama/models/blobs/sha256-…`, a child of pid 2962, listening on an ephemeral loopback port (`127.0.0.1:54595`). Its process name is `llama-server`, not `ollama`.
+- The desktop app (process name `Ollama`, capital O, pid 2929): listening on an ephemeral loopback port (`127.0.0.1:49215`).
+- No IPv6 listener.
+
+**Consequence for the reader.** Matching the exact, case-sensitive process name `ollama` reports only `127.0.0.1:11434`: the runner and the desktop app are not name-matched. The parent-PID rule (D12) stays as a backstop for runners that share the server's name (the spec's earlier assumption, `ollama runner`). `RoutingTests` encodes this layout with injected socket records.
+
+**Not verified.** An "Expose Ollama to the network" listener (`0.0.0.0`), two instances at once, and runner layouts of other Ollama versions.

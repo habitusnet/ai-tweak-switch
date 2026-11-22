@@ -86,7 +86,7 @@ struct WorkspaceView: View {
             .navigationTitle(model.section.rawValue)
             .toolbar {
                 ToolbarItem {
-                    Button { model.refresh(userInitiated: true) } label: { Label("Refresh readings", systemImage: "arrow.clockwise") }
+                    Button { model.userRefresh() } label: { Label("Refresh readings", systemImage: "arrow.clockwise") }
                         // Stays enabled: a request during an automatic refresh is queued, so the button never blinks off.
                         .help("Refresh system observations")
                 }
@@ -365,8 +365,13 @@ struct WorkspaceView: View {
             if model.focusedTarget == .keepAwake {
                 block("Keep awake during generation") { keepAwakeControls }
                     .disabled(because: model.mutationDisabledReason)
+            } else if model.focusedTarget == .cloudModels {
+                // The model-files subsection alone, as a task with Back and Show All (DR14, K2).
+                LocalServersView(model: model, modelFilesOnly: true)
             } else {
                 fullInference
+                Divider()
+                LocalServersView(model: model)
             }
         }
     }

@@ -1,6 +1,8 @@
 {
   "version": 1,
   "oneOffRunnerRoots": ["~/.npm/_npx", "~/.bun/install/cache", "~/.cache/uv/archive-v0"],
+  "localServers": [
+    {"id": "ollama", "label": "Ollama", "processNames": ["ollama"], "defaultPort": 11434, "modelFolder": "~/.ollama/models"}],
   "harnesses": [
     {"id": "claude-code", "label": "Claude Code", "executables": ["claude"], "teamID": "Q6L2SF6YDW",
      "installPlaces": [
@@ -20,7 +22,28 @@
        {"kind": "command", "path": "~/.claude/commands"},
        {"kind": "plugin", "path": "~/.claude/plugins/cache"},
        {"kind": "settingsHooksAndMCP", "path": "~/.claude/settings.json"},
-       {"kind": "settingsHooksAndMCP", "path": "~/.claude.json"}]},
+       {"kind": "settingsHooksAndMCP", "path": "~/.claude.json"}],
+     "publisher": "Anthropic",
+     "routeSettings": [
+       {"scope": "managed", "path": "/Library/Application Support/ClaudeCode/managed-settings.json", "keyPath": "env.ANTHROPIC_BASE_URL"},
+       {"scope": "user", "path": "~/.claude/settings.json", "keyPath": "env.ANTHROPIC_BASE_URL"}],
+     "accountState": {
+       "path": "~/.claude.json",
+       "profile": [
+         {"keyPath": "oauthAccount.seatTier", "type": "string", "label": "Plan", "displayNames": {}},
+         {"keyPath": "oauthAccount.billingType", "type": "string", "label": "Billing", "displayNames": {}},
+         {"keyPath": "oauthAccount.organizationType", "type": "string", "label": "Account type", "displayNames": {}},
+         {"keyPath": "oauthAccount.userRateLimitTier", "type": "string", "label": "Your rate-limit tier", "displayNames": {}},
+         {"keyPath": "oauthAccount.organizationRateLimitTier", "type": "string", "label": "Organization rate-limit tier", "displayNames": {}},
+         {"keyPath": "oauthAccount.subscriptionCreatedAt", "type": "date", "label": "Subscribed since", "displayNames": null},
+         {"keyPath": "oauthAccount.hasExtraUsageEnabled", "type": "bool", "label": "Extra usage", "displayNames": null}],
+       "profileFetchedAt": {"keyPath": "oauthAccount.profileFetchedAt", "unit": "milliseconds"},
+       "usageFetchedAt": {"keyPath": "cachedUsageUtilization.fetchedAtMs", "unit": "milliseconds"},
+       "usageWindows": [
+         {"id": "five_hour", "label": "5-hour window", "utilizationPath": "cachedUsageUtilization.utilization.five_hour.utilization", "resetsAtPath": "cachedUsageUtilization.utilization.five_hour.resets_at"},
+         {"id": "seven_day", "label": "7-day window", "utilizationPath": "cachedUsageUtilization.utilization.seven_day.utilization", "resetsAtPath": "cachedUsageUtilization.utilization.seven_day.resets_at"}],
+       "profileIdentityPath": "oauthAccount.accountUuid",
+       "usageIdentityPath": "cachedUsageUtilization.accountUuid"}},
     {"id": "codex-cli", "label": "Codex CLI", "executables": ["codex"], "teamID": "2DC432GLL2",
      "installPlaces": [
        {"method": "homebrew", "pattern": "/opt/homebrew/Caskroom/codex"},
@@ -35,7 +58,8 @@
        {"kind": "skill", "path": "~/.codex/skills"},
        {"kind": "command", "path": "~/.codex/prompts"},
        {"kind": "settingsHooksAndMCP", "path": "~/.codex/config.toml"},
-       {"kind": "settingsHooksAndMCP", "path": "~/.codex/hooks.json"}]},
+       {"kind": "settingsHooksAndMCP", "path": "~/.codex/hooks.json"}],
+     "planInCredentialFile": true},
     {"id": "github-copilot", "label": "GitHub Copilot CLI", "executables": ["copilot"], "teamID": "VEKTX9H2N7",
      "installPlaces": [
        {"method": "homebrew", "pattern": "/opt/homebrew/Caskroom/copilot-cli"},
