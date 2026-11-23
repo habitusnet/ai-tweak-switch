@@ -136,27 +136,39 @@ public actor HarnessService {
             do { try HarnessReport.write(report, to: dataDirectory) } catch { problems.append("The shared report could not be written.") }
         }
 
-        // The text a changed item had when reviewed, when the stored history still holds it; else the last capture.
-        // A moved item's finding lists its current id first and its reviewed id last. Before the first save after
-        // the move, the store holds the reviewed id, or, after more than one move since the review, the id of the
-        // last check's version, found by move key; that stored item's history holds the reviewed copy.
+        return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: items, baselineFindings: findings, flags: captured.flags,
+                                  peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
+                                  changedFrom: Self.changedFrom(findings: findings, reference: reference, previous: previous, current: items),
+                                  pluginUpdates: Self.pluginUpdates(reference: reference, current: items))
+    }
+
+    /// For each changed item, the text it had when reviewed, when the stored history still holds it; else the last
+    /// capture. A moved item's finding lists its current id first and its reviewed id last. Before the first save
+    /// after the move, the store holds the reviewed id, or, after more than one move since the review, the id of
+    /// the last check's version, found by move key; that stored item's history holds the reviewed copy. Move-key
+    /// candidates are claimed one to one in sorted id order, as `BaselineStore.save` pairs them.
+    static func changedFrom(findings: [BaselineFinding], reference: [String: ReviewedEntry]?, previous: StoredBaseline?,
+                            current items: [BaselineItem]) -> [String: BaselineItem] {
         let currentIDs = Set(items.map(\.id))
-        var storedByMoveKey: [String: StoredItem] = [:]
+        var candidates: [String: [StoredItem]] = [:]
         for (id, stored) in (previous?.items ?? [:]).sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
-            if let key = stored.current.moveKey, storedByMoveKey[key] == nil { storedByMoveKey[key] = stored }
+            if let key = stored.current.moveKey { candidates[key, default: []].append(stored) }
         }
         let moveKeys = Dictionary(items.compactMap { item in item.moveKey.map { (item.id, $0) } }, uniquingKeysWith: { a, _ in a })
         var changedFrom: [String: BaselineItem] = [:]
-        for finding in findings where finding.kind == .changed {
-            guard let id = finding.itemIDs.first, let reviewedID = finding.itemIDs.last,
-                  let stored = previous?.items[id] ?? previous?.items[reviewedID]
-                    ?? moveKeys[id].flatMap({ storedByMoveKey[$0] }) else { continue }
+        let changed = findings.filter { $0.kind == .changed && !$0.itemIDs.isEmpty }.sorted { $0.itemIDs[0] < $1.itemIDs[0] }
+        for finding in changed {
+            let id = finding.itemIDs[0], reviewedID = finding.itemIDs[finding.itemIDs.count - 1]
+            var stored = previous?.items[id] ?? previous?.items[reviewedID]
+            if stored == nil, let key = moveKeys[id], let first = candidates[key]?.first {
+                candidates[key]?.removeFirst()
+                stored = first
+            }
+            guard let stored else { continue }
             let copies = [stored.current] + stored.history
             changedFrom[id] = copies.first { $0.sha256 == reference?[reviewedID]?.sha256 } ?? stored.current
         }
-        return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: items, baselineFindings: findings, flags: captured.flags,
-                                  peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
-                                  changedFrom: changedFrom, pluginUpdates: Self.pluginUpdates(reference: reference, current: items))
+        return changedFrom
     }
 
     /// Plugins present both in the reference and now whose version differs, sorted by key. A reference without

@@ -117,6 +117,29 @@ final class HarnessServiceTests: XCTestCase {
         XCTAssertEqual(again.changedFrom[pluginSkillID("3.0")]?.files[0].text, "reviewed text\n")
     }
 
+    func testTwoVersionsMovingUnderOneMoveKeyEachKeepTheirOwnReviewedCopy() throws {
+        func plan(_ folder: String, _ text: String) -> BaselineItem {
+            BaselineItem(harnessID: "claude-code", kind: .skill, name: "tool/plan",
+                         placeLabel: "~/.claude/plugins/cache/market/tool/\(folder)/skills/plan", linkTargetLabel: nil,
+                         files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(text), text: text)],
+                         origin: ItemOrigin(marketplace: "market", plugin: "tool", version: folder))
+        }
+        // Reviewed at 1.0 and 1.5 side by side; the last check saw 2.0 and 2.5; now 3.0 and 3.5.
+        let a1 = plan("1.0", "a reviewed\n"), b1 = plan("1.5", "b reviewed\n")
+        let a2 = plan("2.0", "a second\n"), b2 = plan("2.5", "b second\n")
+        let a3 = plan("3.0", "a third\n"), b3 = plan("3.5", "b third\n")
+        let reference = ReviewedBaseline(reviewedAt: Date(), of: [a1, b1]).items
+        let previous = StoredBaseline(version: 1, uid: getuid(), items: [
+            a2.id: StoredItem(current: a2, firstSeen: Date(), lastChanged: Date(), history: [a1]),
+            b2.id: StoredItem(current: b2, firstSeen: Date(), lastChanged: Date(), history: [b1]),
+        ])
+        let findings = BaselineFindings.compare(reference: reference, current: [b3, a3], since: "your last review")
+        XCTAssertEqual(Set(findings.filter { $0.kind == .changed }.map(\.itemIDs)), [[a3.id, a1.id], [b3.id, b1.id]])
+        let changedFrom = HarnessService.changedFrom(findings: findings, reference: reference, previous: previous, current: [b3, a3])
+        XCTAssertEqual(changedFrom[a3.id]?.files[0].text, "a reviewed\n")
+        XCTAssertEqual(changedFrom[b3.id]?.files[0].text, "b reviewed\n")
+    }
+
     func testPluginUpdatesListVersionMoves() async throws {
         try installPlugin(version: "1.0", skill: "plan\n")
         let first = await try service().check(online: nil, persist: true)
