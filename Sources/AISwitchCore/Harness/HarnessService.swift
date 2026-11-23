@@ -5,7 +5,9 @@ public struct PluginUpdate: Sendable, Hashable {
     public let key: String
     public let from: String?
     public let to: String?
-    public init(key: String, from: String?, to: String?) { self.key = key; self.from = from; self.to = to }
+    /// Reviewed items of this plugin that are gone and not paired with a moved item.
+    public let removed: Int
+    public init(key: String, from: String?, to: String?, removed: Int = 0) { self.key = key; self.from = from; self.to = to; self.removed = removed }
 }
 
 public struct HarnessCheckResult: Sendable {
@@ -143,7 +145,7 @@ public actor HarnessService {
         return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: items, baselineFindings: findings, flags: captured.flags,
                                   peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
                                   changedFrom: Self.changedFrom(findings: findings, reference: reference, previous: previous, current: items),
-                                  pluginUpdates: Self.pluginUpdates(reference: reference, current: items),
+                                  pluginUpdates: Self.pluginUpdates(reference: reference, current: items, findings: findings),
                                   enablement: PluginEnablement.read(home: home))
     }
 
@@ -159,17 +161,19 @@ public actor HarnessService {
         for (id, stored) in (previous?.items ?? [:]).sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
             if let key = stored.current.moveKey { candidates[key, default: []].append(stored) }
         }
-        let moveKeys = Dictionary(items.compactMap { item in item.moveKey.map { (item.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        // Claim candidates for every moved item in sorted id order, changed or not, as `BaselineStore.save` does, so an
+        // unchanged move never leaves its stored copy for the next item with the same move key.
+        var claimed: [String: StoredItem] = [:]
+        for item in items.sorted(by: { $0.id < $1.id }) where previous?.items[item.id] == nil {
+            guard let key = item.moveKey, let first = candidates[key]?.first else { continue }
+            candidates[key]?.removeFirst()
+            claimed[item.id] = first
+        }
         var changedFrom: [String: BaselineItem] = [:]
         let changed = findings.filter { $0.kind == .changed && !$0.itemIDs.isEmpty }.sorted { $0.itemIDs[0] < $1.itemIDs[0] }
         for finding in changed {
             let id = finding.itemIDs[0], reviewedID = finding.itemIDs[finding.itemIDs.count - 1]
-            var stored = previous?.items[id] ?? previous?.items[reviewedID]
-            if stored == nil, let key = moveKeys[id], let first = candidates[key]?.first {
-                candidates[key]?.removeFirst()
-                stored = first
-            }
-            guard let stored else { continue }
+            guard let stored = previous?.items[id] ?? previous?.items[reviewedID] ?? claimed[id] else { continue }
             let copies = [stored.current] + stored.history
             changedFrom[id] = copies.first { $0.sha256 == reference?[reviewedID]?.sha256 } ?? stored.current
         }
@@ -178,8 +182,12 @@ public actor HarnessService {
 
     /// Plugins present both in the reference and now whose version differs, sorted by key. A reference without
     /// origins (a build 16 reviewed file) lists none.
-    static func pluginUpdates(reference: [String: ReviewedEntry]?, current: [BaselineItem]) -> [PluginUpdate] {
+    static func pluginUpdates(reference: [String: ReviewedEntry]?, current: [BaselineItem], findings: [BaselineFinding] = []) -> [PluginUpdate] {
         guard let reference else { return [] }
+        var removed: [String: Int] = [:]
+        for finding in findings where finding.kind == .removed {
+            for id in finding.itemIDs { if let key = reference[id]?.origin?.key { removed[key, default: 0] += 1 } }
+        }
         var before: [String: String?] = [:]
         for (_, entry) in reference.sorted(by: { $0.key < $1.key }) {
             if let origin = entry.origin, before[origin.key] == nil { before[origin.key] = .some(origin.version) }
@@ -190,7 +198,7 @@ public actor HarnessService {
         }
         return after.keys.sorted().compactMap { key in
             guard let from = before[key], let to = after[key], from != to else { return nil }
-            return PluginUpdate(key: key, from: from, to: to)
+            return PluginUpdate(key: key, from: from, to: to, removed: removed[key] ?? 0)
         }
     }
 

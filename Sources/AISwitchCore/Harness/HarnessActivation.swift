@@ -4,12 +4,13 @@ import Foundation
 /// against the publisher's documentation (`docs/THIRD_PARTY_FACTS.md`, "When harness items act"); anything
 /// no rule covers is `.unknown`, never a guess.
 public enum Activation: Hashable, Sendable {
-    case alwaysInContext, onEvents([String]), atAgentStart, atAgentStartInProject, modelPicks, youCall, youOrModelCall, modelStarts, unknown
+    case alwaysInContext, onEvents([String]), onEventsOnceTrusted([String]), atAgentStart, atAgentStartInProject, modelPicks, youCall, youOrModelCall, modelStarts, unknown
 
     public var title: String {
         switch self {
         case .alwaysInContext: "Always in context"
         case .onEvents: "On events, without asking"
+        case .onEventsOnceTrusted: "On events, once you trust it"
         case .atAgentStart: "When the agent starts"
         case .atAgentStartInProject: "When the agent starts in that project"
         case .modelPicks: "When the model picks it"
@@ -17,6 +18,14 @@ public enum Activation: Hashable, Sendable {
         case .youOrModelCall: "When you or the model call it"
         case .modelStarts: "When the model starts it"
         case .unknown: "Unknown"
+        }
+    }
+
+    /// The hook events an on-events activation names; empty for every other activation.
+    public var events: [String] {
+        switch self {
+        case .onEvents(let events), .onEventsOnceTrusted(let events): events
+        default: []
         }
     }
 }
@@ -71,7 +80,8 @@ public enum HarnessActivation {
         case codex:
             // `policy.allow_implicit_invocation: false` in agents/openai.yaml leaves only explicit `$skill` calls.
             let policy = file(item, named: "agents/openai.yaml")?.text ?? ""
-            return implicitInvocationOff(policy) ? .youCall : .youOrModelCall
+            guard let off = implicitInvocationOff(policy) else { return .unknown }
+            return off ? .youCall : .youOrModelCall
         default: return .unknown
         }
     }
@@ -81,7 +91,10 @@ public enum HarnessActivation {
         case claudeCode:
             guard let text = item.files.first?.text else { return .unknown }
             return claudeInvocation(frontmatter(text))
-        case codex, opencode: return .youCall
+        // Codex 0.117.0 removed custom prompts (docs/THIRD_PARTY_FACTS.md), and the capture doesn't know which
+        // Codex reads them, so a leftover prompt file is listed but not claimed callable.
+        case codex: return .unknown
+        case opencode: return .youCall
         default: return .unknown
         }
     }
@@ -97,10 +110,22 @@ public enum HarnessActivation {
         }
     }
 
+    /// A YAML boolean: missing reads as the default, a value that isn't `true` or `false` as nil.
+    private static func flag(_ value: String?, default fallback: Bool) -> Bool? {
+        guard let value else { return fallback }
+        switch value.lowercased() {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
+    }
+
     /// Claude Code skills and command files share these two fields; both set leaves no one who can call it.
+    /// A field set to something other than a boolean can't be read, so the activation is Unknown.
     private static func claudeInvocation(_ fields: [String: String]) -> Activation {
-        let modelOff = fields["disable-model-invocation"]?.lowercased() == "true"
-        let userOff = fields["user-invocable"]?.lowercased() == "false"
+        guard let modelOff = flag(fields["disable-model-invocation"], default: false),
+              let userOn = flag(fields["user-invocable"], default: true) else { return .unknown }
+        let userOff = !userOn
         switch (modelOff, userOff) {
         case (true, true): return .unknown
         case (true, false): return .youCall
@@ -109,11 +134,21 @@ public enum HarnessActivation {
         }
     }
 
-    private static func implicitInvocationOff(_ yaml: String) -> Bool {
-        yaml.components(separatedBy: .newlines).contains { line in
+    /// `allow_implicit_invocation` read only inside the top-level `policy:` block: true when it is `false`, false
+    /// when it is missing or `true`, nil when it is set to something else.
+    static func implicitInvocationOff(_ yaml: String) -> Bool? {
+        var inPolicy = false
+        for line in yaml.components(separatedBy: .newlines) {
+            guard let first = line.first, !line.trimmingCharacters(in: .whitespaces).hasPrefix("#") else { continue }
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            return parts.count == 2 && parts[0] == "allow_implicit_invocation" && unquote(parts[1]).lowercased() == "false"
+            if !first.isWhitespace {
+                inPolicy = parts.first == "policy" && (parts.count < 2 || scalar(parts[1]).isEmpty)
+                continue
+            }
+            guard inPolicy, parts.count == 2, parts[0] == "allow_implicit_invocation" else { continue }
+            return flag(scalar(parts[1]), default: true).map(!)
         }
+        return false
     }
 
     /// The leading `---` block, `key: value` lines only; indented, list and unterminated content is ignored.
@@ -138,14 +173,22 @@ public enum HarnessActivation {
                   let colon = line.firstIndex(of: ":") else { continue }
             let key = line[..<colon].trimmingCharacters(in: .whitespaces)
             guard !key.isEmpty else { continue }
-            fields[key] = unquote(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+            fields[key] = scalar(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
         }
         return [:]
     }
 
-    private static func unquote(_ value: String) -> String {
-        guard value.count >= 2, let first = value.first, first == value.last, first == "\"" || first == "'" else { return value }
-        return String(value.dropFirst().dropLast())
+    /// A YAML scalar: a quoted value up to its closing quote, else the text before a ` #` comment, trimmed.
+    static func scalar(_ value: String) -> String {
+        if let quote = value.first, quote == "\"" || quote == "'" {
+            let rest = value.dropFirst()
+            guard let close = rest.firstIndex(of: quote) else { return value }
+            return String(rest[..<close])
+        }
+        var text = value
+        if text.hasPrefix("#") { return "" }
+        if let comment = text.range(of: " #") ?? text.range(of: "\t#") { text = String(text[..<comment.lowerBound]) }
+        return text.trimmingCharacters(in: .whitespaces)
     }
 
     // MARK: Settings, hook and MCP files
@@ -171,7 +214,8 @@ public enum HarnessActivation {
         guard let parsed else { return [single(item, .settings, .unknown)] }
         let place = Place(harness: item.harnessID, fileName: fileName, fromPlugin: item.origin != nil)
         var entries: [FlowEntry] = parsed.hooks.sorted().map {
-            FlowEntry(id: "\(item.id)#hook:\($0)", itemID: item.id, label: $0, role: .hook, activation: place.hooksAct ? .onEvents([$0]) : .unknown)
+            FlowEntry(id: "\(item.id)#hook:\($0)", itemID: item.id, label: $0, role: .hook,
+                      activation: !place.hooksAct ? .unknown : place.hooksNeedTrust ? .onEventsOnceTrusted([$0]) : .onEvents([$0]))
         }
         // One entry per server name: a name listed under two keys keeps the listing the harness documents.
         var servers: [String: FlowEntry] = [:]
@@ -195,6 +239,8 @@ public enum HarnessActivation {
     /// Which documented place a settings file is, and so which of its entries the harness acts on.
     private struct Place {
         let hooksAct: Bool, projectServersStart: Bool
+        /// Codex runs a non-managed hook only after the person reviews and trusts it, which the text doesn't show.
+        var hooksNeedTrust = false
         /// The one server key this harness documents for this file; servers under any other key read Unknown.
         let startingKey: ServerKey?
 
@@ -209,7 +255,7 @@ public enum HarnessActivation {
                 hooksAct = fileName == "settings.json"; projectServersStart = fileName == ".claude.json"
                 startingKey = fileName == ".claude.json" ? .mcpServers : nil
             case HarnessActivation.codex:
-                hooksAct = fileName == "hooks.json" || fileName == "config.toml"; projectServersStart = false
+                hooksAct = fileName == "hooks.json" || fileName == "config.toml"; projectServersStart = false; hooksNeedTrust = true
                 startingKey = fileName == "config.toml" ? .tomlTable : nil
             case HarnessActivation.opencode:
                 hooksAct = false; projectServersStart = false; startingKey = .mcpServersTable

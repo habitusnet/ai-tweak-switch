@@ -74,34 +74,35 @@ extension HarnessPresentation {
             var parts: [String] = []
             if touched.contains(itemID) { parts.append(newIDs.contains(itemID) ? "New since your last review." : "Changed since your last review.") }
             if risky.contains(itemID) { parts.append("A pattern matched, so it's worth reading.") }
-            if parts.isEmpty {
-                if let origin = items[itemID]?.origin {
-                    switch enablement.state(origin) {
-                    case .off: parts.append("Its plugin is turned off.")
-                    case .unknown: parts.append("Whether its plugin is turned on is unknown.")
-                    case .on: break
-                    }
+            if parts.isEmpty { parts.append("No pattern matched.") }
+            // The plugin's state is said whatever else was found: a finding doesn't make a turned-off plugin run.
+            if let origin = items[itemID]?.origin {
+                switch enablement.state(origin) {
+                case .off: parts.append("Its plugin is turned off.")
+                case .unknown: parts.append("Whether its plugin is turned on is unknown.")
+                case .on: break
                 }
-                parts.append("No pattern matched.")
             }
             return parts.joined(separator: " ")
         }
 
         func source(of entry: FlowEntry) -> String {
-            if let origin = items[entry.itemID]?.origin { return origin.marketplace }
-            switch entry.role {
-            case .instructions: return "Instruction files"
-            case .skill, .agent, .command: return "Your folders"
-            case .hook, .mcpServer, .settings: return "Settings files"
-            }
+            guard let item = items[entry.itemID] else { return "Settings files" }
+            return HarnessFlow.sourceTitle(of: item, role: entry.role)
         }
 
-        /// The same match `HarnessFlow` uses: item name, plugin or source.
+        /// The same match `HarnessFlow` uses.
         func matches(_ entry: FlowEntry, search: String) -> Bool {
-            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !query.isEmpty, let item = items[entry.itemID] else { return true }
-            return ([item.name] + [item.origin?.plugin, item.origin?.marketplace].compactMap { $0 })
-                .contains { $0.range(of: query, options: [.caseInsensitive]) != nil }
+            guard let item = items[entry.itemID] else { return true }
+            return HarnessFlow.matches(item, entry: entry, query: search)
+        }
+
+        /// When the entry acts, with its hook events, worded as on the map.
+        func whenText(_ entry: FlowEntry) -> String {
+            let off = items[entry.itemID]?.origin.map { enablement.state($0) == .off } ?? false
+            let text = HarnessFlow.whenText(entry.activation, pluginOff: off)
+            let events = entry.activation.events
+            return events.isEmpty ? text : "\(text) (\(events.joined(separator: ", ")))"
         }
 
         func kept(_ entry: FlowEntry, filter: FlowFilter) -> Bool {
@@ -113,11 +114,6 @@ extension HarnessPresentation {
         }
     }
 
-    static func activationText(_ activation: Activation) -> String {
-        if case .onEvents(let events) = activation, !events.isEmpty { return "\(activation.title) (\(events.joined(separator: ", ")))" }
-        return activation.title
-    }
-
     struct OutlineRow: Identifiable {
         let id: String
         let title: String
@@ -125,6 +121,8 @@ extension HarnessPresentation {
         let status: FlowStatus
         let caption: String?
         let findings: [String]
+        /// The item whose changes this row offers to show; set on the first row of a changed item only.
+        var changesItemID: String? = nil
         var children: [OutlineRow]?
 
         var accessibilityLabel: String { ([title, status.word] + [caption].compactMap { $0 }).joined(separator: ", ") }
@@ -148,10 +146,13 @@ extension HarnessPresentation {
                 let entries = byPlugin[plugin]!.sorted {
                     ((roleOrder.firstIndex(of: $0.role) ?? 99), $0.label, $0.id) < ((roleOrder.firstIndex(of: $1.role) ?? 99), $1.label, $1.id)
                 }
+                var offered = Set<String>()
                 let rows = entries.map { entry in
-                    OutlineRow(id: "entry:\(entry.id)", title: entry.label, icon: iconForRole[entry.role], status: context.status(of: entry),
-                               caption: activationText(entry.activation),
-                               findings: (context.findings[entry.itemID] ?? []).map(\.detail), children: nil)
+                    let changes = result.changedFrom[entry.itemID] != nil && offered.insert(entry.itemID).inserted
+                    return OutlineRow(id: "entry:\(entry.id)", title: entry.label, icon: iconForRole[entry.role], status: context.status(of: entry),
+                                      caption: context.whenText(entry),
+                                      findings: (context.findings[entry.itemID] ?? []).map(\.detail),
+                                      changesItemID: changes ? entry.itemID : nil, children: nil)
                 }
                 return OutlineRow(id: "plugin:\(source)|\(plugin)", title: plugin, icon: nil, status: rows.map(\.status).min() ?? .noPatternMatched,
                                   caption: nil, findings: [], children: rows)
@@ -187,7 +188,7 @@ struct HarnessFlowDetail: View {
             ForEach(itemIDs.prefix(Self.cap), id: \.self) { itemID in
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(entries.filter { $0.itemID == itemID }) { entry in
-                        Label("\(entry.label): \(HarnessPresentation.activationText(entry.activation)). \(context.sentence(for: itemID))",
+                        Label("\(entry.label): \(context.whenText(entry)). \(context.sentence(for: itemID))",
                               systemImage: HarnessPresentation.iconForRole[entry.role] ?? "doc")
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -213,6 +214,8 @@ struct HarnessFlowDetail: View {
 /// The List: the map as an outline. It is the keyboard and VoiceOver path and the narrow layout.
 struct HarnessFlowList: View {
     let rows: [HarnessPresentation.OutlineRow]
+    let context: HarnessPresentation.FlowContext
+    let result: HarnessCheckResult
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -232,6 +235,11 @@ struct HarnessFlowList: View {
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.accessibilityLabel + (row.findings.isEmpty ? "" : ", " + row.findings.joined(separator: ", ")))
+                // Outside the combined row element, so keyboard and VoiceOver reach it as its own control.
+                if let itemID = row.changesItemID, let before = result.changedFrom[itemID], let after = context.items[itemID] {
+                    DisclosureGroup("Show changes") { HarnessDiffView(before: before, after: after) }
+                        .accessibilityLabel("Show changes to \(after.name)")
+                }
             }
         }
     }

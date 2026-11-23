@@ -62,7 +62,8 @@ final class HarnessActivationTests: XCTestCase {
         XCTAssertEqual(HarnessActivation.entries(for: subagent).map(\.activation), [.modelStarts])
         let primary = item("opencode", .agent, "build", files: [("build.md", "---\ndescription: x\n---\n")])
         XCTAssertEqual(HarnessActivation.entries(for: primary).map(\.activation), [.unknown], "a primary agent is one the person picks")
-        XCTAssertEqual(HarnessActivation.entries(for: item("codex-cli", .command, "draftpr", files: [("draftpr.md", "x")])).map(\.activation), [.youCall])
+        // Codex 0.117.0 removed custom prompts, so a leftover prompt file is listed but not claimed callable.
+        XCTAssertEqual(HarnessActivation.entries(for: item("codex-cli", .command, "draftpr", files: [("draftpr.md", "x")])).map(\.activation), [.unknown])
         XCTAssertEqual(HarnessActivation.entries(for: item("opencode", .command, "review", files: [("review.md", "x")])).map(\.activation), [.youCall])
     }
 
@@ -72,6 +73,29 @@ final class HarnessActivationTests: XCTestCase {
         let explicitOnly = item("codex-cli", .skill, "deploy", files: [("SKILL.md", "---\nname: deploy\n---\n"),
                                                                        ("agents/openai.yaml", "policy:\n  allow_implicit_invocation: false\n")])
         XCTAssertEqual(HarnessActivation.entries(for: explicitOnly).map(\.activation), [.youCall])
+    }
+
+    func testYamlCommentsAndQuotesAreNotPartOfTheValue() {
+        XCTAssertEqual(HarnessActivation.entries(for: skill("claude-code", "disable-model-invocation: true # manual only\n")).map(\.activation), [.youCall])
+        XCTAssertEqual(HarnessActivation.entries(for: skill("claude-code", "user-invocable: 'false' # hidden\n")).map(\.activation), [.modelPicks])
+        XCTAssertEqual(HarnessActivation.scalar("\"a # b\" # c"), "a # b")
+        XCTAssertEqual(HarnessActivation.scalar("value#notacomment"), "value#notacomment")
+        XCTAssertEqual(HarnessActivation.scalar("# all comment"), "")
+    }
+
+    func testAnInvocationSettingThatIsNotABooleanIsUnknown() {
+        XCTAssertEqual(HarnessActivation.entries(for: skill("claude-code", "disable-model-invocation: sometimes\n")).map(\.activation), [.unknown])
+        let codex = item("codex-cli", .skill, "deploy", files: [("SKILL.md", "---\nname: deploy\n---\n"),
+                                                                ("agents/openai.yaml", "policy:\n  allow_implicit_invocation: maybe\n")])
+        XCTAssertEqual(HarnessActivation.entries(for: codex).map(\.activation), [.unknown])
+    }
+
+    func testCodexImplicitInvocationCountsOnlyUnderPolicy() {
+        XCTAssertEqual(HarnessActivation.implicitInvocationOff("allow_implicit_invocation: false\n"), false, "outside policy it is not the setting")
+        XCTAssertEqual(HarnessActivation.implicitInvocationOff("other:\n  allow_implicit_invocation: false\n"), false)
+        XCTAssertEqual(HarnessActivation.implicitInvocationOff("policy:\n  # note\n  allow_implicit_invocation: false # explicit only\n"), true)
+        XCTAssertEqual(HarnessActivation.implicitInvocationOff("policy:\n  allow_implicit_invocation: true\n"), false)
+        XCTAssertEqual(HarnessActivation.implicitInvocationOff("policy:\n  allow_implicit_invocation: false\ninterface:\n  allow_implicit_invocation: true\n"), true)
     }
 
     func testInstructionsAreAlwaysInContext() {
@@ -144,9 +168,12 @@ final class HarnessActivationTests: XCTestCase {
         let entries = HarnessActivation.entries(for: config)
         XCTAssertEqual(entries.map(\.label), ["PreToolUse", "SessionStart", "ctx", "off"])
         XCTAssertEqual(entries.map(\.role), [.hook, .hook, .mcpServer, .mcpServer])
-        XCTAssertEqual(entries.map(\.activation), [.onEvents(["PreToolUse"]), .onEvents(["SessionStart"]), .atAgentStart, .unknown])
+        // Codex runs a non-managed hook only once the person trusts it, which the captured text can't show.
+        XCTAssertEqual(entries.map(\.activation), [.onEventsOnceTrusted(["PreToolUse"]), .onEventsOnceTrusted(["SessionStart"]), .atAgentStart, .unknown])
         let hooks = try settings("codex-cli", "hooks.json", raw: #"{"description":"d","hooks":{"Stop":[]}}"#)
-        XCTAssertEqual(HarnessActivation.entries(for: hooks).map(\.activation), [.onEvents(["Stop"])])
+        XCTAssertEqual(HarnessActivation.entries(for: hooks).map(\.activation), [.onEventsOnceTrusted(["Stop"])])
+        XCTAssertEqual(Activation.onEventsOnceTrusted(["Stop"]).title, "On events, once you trust it")
+        XCTAssertEqual(Activation.onEventsOnceTrusted(["Stop"]).events, ["Stop"])
     }
 
     func testOpencodeMcpServers() throws {

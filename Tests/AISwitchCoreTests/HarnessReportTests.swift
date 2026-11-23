@@ -119,6 +119,34 @@ final class HarnessReportTests: XCTestCase {
         XCTAssertEqual(report.baseline.items.map(\.id), [skill.id])
         XCTAssertFalse(report.baseline.findings.contains { $0.itemIDs.isEmpty })
         XCTAssertFalse(report.baseline.findings.flatMap(\.itemIDs).contains { $0.contains("|instructions|") })
-        XCTAssertTrue(report.baseline.findings.contains { $0.detail == "mixed" && $0.itemIDs == [skill.id] })
+        // A non-duplicate finding that also named an instruction file is dropped: its detail may name that file.
+        XCTAssertFalse(report.baseline.findings.contains { $0.detail == "mixed" })
+    }
+
+    func testRemovedInstructionFilesAndMixedDuplicatesLeaveNoTrace() throws {
+        let instruction = BaselineItem(harnessID: "claude-code", kind: .instructions, name: "CLAUDE.md", placeLabel: "~/.claude/CLAUDE.md",
+                                       linkTargetLabel: nil, files: [BaselineFile(relativePath: "CLAUDE.md", sha256: "ee", text: "SAME")])
+        func skill(_ place: String) -> BaselineItem {
+            BaselineItem(harnessID: "claude-code", kind: .skill, name: "deploy", placeLabel: place, linkTargetLabel: nil,
+                         files: [BaselineFile(relativePath: "CLAUDE.md", sha256: "ee", text: "SAME")])
+        }
+        let a = skill("~/.claude/skills/a"), b = skill("~/.claude/skills/b")
+        // The instruction file was reviewed and is now gone: it is absent from the items the report is made from.
+        let reference = [instruction.id: ReviewedEntry(sha256: instruction.sha256, name: instruction.name)]
+        let removed = BaselineFindings.compare(reference: reference, current: [a, b], since: "your last review")
+        XCTAssertTrue(removed.contains { $0.kind == .removed && $0.itemIDs == [instruction.id] })
+        let duplicate = BaselineFindings.compare(reference: nil, current: [instruction, a, b], since: "now")
+        XCTAssertTrue(duplicate.contains { $0.kind == .duplicate && $0.itemIDs.count == 3 })
+        let report = HarnessReport.make(producer: "AI Switch", at: Date(), verdicts: [], items: [a, b], findings: removed + duplicate)
+        let text = try HarnessReport.encodedText(report)
+        XCTAssertFalse(text.contains("CLAUDE.md\""), "no instruction id, name or place")
+        XCTAssertFalse(text.contains("~/.claude/CLAUDE.md"))
+        let rebuilt = try XCTUnwrap(report.baseline.findings.first { $0.kind == .duplicate })
+        XCTAssertEqual(rebuilt.itemIDs, [a.id, b.id].sorted())
+        XCTAssertEqual(rebuilt.detail, "The same content is installed in 2 places: ~/.claude/skills/a, ~/.claude/skills/b.")
+        // One skill left with the instruction file is no longer a duplicate.
+        let pair = BaselineFindings.compare(reference: nil, current: [instruction, a], since: "now")
+        let single = HarnessReport.make(producer: "AI Switch", at: Date(), verdicts: [], items: [instruction, a], findings: pair)
+        XCTAssertFalse(single.baseline.findings.contains { $0.kind == .duplicate })
     }
 }

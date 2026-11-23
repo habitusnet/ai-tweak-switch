@@ -140,8 +140,11 @@ enum HarnessPresentation {
         }
         let new = ids(.new).intersection(current)
         let changed = ids(.changed).intersection(current).subtracting(new)
-        return summaryLine(items: result.baselineItems.count, harnesses: HarnessFlow.harnesses(in: result.baselineItems).count,
-                           new: new.count, changed: changed.count, removed: ids(.removed).count)
+        let line = summaryLine(items: result.baselineItems.count, harnesses: HarnessFlow.harnesses(in: result.baselineItems).count,
+                               new: new.count, changed: changed.count, removed: ids(.removed).count)
+        // With nothing captured, "Nothing needs a look" would hide sources that couldn't be read.
+        guard result.baselineItems.isEmpty, !result.flags.isEmpty else { return line }
+        return line.replacingOccurrences(of: " Nothing needs a look.", with: "") + " Some places couldn't be read; they're listed under Not read."
     }
 
     static func summaryLine(items: Int, harnesses: Int, new: Int, changed: Int, removed: Int) -> String {

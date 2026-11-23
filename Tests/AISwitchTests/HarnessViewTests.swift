@@ -249,6 +249,42 @@ final class HarnessViewTests: XCTestCase {
         XCTAssertEqual(HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "TOOL").map(\.title), ["market"])
     }
 
+    func testListOffersChangesOncePerChangedItem() throws {
+        let before = BaselineItem(harnessID: "claude-code", kind: .settingsHooksAndMCP, name: "settings.json", placeLabel: "~/.claude/settings.json",
+                                  linkTargetLabel: nil, files: [BaselineFile(relativePath: "settings.json", sha256: "a", text: #"{"hooks":{"Stop":[]}}"#)])
+        let text = #"{"hooks":{"Stop":[],"PreToolUse":[]}}"#
+        let after = BaselineItem(harnessID: "claude-code", kind: .settingsHooksAndMCP, name: "settings.json", placeLabel: "~/.claude/settings.json",
+                                 linkTargetLabel: nil, files: [BaselineFile(relativePath: "settings.json", sha256: BaselineItem.digest(text), text: text)])
+        let result = HarnessCheckResult(verdicts: [], baselineItems: [after, skillItem("mine")], baselineFindings: [finding(.changed, after.id)],
+                                        flags: [], peer: nil, checkedAt: Date(), problems: [], newlyRisky: 0, changedFrom: [after.id: before])
+        let rows = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "")
+        let entries = rows.flatMap { $0.children ?? [] }.flatMap { $0.children ?? [] }
+        XCTAssertEqual(entries.filter { $0.changesItemID == after.id }.count, 1, "two hook rows, one Show changes")
+        XCTAssertEqual(entries.filter { $0.title == "mine" }.first?.changesItemID, nil)
+    }
+
+    func testTurnedOffPluginEntriesKeepTheirCondition() {
+        let hooks = BaselineItem(harnessID: "claude-code", kind: .settingsHooksAndMCP, name: "hooks.json",
+                                 placeLabel: "~/.claude/plugins/cache/market/quiet/1/hooks/hooks.json", linkTargetLabel: nil,
+                                 files: [BaselineFile(relativePath: "hooks.json", sha256: "h", text: #"{"hooks":{"Stop":[]}}"#)],
+                                 origin: ItemOrigin(marketplace: "market", plugin: "quiet", version: "1"))
+        let result = HarnessCheckResult(verdicts: [], baselineItems: [hooks], baselineFindings: [finding(.changed, hooks.id)], flags: [], peer: nil,
+                                        checkedAt: Date(), problems: [], newlyRisky: 0,
+                                        enablement: PluginEnablement(readable: true, values: ["quiet@market": false]))
+        let context = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+        XCTAssertEqual(context.entries.map { context.whenText($0) }, ["If turned on: on events, without asking (Stop)"])
+        XCTAssertEqual(context.sentence(for: hooks.id), "Changed since your last review. Its plugin is turned off.")
+    }
+
+    func testSummarySaysWhenNothingCouldBeRead() {
+        let result = HarnessCheckResult(verdicts: [], baselineItems: [], baselineFindings: [],
+                                        flags: [BaselineFlag(placeLabel: "~/.claude/CLAUDE.md", reason: "a link that leads nowhere")],
+                                        peer: nil, checkedAt: Date(), problems: [], newlyRisky: 0)
+        XCTAssertEqual(HarnessPresentation.summaryLine(result),
+                       "0 items in 0 coding agents. Some places couldn't be read; they're listed under Not read.")
+        XCTAssertEqual(HarnessPresentation.summaryLine(checkResult([], items: [], findings: [])), "0 items in 0 coding agents. Nothing needs a look.")
+    }
+
     func testEntrySentences() {
         let plan = pluginSkill("plan"), off = pluginSkill("x", plugin: "quiet"), mine = skillItem("mine")
         let enablement = PluginEnablement(readable: true, values: ["quiet@market": false])
@@ -256,8 +292,10 @@ final class HarnessViewTests: XCTestCase {
                                         baselineFindings: [finding(.changed, plan.id), finding(.looksRisky, plan.id)], flags: [], peer: nil,
                                         checkedAt: Date(), problems: [], newlyRisky: 1, enablement: enablement)
         let context = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
-        XCTAssertEqual(context.sentence(for: plan.id), "Changed since your last review. A pattern matched, so it's worth reading.")
-        XCTAssertEqual(context.sentence(for: off.id), "Its plugin is turned off. No pattern matched.")
+        // The plugin's state is said even when something was found.
+        XCTAssertEqual(context.sentence(for: plan.id),
+                       "Changed since your last review. A pattern matched, so it's worth reading. Whether its plugin is turned on is unknown.")
+        XCTAssertEqual(context.sentence(for: off.id), "No pattern matched. Its plugin is turned off.")
         XCTAssertEqual(context.sentence(for: mine.id), "No pattern matched.")
         XCTAssertEqual(context.status(of: plan.id), .worthReading)
         XCTAssertEqual(context.status(of: off.id), .turnedOff)

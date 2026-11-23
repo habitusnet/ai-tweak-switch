@@ -140,6 +140,40 @@ final class HarnessServiceTests: XCTestCase {
         XCTAssertEqual(changedFrom[b3.id]?.files[0].text, "b reviewed\n")
     }
 
+    func testAnUnchangedMoveDoesNotHandItsHistoryToTheNextItem() throws {
+        func plan(_ folder: String, _ text: String) -> BaselineItem {
+            BaselineItem(harnessID: "claude-code", kind: .skill, name: "tool/plan",
+                         placeLabel: "~/.claude/plugins/cache/market/tool/\(folder)/skills/plan", linkTargetLabel: nil,
+                         files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(text), text: text)],
+                         origin: ItemOrigin(marketplace: "market", plugin: "tool", version: folder))
+        }
+        // The first copy never changes; only the second does, so only the second has a finding.
+        let a1 = plan("1.0", "a\n"), b1 = plan("1.5", "b reviewed\n")
+        let a2 = plan("2.0", "a\n"), b2 = plan("2.5", "b second\n")
+        let a3 = plan("3.0", "a\n"), b3 = plan("3.5", "b third\n")
+        let reference = ReviewedBaseline(reviewedAt: Date(), of: [a1, b1]).items
+        let previous = StoredBaseline(version: 1, uid: getuid(), items: [
+            a2.id: StoredItem(current: a2, firstSeen: Date(), lastChanged: Date(), history: []),
+            b2.id: StoredItem(current: b2, firstSeen: Date(), lastChanged: Date(), history: [b1]),
+        ])
+        let findings = BaselineFindings.compare(reference: reference, current: [a3, b3], since: "your last review")
+        XCTAssertEqual(findings.filter { $0.kind == .changed }.map(\.itemIDs), [[b3.id, b1.id]])
+        let changedFrom = HarnessService.changedFrom(findings: findings, reference: reference, previous: previous, current: [a3, b3])
+        XCTAssertEqual(changedFrom[b3.id]?.files[0].text, "b reviewed\n")
+        XCTAssertNil(changedFrom[a3.id])
+    }
+
+    func testPluginUpdatesCountRemovedItems() {
+        let origin1 = ItemOrigin(marketplace: "market", plugin: "tool", version: "1.0")
+        let kept = BaselineItem(harnessID: "claude-code", kind: .skill, name: "tool/plan", placeLabel: "~/c/tool/2.0/skills/plan", linkTargetLabel: nil,
+                                files: [], origin: ItemOrigin(marketplace: "market", plugin: "tool", version: "2.0"))
+        let reference = ["claude-code|skill|~/c/tool/1.0/skills/plan": ReviewedEntry(sha256: kept.sha256, name: "tool/plan", origin: origin1),
+                         "claude-code|skill|~/c/tool/1.0/skills/gone": ReviewedEntry(sha256: "x", name: "tool/gone", origin: origin1)]
+        let findings = BaselineFindings.compare(reference: reference, current: [kept], since: "your last review")
+        XCTAssertEqual(HarnessService.pluginUpdates(reference: reference, current: [kept], findings: findings),
+                       [PluginUpdate(key: "tool@market", from: "1.0", to: "2.0", removed: 1)])
+    }
+
     func testPluginUpdatesListVersionMoves() async throws {
         try installPlugin(version: "1.0", skill: "plan\n")
         let first = await try service().check(online: nil, persist: true)

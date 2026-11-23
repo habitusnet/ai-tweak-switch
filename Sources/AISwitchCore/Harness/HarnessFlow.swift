@@ -84,8 +84,34 @@ public struct HarnessFlow: Sendable {
     // MARK: - Building
 
     private static let yourFolders = "Your folders", settingsFiles = "Settings files", instructionFiles = "Instruction files"
-    private static let activationOrder: [String] = [Activation.alwaysInContext, .onEvents([]), .atAgentStart, .atAgentStartInProject,
-                                                    .modelPicks, .youCall, .youOrModelCall, .modelStarts, .unknown].map(\.title)
+    private static let activationOrder: [String] = [Activation.alwaysInContext, .onEvents([]), .onEventsOnceTrusted([]), .atAgentStart,
+                                                    .atAgentStartInProject, .modelPicks, .youCall, .youOrModelCall, .modelStarts,
+                                                    .unknown].map(\.title)
+
+    /// Where an item comes from on the map: its marketplace, else the kind of place it sits in.
+    public static func sourceTitle(of item: BaselineItem, role: EntryRole) -> String {
+        if let origin = item.origin { return origin.marketplace }
+        switch role {
+        case .instructions: return instructionFiles
+        case .skill, .agent, .command: return yourFolders
+        case .hook, .mcpServer, .settings: return settingsFiles
+        }
+    }
+
+    /// The search the map and the List share: what each shows (entry name and source) plus the item and its plugin.
+    public static func matches(_ item: BaselineItem, entry: FlowEntry, query: String) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return true }
+        return ([item.name, entry.label, sourceTitle(of: item, role: entry.role)] + [item.origin?.plugin, item.origin?.marketplace].compactMap { $0 })
+            .contains { $0.range(of: query, options: [.caseInsensitive]) != nil }
+    }
+
+    /// When an entry acts, as the map and the List word it. A turned-off plugin's entries act only once it is
+    /// turned on, so the trigger is kept with that condition rather than shown as if it applies now.
+    public static func whenText(_ activation: Activation, pluginOff: Bool) -> String {
+        guard pluginOff, activation != .unknown else { return activation.title }
+        return "If turned on: " + activation.title.prefix(1).lowercased() + activation.title.dropFirst()
+    }
     private static let roleOrder: [EntryRole] = [.instructions, .skill, .agent, .command, .hook, .mcpServer, .settings]
 
     /// A node while it is being built; `sortKey` compares lexicographically.
@@ -131,12 +157,7 @@ public struct HarnessFlow: Sendable {
         // "content unchanged" needs every current item of the plugin untouched. A plugin that only lost items
         // can't be seen from current items, so a removal alone doesn't clear it.
         let changedPlugins = Set(harnessItems.filter { touched.contains($0.id) }.compactMap { $0.origin?.key })
-
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = query.isEmpty ? harnessItems : harnessItems.filter { item in
-            ([item.name] + [item.origin?.plugin, item.origin?.marketplace].compactMap { $0 })
-                .contains { $0.range(of: query, options: [.caseInsensitive]) != nil }
-        }
+            .union(updates.filter { $0.removed > 0 }.map(\.key))
         let keepIDs: Set<String> = filter == .worthReading ? risky : touched
 
         var drafts: [String: Draft] = [:]
@@ -147,17 +168,18 @@ public struct HarnessFlow: Sendable {
                 draft.status = min(draft.status, status)
                 draft.entryIDs.insert(entry.id)
                 draft.keep = draft.keep || keep
-                if case .onEvents(let events) = entry.activation { draft.events.formUnion(events) }
+                draft.events.formUnion(entry.activation.events)
                 draft.labels.append(entry.label)
             }
             merge(&drafts[id, default: Draft(id: id, column: column, title: title, sortKey: sortKey, role: role)])
         }
 
-        for item in visible {
+        for item in harnessItems {
             var itemStatus = FlowStatus.noPatternMatched
             if risky.contains(item.id) { itemStatus = .worthReading }
             else if touched.contains(item.id) { itemStatus = .newOrChanged }
-            else if let origin = item.origin {
+            let pluginOff = item.origin.map { enablement.state($0) == .off } ?? false
+            if itemStatus == .noPatternMatched, let origin = item.origin {
                 switch enablement.state(origin) {
                 case .off: itemStatus = .turnedOff
                 case .unknown: itemStatus = .unknown
@@ -166,21 +188,15 @@ public struct HarnessFlow: Sendable {
             }
             let ownNode = touched.contains(item.id) || risky.contains(item.id)
             let keep = keepIDs.contains(item.id)
-            for entry in entries[item.id] ?? HarnessActivation.entries(for: item) {
+            for entry in entries[item.id] ?? HarnessActivation.entries(for: item) where matches(item, entry: entry, query: search) {
                 let status = entry.activation == .unknown ? min(itemStatus, .unknown) : itemStatus
-                let sourceTitle: String
+                let sourceTitle = sourceTitle(of: item, role: entry.role)
                 let groupKey: String, groupSort: [String]
                 if let origin = item.origin {
-                    sourceTitle = origin.marketplace
                     groupKey = origin.key
                     groupSort = ["0", origin.marketplace, origin.plugin]
                     add("plugin:\(origin.key)", .plugin, origin.plugin, groupSort, entry: entry, status: status, keep: keep)
                 } else {
-                    switch entry.role {
-                    case .instructions: sourceTitle = instructionFiles
-                    case .skill, .agent, .command: sourceTitle = yourFolders
-                    case .hook, .mcpServer, .settings: sourceTitle = settingsFiles
-                    }
                     groupKey = sourceTitle
                     groupSort = ["1", rank(of: sourceTitle), ""]
                     add("plugin:none", .plugin, "No plugin", ["1"], entry: entry, status: status, keep: keep)
@@ -194,8 +210,9 @@ public struct HarnessFlow: Sendable {
                     add("gives:\(groupKey)|\(entry.role.rawValue)", .gives, "", groupSort + [role, "0"], entry: entry, status: status, keep: keep,
                         role: entry.role)
                 }
-                let when = entry.activation.title
-                add("when:\(when)", .when, when, [String(format: "%02d", activationOrder.firstIndex(of: when) ?? 99)],
+                let when = whenText(entry.activation, pluginOff: pluginOff)
+                add("when:\(when)", .when, when, [String(format: "%02d", activationOrder.firstIndex(of: entry.activation.title) ?? 99),
+                                                   when == entry.activation.title ? "0" : "1"],
                     entry: entry, status: status, keep: keep)
             }
         }

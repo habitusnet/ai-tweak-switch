@@ -55,12 +55,25 @@ public struct HarnessReport: Codable, Sendable, Equatable {
 
     public static func make(producer: String, at date: Date, verdicts: [CopyVerdict], items: [BaselineItem], findings: [BaselineFinding]) -> HarnessReport {
         // Instruction files are personal prose: they stay in the local baseline and never enter the shared report.
-        let instructionIDs = Set(items.filter { $0.kind == .instructions }.map(\.id))
+        // An id names its kind, so a removed instruction file (absent from `items`) is caught too.
+        func isInstruction(_ id: String) -> Bool { id.split(separator: "|", maxSplits: 2).dropFirst().first == Substring(ExtensionKind.instructions.rawValue) }
         let items = items.filter { $0.kind != .instructions }
+        let labels = Dictionary(items.map { ($0.id, $0.placeLabel) }, uniquingKeysWith: { a, _ in a })
         let findings = findings.compactMap { finding -> BaselineFinding? in
-            let ids = finding.itemIDs.filter { !instructionIDs.contains($0) }
+            let ids = finding.itemIDs.filter { !isInstruction($0) }
             guard !ids.isEmpty else { return nil }
-            return BaselineFinding(kind: finding.kind, itemIDs: ids, rule: finding.rule, line: finding.line, detail: finding.detail)
+            guard ids.count < finding.itemIDs.count else { return finding }
+            // A finding that also named an instruction file: its detail lists that file's place, so it is rebuilt
+            // from the remaining items, or dropped when one item alone no longer makes the finding.
+            switch finding.kind {
+            case .duplicate:
+                guard ids.count > 1 else { return nil }
+                let places = ids.compactMap { labels[$0] }.sorted()
+                return BaselineFinding(kind: .duplicate, itemIDs: ids, rule: nil, line: nil,
+                                       detail: "The same content is installed in \(places.count) places: \(places.joined(separator: ", ")).")
+            default:
+                return nil
+            }
         }
         return HarnessReport(
             contract: contractName, producer: producer, generatedAt: date,

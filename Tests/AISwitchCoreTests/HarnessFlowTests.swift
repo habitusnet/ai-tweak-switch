@@ -227,6 +227,33 @@ final class HarnessFlowTests: XCTestCase {
         XCTAssertEqual(build(items, search: "  ").itemCount, 2)
     }
 
+    func testSearchMatchesTheNamesShownOnTheMap() throws {
+        let file = settings(#"{"mcpServers":{"db":{}},"hooks":{"Stop":[]}}"#)
+        let flow = build([file, skill("deploy")], search: "db")
+        XCTAssertEqual(titles(flow, .gives), ["1 MCP server"])
+        XCTAssertEqual(titles(build([file, skill("deploy")], search: "your fold"), .gives), ["1 skill"])
+        XCTAssertEqual(titles(build([file, skill("deploy")], search: "settings files"), .gives).sorted(), ["1 MCP server", "1 hook"].sorted())
+    }
+
+    func testTurnedOffPluginKeepsItsTriggerBehindTheCondition() throws {
+        let hooks = settings(#"{"hooks":{"Stop":[]}}"#, origin: origin("tool"))
+        let off = PluginEnablement(readable: true, values: ["tool@market": false])
+        // Changed and turned off: the finding wins the status, but the hook is never shown as acting now.
+        let flow = build([hooks], [finding(.changed, [hooks.id])], enablement: off)
+        XCTAssertEqual(titles(flow, .when), ["If turned on: on events, without asking"])
+        XCTAssertEqual(try node(flow, .when, "If turned on: on events, without asking").status, .newOrChanged)
+        XCTAssertEqual(try node(flow, .when, "If turned on: on events, without asking").detail, "Stop")
+        let on = PluginEnablement(readable: true, values: ["tool@market": true])
+        XCTAssertEqual(titles(build([hooks], enablement: on), .when), ["On events, without asking"])
+        XCTAssertEqual(HarnessFlow.whenText(.unknown, pluginOff: true), "Unknown")
+    }
+
+    func testUpdateThatOnlyRemovedItemsIsNotContentUnchanged() throws {
+        let kept = skill("plan", origin: origin("tool", "market", "2.0"))
+        let flow = build([kept], updates: [PluginUpdate(key: "tool@market", from: "1.0", to: "2.0", removed: 1)])
+        XCTAssertEqual(try node(flow, .plugin, "tool").detail, "1.0 → 2.0")
+    }
+
     func testSearchMatchingNothingGivesEmptyColumns() {
         let flow = build([skill("deploy"), skill("plan", origin: origin("tool"))], search: "zzz")
         for column in FlowColumn.allCases { XCTAssertEqual(flow.columns[column], [], "\(column)") }

@@ -78,12 +78,15 @@ struct HarnessFlowView: View {
                 }
                 emptyState(flow)
                 if showList || layout == .list {
-                    HarnessFlowList(rows: outline(for: id))
+                    HarnessFlowList(rows: outline(for: id), context: context, result: result)
                 } else {
                     map(flow, layout: layout, harnessID: id)
                     detail(flow, context: context, layout: layout)
                 }
                 underMap(flow, harnessID: id)
+            } else {
+                // No agent has items, but sources that couldn't be read still need saying.
+                notRead
             }
             Text("A \"worth reading\" flag means a pattern matched, not that the item is harmful. AI Switch never edits, disables or removes a skill or agent.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -312,12 +315,16 @@ struct HarnessFlowView: View {
                     }
                 }
             }
-            if !result.flags.isEmpty {
-                DisclosureGroup("Not read (\(result.flags.count))") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(result.flags.enumerated()), id: \.offset) { _, flag in
-                            Text("\(flag.placeLabel): \(flag.reason)").font(.caption).fixedSize(horizontal: false, vertical: true)
-                        }
+            notRead
+        }
+    }
+
+    @ViewBuilder private var notRead: some View {
+        if !result.flags.isEmpty {
+            DisclosureGroup("Not read (\(result.flags.count))") {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(result.flags.enumerated()), id: \.offset) { _, flag in
+                        Text("\(flag.placeLabel): \(flag.reason)").font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
