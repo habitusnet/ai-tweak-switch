@@ -40,9 +40,12 @@ public struct FlowEntry: Hashable, Sendable, Identifiable {
     public let label: String
     public let role: EntryRole
     public let activation: Activation
+    /// For an MCP server, the keys of its captured block (such as `command` or `url`); empty for every other entry.
+    public let serverKeys: Set<String>
 
-    public init(id: String, itemID: String, label: String, role: EntryRole, activation: Activation) {
+    public init(id: String, itemID: String, label: String, role: EntryRole, activation: Activation, serverKeys: Set<String> = []) {
         self.id = id; self.itemID = itemID; self.label = label; self.role = role; self.activation = activation
+        self.serverKeys = serverKeys
     }
 }
 
@@ -198,8 +201,8 @@ public enum HarnessActivation {
 
     private struct Parsed {
         var hooks: Set<String> = []
-        var servers: [(name: String, key: ServerKey, disabled: Bool)] = []
-        var projectServers: [(project: String, name: String)] = []
+        var servers: [(name: String, key: ServerKey, disabled: Bool, keys: Set<String>)] = []
+        var projectServers: [(project: String, name: String, keys: Set<String>)] = []
     }
 
     /// `:` and `%` escaped, so `project:name` ids can't collide (`/a:b` + `c` versus `/a` + `b:c`).
@@ -221,7 +224,8 @@ public enum HarnessActivation {
         var servers: [String: FlowEntry] = [:]
         for server in parsed.servers {
             let activation: Activation = place.startingKey == server.key && !server.disabled ? .atAgentStart : .unknown
-            let entry = FlowEntry(id: "\(item.id)#mcp:\(idPart(server.name))", itemID: item.id, label: server.name, role: .mcpServer, activation: activation)
+            let entry = FlowEntry(id: "\(item.id)#mcp:\(idPart(server.name))", itemID: item.id, label: server.name, role: .mcpServer,
+                                  activation: activation, serverKeys: server.keys)
             if let existing = servers[server.name], existing.activation != .unknown { continue }
             servers[server.name] = entry
         }
@@ -231,7 +235,7 @@ public enum HarnessActivation {
             let id = "\(item.id)#mcp:\(idPart($0.project)):\(idPart($0.name))"
             guard seenProjects.insert(id).inserted else { return nil }
             return FlowEntry(id: id, itemID: item.id, label: $0.name, role: .mcpServer,
-                             activation: place.projectServersStart ? .atAgentStartInProject : .unknown)
+                             activation: place.projectServersStart ? .atAgentStartInProject : .unknown, serverKeys: $0.keys)
         }
         return entries.isEmpty ? [single(item, .settings, .unknown)] : entries
     }
@@ -269,32 +273,34 @@ public enum HarnessActivation {
         guard let root = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
         var parsed = Parsed()
         if let hooks = root["hooks"] as? [String: Any] { parsed.hooks = Set(hooks.keys) }
+        func keys(_ block: Any) -> Set<String> { Set(((block as? [String: Any]) ?? [:]).keys) }
         if let servers = root["mcpServers"] as? [String: Any] {
-            parsed.servers += servers.keys.map { ($0, .mcpServers, false) }
+            parsed.servers += servers.map { ($0.key, .mcpServers, false, keys($0.value)) }
         }
         if let mcp = root["mcp"] as? [String: Any] {
             if let servers = mcp["servers"] as? [String: Any] {
-                parsed.servers += servers.map { ($0.key, .mcpServersTable, ($0.value as? [String: Any])?["disabled"] as? Bool == true) }
+                parsed.servers += servers.map { ($0.key, .mcpServersTable, ($0.value as? [String: Any])?["disabled"] as? Bool == true, keys($0.value)) }
             } else {
-                parsed.servers += mcp.compactMap { $0.value is [String: Any] ? ($0.key, .mcpOlder, false) : nil }
+                parsed.servers += mcp.compactMap { $0.value is [String: Any] ? ($0.key, .mcpOlder, false, keys($0.value)) : nil }
             }
         }
         if let projects = root["projects"] as? [String: Any] {
             for (project, value) in projects {
                 guard let servers = (value as? [String: Any])?["mcpServers"] as? [String: Any] else { continue }
-                parsed.projectServers += servers.keys.map { (project, $0) }
+                parsed.projectServers += servers.map { (project, $0.key, keys($0.value)) }
             }
         }
         return parsed
     }
 
     /// The table headers `SettingsExtractor.extractTOML` keeps: `[mcp_servers.<name>…]` and `[hooks.<event>…]`
-    /// (or `[[…]]`), plus a server's own `enabled = false` line.
+    /// (or `[[…]]`), plus the bare keys of a server's own table (its `enabled = false` line among them).
     private static func parseTOML(_ text: String) -> Parsed? {
         let header = try! NSRegularExpression(pattern: #"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$"#)
         var parsed = Parsed()
         var servers: [String] = []
         var disabled: Set<String> = []
+        var serverKeys: [String: Set<String>] = [:]
         var currentServer: String?
         for line in text.components(separatedBy: .newlines) {
             if let match = header.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
@@ -314,8 +320,9 @@ public enum HarnessActivation {
             guard let server = currentServer else { continue }
             let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             if parts.count == 2, parts[0] == "enabled", parts[1].hasPrefix("false") { disabled.insert(server) }
+            if parts.count == 2 { serverKeys[server, default: []].insert(parts[0].replacingOccurrences(of: "\"", with: "")) }
         }
-        parsed.servers = servers.map { ($0, .tomlTable, disabled.contains($0)) }
+        parsed.servers = servers.map { ($0, .tomlTable, disabled.contains($0), serverKeys[$0] ?? []) }
         return parsed
     }
 }

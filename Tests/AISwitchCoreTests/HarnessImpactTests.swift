@@ -172,6 +172,17 @@ final class HarnessImpactTests: XCTestCase {
         XCTAssertEqual(try impact(settings(".claude.json", project)).power, [.startsProgram])
     }
 
+    func testPowerReadsTheServerKeysOnFlowEntries() throws {
+        let item = settings(".claude.json", #"{"mcpServers": {"db": {"command": "x", "args": []}}}"#)
+        let entries = HarnessActivation.entries(for: item)
+        XCTAssertEqual(entries.map(\.serverKeys), [["command", "args"]])
+        let toml = settings("config.toml", "[mcp_servers.db]\n\"url\" = \"https://h\"\nenabled = false\n[mcp_servers.db.env]\nA = \"1\"\n", harness: "codex-cli")
+        XCTAssertEqual(HarnessActivation.entries(for: toml).map(\.serverKeys), [["url", "enabled"]])
+        let shared = [item.id: entries.map { FlowEntry(id: $0.id, itemID: $0.itemID, label: $0.label, role: $0.role, activation: $0.activation, serverKeys: ["url"]) }]
+        let result = HarnessImpact.impacts(items: [item], findings: [], entries: shared, enablement: .unread, updates: [], dates: [:])
+        XCTAssertEqual(result[item.id]?.power, [.reachesNetwork], "power comes from the shared entries, not a second parse")
+    }
+
     func testServerWithNeitherKeyCantBeTold() throws {
         XCTAssertNil(try impact(settings(".claude.json", #"{"mcpServers": {"db": {"type": "x"}}}"#)).power)
         XCTAssertNil(try impact(settings("config.toml", "[mcp_servers.db]\nenabled = true\n", harness: "codex-cli")).power)

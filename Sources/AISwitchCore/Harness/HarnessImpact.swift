@@ -189,6 +189,7 @@ public enum HarnessImpact {
 
     // MARK: Power
 
+    /// Hooks and MCP servers come from the item's flow entries, so `power` and `loading` read the same parse.
     private static func power(_ item: BaselineItem, _ entries: [FlowEntry]) -> Set<PowerSignal>? {
         var signals = Set<PowerSignal>()
         var untold = item.kind == .plugin
@@ -196,58 +197,19 @@ public enum HarnessImpact {
             signals.insert(.runsCommands)
         }
         if item.kind == .settingsHooksAndMCP {
-            if entries.contains(where: { $0.role == .hook }) { signals.insert(.runsCommands) }
-            if let captured = item.files.first,
-               let servers = captured.relativePath.hasSuffix(".toml") ? serverKeysTOML(captured.text) : serverKeysJSON(captured.text) {
-                for keys in servers {
-                    if keys.contains("command") { signals.insert(.startsProgram) }
-                    if keys.contains("url") { signals.insert(.reachesNetwork) }
-                    if !keys.contains("command") && !keys.contains("url") { untold = true }
+            for entry in entries {
+                switch entry.role {
+                case .hook: signals.insert(.runsCommands)
+                case .mcpServer:
+                    if entry.serverKeys.contains("command") { signals.insert(.startsProgram) }
+                    if entry.serverKeys.contains("url") { signals.insert(.reachesNetwork) }
+                    if !entry.serverKeys.contains("command") && !entry.serverKeys.contains("url") { untold = true }
+                // A settings file that couldn't be parsed is one `.settings` entry.
+                default: untold = true
                 }
-            } else {
-                untold = true
             }
         }
         return signals.isEmpty && untold ? nil : signals
-    }
-
-    /// The keys of each MCP server block, under the same keys `HarnessActivation` lists servers from.
-    private static func serverKeysJSON(_ text: String) -> [Set<String>]? {
-        guard let root = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
-        func keys(_ value: Any?) -> [Set<String>] {
-            ((value as? [String: Any]) ?? [:]).values.map { Set(($0 as? [String: Any])?.keys.map { $0 } ?? []) }
-        }
-        var servers = keys(root["mcpServers"])
-        if let mcp = root["mcp"] as? [String: Any] {
-            servers += mcp["servers"] is [String: Any] ? keys(mcp["servers"]) : keys(mcp.filter { $0.value is [String: Any] })
-        }
-        for project in ((root["projects"] as? [String: Any]) ?? [:]).values {
-            servers += keys((project as? [String: Any])?["mcpServers"])
-        }
-        return servers
-    }
-
-    /// The bare keys inside each `[mcp_servers.<name>]` table (not its sub-tables).
-    private static func serverKeysTOML(_ text: String) -> [Set<String>]? {
-        let header = try! NSRegularExpression(pattern: #"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$"#)
-        var servers: [String: Set<String>] = [:]
-        var current: String?
-        for line in text.components(separatedBy: .newlines) {
-            if let match = header.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-               let range = Range(match.range(at: 1), in: line) {
-                let components = String(line[range]).replacingOccurrences(of: "\"", with: "").split(separator: ".").map(String.init)
-                current = nil
-                if components.first == "mcp_servers", components.count >= 2 {
-                    if servers[components[1]] == nil { servers[components[1]] = [] }
-                    if components.count == 2 { current = components[1] }
-                }
-                continue
-            }
-            guard let server = current, let equals = line.firstIndex(of: "=") else { continue }
-            let key = line[..<equals].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\"", with: "")
-            servers[server]?.insert(key)
-        }
-        return Array(servers.values)
     }
 
     // MARK: Change
