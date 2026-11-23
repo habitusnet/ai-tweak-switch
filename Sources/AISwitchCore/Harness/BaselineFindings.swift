@@ -18,7 +18,7 @@ public enum BaselineFindings {
 
     /// Changes against the previous capture (none on the first capture), plus duplicates, name conflicts and risks.
     public static func compare(previous: StoredBaseline?, current: [BaselineItem]) -> [BaselineFinding] {
-        compare(reference: previous.map { $0.items.mapValues { ReviewedEntry(sha256: $0.current.sha256, name: $0.current.name) } },
+        compare(reference: previous.map { $0.items.mapValues { ReviewedEntry(sha256: $0.current.sha256, name: $0.current.name, origin: $0.current.origin) } },
                 current: current, since: "the last check")
     }
 
@@ -27,7 +27,27 @@ public enum BaselineFindings {
         var findings: [BaselineFinding] = []
         if let reference {
             let now = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let gone = reference.keys.filter { now[$0] == nil }.sorted()
+            // A plugin update moves its items to a new version folder: pair each new item with a gone one that has
+            // the same move key, one to one in id order, so the move reads as one item rather than new plus gone.
+            var goneByKey: [String: [String]] = [:]
+            for id in gone { if let key = reference[id]?.moveKey(id: id) { goneByKey[key, default: []].append(id) } }
+            var movedFrom: [String: String] = [:]
+            for item in current.sorted(by: { $0.id < $1.id }) where reference[item.id] == nil && movedFrom[item.id] == nil {
+                guard let key = item.moveKey, let oldID = goneByKey[key]?.first else { continue }
+                goneByKey[key]?.removeFirst()
+                movedFrom[item.id] = oldID
+            }
+            let paired = Set(movedFrom.values)
             for item in current {
+                if let oldID = movedFrom[item.id], let before = reference[oldID] {
+                    if before.sha256 != item.sha256 {
+                        let versions = "\(before.origin?.version ?? "unknown") → \(item.origin?.version ?? "unknown")"
+                        findings.append(.init(kind: .changed, itemIDs: [item.id, oldID], rule: nil, line: nil,
+                                              detail: "\(item.name) changed since \(since) (\(versions))."))
+                    }
+                    continue
+                }
                 guard let before = reference[item.id] else {
                     findings.append(.init(kind: .new, itemIDs: [item.id], rule: nil, line: nil, detail: "\(item.name) is new since \(since)."))
                     continue
@@ -36,8 +56,8 @@ public enum BaselineFindings {
                     findings.append(.init(kind: .changed, itemIDs: [item.id], rule: nil, line: nil, detail: "\(item.name) changed since \(since)."))
                 }
             }
-            for (id, before) in reference.sorted(by: { $0.key < $1.key }) where now[id] == nil {
-                findings.append(.init(kind: .removed, itemIDs: [id], rule: nil, line: nil, detail: "\(before.name) is gone since \(since)."))
+            for id in gone where !paired.contains(id) {
+                findings.append(.init(kind: .removed, itemIDs: [id], rule: nil, line: nil, detail: "\(reference[id]?.name ?? id) is gone since \(since)."))
             }
         }
         for (_, group) in Dictionary(grouping: current.filter { !$0.files.isEmpty }, by: \.sha256) where group.count > 1 {

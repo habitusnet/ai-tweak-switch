@@ -337,6 +337,67 @@ final class ExtensionBaselineTests: XCTestCase {
         XCTAssertEqual(stored.lastChanged, Date(timeIntervalSince1970: 700))
     }
 
+    private func pluginItem(version: String?, _ text: String) -> BaselineItem {
+        BaselineItem(harnessID: "claude-code", kind: .skill, name: "tool/plan",
+                     placeLabel: "~/.claude/plugins/cache/market/tool/\(version ?? "x")/skills/plan", linkTargetLabel: nil,
+                     files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(text), text: text)],
+                     origin: version.map { ItemOrigin(marketplace: "market", plugin: "tool", version: $0) })
+    }
+
+    func testStoreCarriesHistoryAcrossAMove() throws {
+        let store = BaselineStore(directory: home.appendingPathComponent("store"))
+        let t0 = Date(timeIntervalSince1970: 0), t1 = Date(timeIntervalSince1970: 100), t2 = Date(timeIntervalSince1970: 200)
+        let old = pluginItem(version: "1.0", "before\n"), moved = pluginItem(version: "2.0", "after\n")
+        try store.save([old], at: t0)
+        try store.save([moved], at: t1)
+        try store.save([moved], at: t2)
+        let stored = try XCTUnwrap(try store.load()?.items[moved.id])
+        XCTAssertEqual(stored.firstSeen, t0)
+        XCTAssertEqual(stored.lastChanged, t1)
+        XCTAssertEqual(stored.current, moved)
+        XCTAssertEqual(stored.history.first?.id, old.id)          // survives the second save
+        XCTAssertEqual(stored.history.count, 1)
+        XCTAssertNil(try store.load()?.items[old.id])
+    }
+
+    func testStoreCarriesAnIdenticalMoveWithoutAddingHistory() throws {
+        let store = BaselineStore(directory: home.appendingPathComponent("store"))
+        let old = pluginItem(version: "1.0", "same\n"), moved = pluginItem(version: "2.0", "same\n")
+        try store.save([old], at: Date(timeIntervalSince1970: 0))
+        try store.save([moved], at: Date(timeIntervalSince1970: 100))
+        let stored = try XCTUnwrap(try store.load()?.items[moved.id])
+        XCTAssertEqual(stored.firstSeen, Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(stored.current, moved)
+        XCTAssertTrue(stored.history.isEmpty)
+    }
+
+    func testStoreRefreshesOriginWithoutCountingAChange() throws {
+        let store = BaselineStore(directory: home.appendingPathComponent("store"))
+        let tagged = pluginItem(version: "1.0", "same\n")
+        let build16 = BaselineItem(harnessID: tagged.harnessID, kind: tagged.kind, name: tagged.name, placeLabel: tagged.placeLabel,
+                                   linkTargetLabel: nil, files: tagged.files)
+        XCTAssertEqual(build16.id, tagged.id)
+        try store.save([build16], at: Date(timeIntervalSince1970: 0))
+        try store.save([tagged], at: Date(timeIntervalSince1970: 100))
+        let stored = try XCTUnwrap(try store.load()?.items[tagged.id])
+        XCTAssertEqual(stored.current.origin, tagged.origin)
+        XCTAssertEqual(stored.lastChanged, Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(stored.history.isEmpty)
+    }
+
+    func testReviewedBuild16FileStillLoads() throws {
+        let directory = home.appendingPathComponent("data")
+        let json = #"{"items":{"claude-code|skill|~/.claude/plugins/cache/market/tool/1.0/skills/plan":{"name":"tool/plan","sha256":"abc"}},"# +
+            #""reviewedAt":"2026-11-01T00:00:00Z","uid":\#(getuid()),"version":1}"#
+        try AppDataFile.save(Data(json.utf8), to: directory.appendingPathComponent(ReviewedBaseline.fileName))
+        let reviewed = try XCTUnwrap(try ReviewedBaseline.load(from: directory))
+        let entry = try XCTUnwrap(reviewed.items.values.first)
+        XCTAssertEqual(entry.sha256, "abc")
+        XCTAssertNil(entry.origin)
+        let moved = pluginItem(version: "1.0", "x")
+        XCTAssertEqual(ReviewedBaseline(reviewedAt: Date(), of: [moved]).items[moved.id]?.origin, moved.origin)
+    }
+
     func testStoreIsOwnerOnly() throws {
         try file(".claude/agents/a.md", "x\n")
         let directory = home.appendingPathComponent("store")

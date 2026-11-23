@@ -72,6 +72,82 @@ final class BaselineFindingsTests: XCTestCase {
         XCTAssertEqual(findings.filter { $0.kind == .removed }.flatMap(\.itemIDs), [b.id])
     }
 
+    // MARK: - Version moves
+
+    private func pluginItem(_ skill: String = "plan", version: String?, folder: String? = nil, _ text: String) -> BaselineItem {
+        BaselineItem(harnessID: "claude-code", kind: .skill, name: "tool/\(skill)",
+                     placeLabel: "~/.claude/plugins/cache/market/tool/\(folder ?? version ?? "x")/skills/\(skill)", linkTargetLabel: nil,
+                     files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(text), text: text)],
+                     origin: ItemOrigin(marketplace: "market", plugin: "tool", version: version))
+    }
+    private func reviewed(_ items: [BaselineItem]) -> [String: ReviewedEntry] { ReviewedBaseline(reviewedAt: Date(), of: items).items }
+    private func changes(_ findings: [BaselineFinding]) -> [BaselineFinding] {
+        findings.filter { [.new, .removed, .changed].contains($0.kind) }
+    }
+
+    func testReviewedEntryMoveKeyMatchesTheItemsMoveKey() {
+        let old = pluginItem(version: "1.0", "a")
+        XCTAssertEqual(reviewed([old])[old.id]?.moveKey(id: old.id), old.moveKey)
+        XCTAssertNil(ReviewedEntry(sha256: "x", name: "tool/plan").moveKey(id: old.id))
+    }
+
+    func testMoveWithSameContentIsNoFinding() {
+        let old = pluginItem(version: "1.0", "same\n"), moved = pluginItem(version: "2.0", "same\n")
+        XCTAssertNotEqual(old.id, moved.id)
+        XCTAssertTrue(changes(BaselineFindings.compare(reference: reviewed([old]), current: [moved], since: "your last review")).isEmpty)
+    }
+
+    func testMoveWithDifferentContentIsOneChangedFinding() throws {
+        let old = pluginItem(version: "1.0", "before\n"), moved = pluginItem(version: "2.0", "after\n")
+        let findings = BaselineFindings.compare(reference: reviewed([old]), current: [moved], since: "your last review")
+        let f = try XCTUnwrap(findings.first { $0.kind == .changed })
+        XCTAssertEqual(f.itemIDs, [moved.id, old.id])
+        XCTAssertEqual(f.detail, "tool/plan changed since your last review (1.0 → 2.0).")
+        XCTAssertFalse(findings.contains { $0.kind == .new || $0.kind == .removed })
+        XCTAssertEqual(changes(findings).count, 1)
+    }
+
+    func testMoveWithUnknownVersionsSaysUnknown() throws {
+        let old = pluginItem(version: nil, folder: "aaa", "before\n"), moved = pluginItem(version: "2.0", "after\n")
+        let f = try XCTUnwrap(BaselineFindings.compare(reference: reviewed([old]), current: [moved], since: "the last check").first { $0.kind == .changed })
+        XCTAssertEqual(f.detail, "tool/plan changed since the last check (unknown → 2.0).")
+    }
+
+    func testUnpairedLeftoversStayNewAndRemoved() {
+        let old = pluginItem(version: "1.0", "before\n")
+        let moved = pluginItem(version: "2.0", "after\n")
+        let added = pluginItem("ship", version: "2.0", "fresh\n")
+        let gone = pluginItem("old", version: "1.0", "gone\n")
+        let findings = changes(BaselineFindings.compare(reference: reviewed([old, gone]), current: [moved, added], since: "your last review"))
+        XCTAssertEqual(findings.filter { $0.kind == .changed }.map(\.itemIDs), [[moved.id, old.id]])
+        XCTAssertEqual(findings.filter { $0.kind == .new }.map(\.itemIDs), [[added.id]])
+        XCTAssertEqual(findings.filter { $0.kind == .removed }.map(\.itemIDs), [[gone.id]])
+    }
+
+    func testTwoNewWithOneMatchingRemovedPairOnce() {
+        // Two current copies share the move key (say, two folders read for one plugin): only one pairs.
+        let old = pluginItem(version: "1.0", "before\n")
+        let first = pluginItem(version: "2.0", "after\n"), second = pluginItem(version: "3.0", "other\n")
+        let findings = changes(BaselineFindings.compare(reference: reviewed([old]), current: [second, first], since: "your last review"))
+        XCTAssertEqual(findings.filter { $0.kind == .changed }.map(\.itemIDs), [[first.id, old.id]], "sorted id order")
+        XCTAssertEqual(findings.filter { $0.kind == .new }.map(\.itemIDs), [[second.id]])
+        XCTAssertTrue(findings.filter { $0.kind == .removed }.isEmpty)
+    }
+
+    func testReferenceWithoutOriginDoesNotPair() {
+        let old = pluginItem(version: "1.0", "same\n"), moved = pluginItem(version: "2.0", "same\n")
+        let build16 = [old.id: ReviewedEntry(sha256: old.sha256, name: old.name)]
+        let findings = changes(BaselineFindings.compare(reference: build16, current: [moved], since: "your last review"))
+        XCTAssertEqual(findings.filter { $0.kind == .new }.map(\.itemIDs), [[moved.id]])
+        XCTAssertEqual(findings.filter { $0.kind == .removed }.map(\.itemIDs), [[old.id]])
+        XCTAssertTrue(findings.filter { $0.kind == .changed }.isEmpty)
+    }
+
+    func testCompareAgainstPreviousCapturePairsMoves() {
+        let old = pluginItem(version: "1.0", "same\n"), moved = pluginItem(version: "2.0", "same\n")
+        XCTAssertTrue(changes(BaselineFindings.compare(previous: stored([old]), current: [moved])).isEmpty)
+    }
+
     func testFirstCaptureReportsNoNewOrChanged() {
         let findings = BaselineFindings.compare(previous: nil, current: [item("a", "1")])
         XCTAssertTrue(findings.filter { [.new, .changed, .removed].contains($0.kind) }.isEmpty)

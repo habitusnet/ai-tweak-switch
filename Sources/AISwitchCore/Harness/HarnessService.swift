@@ -1,5 +1,13 @@
 import Foundation
 
+/// A plugin whose version differs from the one reviewed. `key` is "plugin@marketplace"; nil versions read as unknown.
+public struct PluginUpdate: Sendable, Hashable {
+    public let key: String
+    public let from: String?
+    public let to: String?
+    public init(key: String, from: String?, to: String?) { self.key = key; self.from = from; self.to = to }
+}
+
 public struct HarnessCheckResult: Sendable {
     public let verdicts: [CopyVerdict]
     public let baselineItems: [BaselineItem]
@@ -12,11 +20,15 @@ public struct HarnessCheckResult: Sendable {
     public let newlyRisky: Int
     /// For each changed item, the copy it changed from, so its text can be compared. In memory only.
     public let changedFrom: [String: BaselineItem]
+    /// Plugins whose current version differs from the reviewed one, sorted by key.
+    public let pluginUpdates: [PluginUpdate]
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
-                peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:]) {
+                peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:],
+                pluginUpdates: [PluginUpdate] = []) {
         self.verdicts = verdicts; self.baselineItems = baselineItems; self.baselineFindings = baselineFindings; self.flags = flags
         self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky; self.changedFrom = changedFrom
+        self.pluginUpdates = pluginUpdates
     }
 }
 
@@ -108,7 +120,9 @@ public actor HarnessService {
         } catch {
             problems.append("The reviewed skills state could not be read, so changes are listed against the last check. It was left as it is.")
             since = "the last check"
-            reference = baselineUsable ? previous.map { $0.items.mapValues { ReviewedEntry(sha256: $0.current.sha256, name: $0.current.name) } } : nil
+            reference = baselineUsable ? previous.map { $0.items.mapValues {
+                ReviewedEntry(sha256: $0.current.sha256, name: $0.current.name, origin: $0.current.origin)
+            } } : nil
         }
         let findings = BaselineFindings.compare(reference: reference, current: items, since: since)
         let touched = Set(findings.filter { $0.kind == .new || $0.kind == .changed }.flatMap(\.itemIDs))
@@ -123,15 +137,36 @@ public actor HarnessService {
         }
 
         // The text a changed item had when reviewed, when the stored history still holds it; else the last capture.
+        // A moved item's finding lists its current id first and its reviewed id last; before the first save after
+        // the move, only the reviewed id is stored.
         var changedFrom: [String: BaselineItem] = [:]
-        for id in findings.filter({ $0.kind == .changed }).flatMap(\.itemIDs) {
-            guard let stored = previous?.items[id] else { continue }
+        for finding in findings where finding.kind == .changed {
+            guard let id = finding.itemIDs.first, let reviewedID = finding.itemIDs.last,
+                  let stored = previous?.items[id] ?? previous?.items[reviewedID] else { continue }
             let copies = [stored.current] + stored.history
-            changedFrom[id] = copies.first { $0.sha256 == reference?[id]?.sha256 } ?? stored.current
+            changedFrom[id] = copies.first { $0.sha256 == reference?[reviewedID]?.sha256 } ?? stored.current
         }
         return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: items, baselineFindings: findings, flags: captured.flags,
                                   peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
-                                  changedFrom: changedFrom)
+                                  changedFrom: changedFrom, pluginUpdates: Self.pluginUpdates(reference: reference, current: items))
+    }
+
+    /// Plugins present both in the reference and now whose version differs, sorted by key. A reference without
+    /// origins (a build 16 reviewed file) lists none.
+    static func pluginUpdates(reference: [String: ReviewedEntry]?, current: [BaselineItem]) -> [PluginUpdate] {
+        guard let reference else { return [] }
+        var before: [String: String?] = [:]
+        for (_, entry) in reference.sorted(by: { $0.key < $1.key }) {
+            if let origin = entry.origin, before[origin.key] == nil { before[origin.key] = .some(origin.version) }
+        }
+        var after: [String: String?] = [:]
+        for item in current.sorted(by: { $0.id < $1.id }) {
+            if let origin = item.origin, after[origin.key] == nil { after[origin.key] = .some(origin.version) }
+        }
+        return after.keys.sorted().compactMap { key in
+            guard let from = before[key], let to = after[key], from != to else { return nil }
+            return PluginUpdate(key: key, from: from, to: to)
+        }
     }
 
     /// The official source an online check compares a copy with: the one for its install method, else npm or a release.

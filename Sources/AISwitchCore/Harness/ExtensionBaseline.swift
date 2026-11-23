@@ -347,7 +347,17 @@ public struct StoredBaseline: Codable, Sendable {
 public struct ReviewedEntry: Codable, Sendable, Equatable {
     public let sha256: String
     public let name: String
-    public init(sha256: String, name: String) { self.sha256 = sha256; self.name = name }
+    /// The plugin the item came from when reviewed; nil outside the plugin cache and in build 16 files.
+    public let origin: ItemOrigin?
+    public init(sha256: String, name: String, origin: ItemOrigin? = nil) { self.sha256 = sha256; self.name = name; self.origin = origin }
+
+    /// The reviewed item's `BaselineItem.moveKey`, with harness and kind taken from its id; nil without an origin.
+    public func moveKey(id: String) -> String? {
+        guard let origin else { return nil }
+        let parts = id.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return nil }
+        return "\(parts[0])|\(parts[1])|\(origin.key)|\(name)"
+    }
 }
 
 /// The reviewed baseline (`harness-reviewed.json`, owner-only `AppDataFile`): new and changed items are listed
@@ -362,7 +372,8 @@ public struct ReviewedBaseline: Codable, Sendable {
 
     public init(reviewedAt: Date, items: [String: ReviewedEntry]) { self.reviewedAt = reviewedAt; self.items = items }
     public init(reviewedAt: Date, of items: [BaselineItem]) {
-        self.init(reviewedAt: reviewedAt, items: Dictionary(items.map { ($0.id, ReviewedEntry(sha256: $0.sha256, name: $0.name)) }, uniquingKeysWith: { a, _ in a }))
+        self.init(reviewedAt: reviewedAt, items: Dictionary(items.map { ($0.id, ReviewedEntry(sha256: $0.sha256, name: $0.name, origin: $0.origin)) },
+                                                            uniquingKeysWith: { a, _ in a }))
     }
 
     static var encoder: JSONEncoder { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]; return e }
@@ -403,15 +414,30 @@ public struct BaselineStore {
 
     public func save(_ items: [BaselineItem], at date: Date) throws {
         let previous = try load()?.items ?? [:]
+        // A plugin item that moved to a new version folder keeps its stored copy: first-seen date and history.
+        let currentIDs = Set(items.map(\.id))
+        var movedFrom: [String: [String]] = [:]
+        for (id, stored) in previous.sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
+            if let key = stored.current.moveKey { movedFrom[key, default: []].append(id) }
+        }
         var byHarness: [String: [String: StoredItem]] = [:]
-        for item in items {
-            var stored = previous[item.id] ?? StoredItem(current: item, firstSeen: date, lastChanged: date, history: [])
+        for item in items.sorted(by: { $0.id < $1.id }) {
+            var stored: StoredItem
+            if let existing = previous[item.id] {
+                stored = existing
+            } else if let key = item.moveKey, let oldID = movedFrom[key]?.first, let existing = previous[oldID] {
+                movedFrom[key]?.removeFirst()
+                stored = existing
+            } else {
+                stored = StoredItem(current: item, firstSeen: date, lastChanged: date, history: [])
+            }
             if stored.current.sha256 != item.sha256 {
                 stored.history.insert(stored.current, at: 0)
                 stored.history = Array(stored.history.prefix(Self.historyLimit))
-                stored.current = item
                 stored.lastChanged = date
             }
+            // Same content: take the new id and origin (an item stored by build 16 has none) without counting a change.
+            stored.current = item
             byHarness[item.harnessID, default: [:]][item.id] = stored
         }
         let existing = Set(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(".json") })
