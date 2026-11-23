@@ -270,5 +270,14 @@ final class HarnessServiceTests: XCTestCase {
         // A check that doesn't persist still reports dates, from the stored baseline plus this check.
         let dry = await try service().check(online: nil, persist: false, now: Date(timeIntervalSince1970: 3_000))
         XCTAssertEqual(dry.itemDates[id]?.firstSeen, Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(dry.itemDates[id]?.lastChanged, Date(timeIntervalSince1970: 2_000))
+        // A version-folder move keeps firstSeen; unchanged text keeps the stored lastChanged (persisted and not).
+        try installPlugin(version: "2.0", skill: "two\n")
+        let newID = pluginSkillID("2.0")
+        let movedDry = await try service().check(online: nil, persist: false, now: Date(timeIntervalSince1970: 4_000))
+        XCTAssertEqual(movedDry.itemDates[newID], ItemDates(firstSeen: Date(timeIntervalSince1970: 1_000), lastChanged: Date(timeIntervalSince1970: 2_000)))
+        let moved = await try service().check(online: nil, persist: true, now: Date(timeIntervalSince1970: 5_000))
+        XCTAssertEqual(moved.itemDates[newID], movedDry.itemDates[newID])
+        XCTAssertNil(moved.itemDates[id])
     }
 }

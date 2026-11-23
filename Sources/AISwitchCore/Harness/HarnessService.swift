@@ -172,18 +172,10 @@ public actor HarnessService {
     /// date becomes `now` when its text differs from the stored copy.
     static func itemDates(previous: StoredBaseline?, current items: [BaselineItem], now: Date) -> [String: ItemDates] {
         let stored = previous?.items ?? [:]
-        let currentIDs = Set(items.map(\.id))
-        var movedFrom: [String: [String]] = [:]
-        for (id, old) in stored.sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
-            if let key = old.current.moveKey { movedFrom[key, default: []].append(id) }
-        }
+        let moves = BaselineStore.pairMoves(previous: stored, current: items)
         var dates: [String: ItemDates] = [:]
         for item in items.sorted(by: { $0.id < $1.id }) {
-            var match = stored[item.id]
-            if match == nil, let key = item.moveKey, let oldID = movedFrom[key]?.first, let old = stored[oldID] {
-                movedFrom[key]?.removeFirst()
-                match = old
-            }
+            let match = stored[item.id] ?? moves[item.id].flatMap { stored[$0] }
             if let match {
                 dates[item.id] = ItemDates(firstSeen: match.firstSeen, lastChanged: match.current.sha256 == item.sha256 ? match.lastChanged : now)
             } else {
@@ -200,19 +192,7 @@ public actor HarnessService {
     /// candidates are claimed one to one in sorted id order, as `BaselineStore.save` pairs them.
     static func changedFrom(findings: [BaselineFinding], reference: [String: ReviewedEntry]?, previous: StoredBaseline?,
                             current items: [BaselineItem]) -> [String: BaselineItem] {
-        let currentIDs = Set(items.map(\.id))
-        var candidates: [String: [StoredItem]] = [:]
-        for (id, stored) in (previous?.items ?? [:]).sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
-            if let key = stored.current.moveKey { candidates[key, default: []].append(stored) }
-        }
-        // Claim candidates for every moved item in sorted id order, changed or not, as `BaselineStore.save` does, so an
-        // unchanged move never leaves its stored copy for the next item with the same move key.
-        var claimed: [String: StoredItem] = [:]
-        for item in items.sorted(by: { $0.id < $1.id }) where previous?.items[item.id] == nil {
-            guard let key = item.moveKey, let first = candidates[key]?.first else { continue }
-            candidates[key]?.removeFirst()
-            claimed[item.id] = first
-        }
+        let claimed = BaselineStore.pairMoves(previous: previous?.items ?? [:], current: items).compactMapValues { previous?.items[$0] }
         var changedFrom: [String: BaselineItem] = [:]
         let changed = findings.filter { $0.kind == .changed && !$0.itemIDs.isEmpty }.sorted { $0.itemIDs[0] < $1.itemIDs[0] }
         for finding in changed {

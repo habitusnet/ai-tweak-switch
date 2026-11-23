@@ -412,21 +412,34 @@ public struct BaselineStore {
         return merged
     }
 
+    /// New id -> old id for current items absent from `previous` whose plugin item moved (same move key) from a stored
+    /// item that is itself absent from `current`. Claimed one to one, both sides in sorted id order. The one pairing
+    /// rule shared by `save`, `HarnessService.changedFrom` and `HarnessService.itemDates`.
+    static func pairMoves(previous: [String: StoredItem], current items: [BaselineItem]) -> [String: String] {
+        let currentIDs = Set(items.map(\.id))
+        var candidates: [String: [String]] = [:]
+        for (id, stored) in previous.sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
+            if let key = stored.current.moveKey { candidates[key, default: []].append(id) }
+        }
+        var moves: [String: String] = [:]
+        for item in items.sorted(by: { $0.id < $1.id }) where previous[item.id] == nil {
+            guard let key = item.moveKey, let oldID = candidates[key]?.first else { continue }
+            candidates[key]?.removeFirst()
+            moves[item.id] = oldID
+        }
+        return moves
+    }
+
     public func save(_ items: [BaselineItem], at date: Date) throws {
         let previous = try load()?.items ?? [:]
         // A plugin item that moved to a new version folder keeps its stored copy: first-seen date and history.
-        let currentIDs = Set(items.map(\.id))
-        var movedFrom: [String: [String]] = [:]
-        for (id, stored) in previous.sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
-            if let key = stored.current.moveKey { movedFrom[key, default: []].append(id) }
-        }
+        let moves = Self.pairMoves(previous: previous, current: items)
         var byHarness: [String: [String: StoredItem]] = [:]
         for item in items.sorted(by: { $0.id < $1.id }) {
             var stored: StoredItem
             if let existing = previous[item.id] {
                 stored = existing
-            } else if let key = item.moveKey, let oldID = movedFrom[key]?.first, let existing = previous[oldID] {
-                movedFrom[key]?.removeFirst()
+            } else if let oldID = moves[item.id], let existing = previous[oldID] {
                 stored = existing
             } else {
                 stored = StoredItem(current: item, firstSeen: date, lastChanged: date, history: [])
