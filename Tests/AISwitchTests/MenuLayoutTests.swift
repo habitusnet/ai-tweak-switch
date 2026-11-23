@@ -93,6 +93,47 @@ final class MenuLayoutTests: XCTestCase {
         }
     }
 
+    func testSaveHarnessReportNeedsACheck() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertEqual(model.saveHarnessReportDisabledReason, "No check has run yet.")
+        model.applyHarnessResult(Self.harnessResult(items: []))
+        XCTAssertNil(model.saveHarnessReportDisabledReason)
+    }
+
+    func testHarnessReportTextExcludesInstructions() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertNil(try model.harnessReportText())
+        let note = BaselineItem(harnessID: "claude-code", kind: .instructions, name: "CLAUDE.md", placeLabel: "~/.claude/CLAUDE.md", linkTargetLabel: nil,
+                                files: [BaselineFile(relativePath: "CLAUDE.md", sha256: "ee", text: "PERSONAL PROSE")])
+        let skill = BaselineItem(harnessID: "claude-code", kind: .skill, name: "deploy", placeLabel: "~/.claude/skills/deploy", linkTargetLabel: nil,
+                                 files: [BaselineFile(relativePath: "SKILL.md", sha256: "cd", text: "x")])
+        model.applyHarnessResult(Self.harnessResult(items: [note, skill]))
+        let text = try XCTUnwrap(try model.harnessReportText())
+        XCTAssertTrue(text.contains("deploy"))
+        XCTAssertFalse(text.contains("CLAUDE.md"))
+        XCTAssertFalse(text.contains("PERSONAL PROSE"))
+        XCTAssertFalse(text.contains("|instructions|"))
+    }
+
+    func testAboutCreditsCopy() throws {
+        XCTAssertEqual(AboutPanel.credits(licencesURL: nil).string, AboutPanel.summary)
+        let url = URL(fileURLWithPath: "/tmp/DependencyLicenses")
+        let credits = AboutPanel.credits(licencesURL: url)
+        let range = (credits.string as NSString).range(of: "Licences")
+        XCTAssertNotEqual(range.location, NSNotFound)
+        XCTAssertEqual(credits.attribute(.link, at: range.location, effectiveRange: nil) as? URL, url)
+        XCTAssertTrue(credits.string.hasPrefix(AboutPanel.summary + "\n\n"))
+    }
+
+    private static func harnessResult(items: [BaselineItem]) -> HarnessCheckResult {
+        HarnessCheckResult(verdicts: [], baselineItems: items, baselineFindings: [], flags: [], peer: nil,
+                           checkedAt: Date(timeIntervalSince1970: 0), problems: [], newlyRisky: 0)
+    }
+
     nonisolated private static func exposure(longName: Bool) -> ExposureState {
         ExposureState(appleIntelligence: true, siri: false, siriAIBeta: nil, siriAIAppInstalled: false,
                       providers: [.init(name: longName ? "An unusually long provider name for interface review" : "ChatGPT",

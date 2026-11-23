@@ -23,6 +23,19 @@ struct AISwitchApp: App {
             CommandGroup(replacing: .appTermination) {
                 Button("Quit AI Switch") { model.requestQuit() }.keyboardShortcut("q")
             }
+            CommandGroup(replacing: .appInfo) {
+                Button("About AI Switch") { AboutPanel.show() }
+            }
+            CommandGroup(replacing: .newItem) {
+                Button("Save Harness Report…") { model.openWorkspace?(); model.saveHarnessReport() }
+                    .disabled(because: model.saveHarnessReportDisabledReason)
+                Button("Preview Diagnostic Export…") { model.openWorkspace?(); model.previewExport() }
+                Divider()
+                Button("Save Conversation…") { model.openWorkspace?(); model.saveTranscript() }
+                    .disabled(because: model.saveConversationDisabledReason)
+                Button("Import Model Folder…") { model.openWorkspace?(); model.importModel() }
+                    .disabled(because: model.modelSelectionDisabledReason)
+            }
             CommandGroup(before: .sidebar) {
                 Picker("Perspective", selection: $model.perspective) {
                     ForEach(Perspective.allCases) { Text($0.rawValue).tag($0) }

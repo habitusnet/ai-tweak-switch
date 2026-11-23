@@ -72,6 +72,10 @@ public struct HarnessReport: Codable, Sendable, Equatable {
     }
 
     static var encoder: JSONEncoder { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]; return e }
+    /// The report as text for a save panel, with the same encoding as the file the check writes.
+    public static func encodedText(_ report: HarnessReport) throws -> String {
+        String(decoding: try encoder.encode(report), as: UTF8.self)
+    }
     static var decoder: JSONDecoder { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }
 
     public static func write(_ report: HarnessReport, to directory: URL) throws {

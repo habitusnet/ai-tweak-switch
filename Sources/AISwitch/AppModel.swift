@@ -1732,6 +1732,20 @@ final class AppModel: ObservableObject {
             catch { pendingSeverity = .failure; message = error.localizedDescription }
         }
     }
+    var saveHarnessReportDisabledReason: String? { harness == nil ? "No check has run yet." : nil }
+    /// The shared report for the last check, built through `HarnessReport.make` so instruction files never enter it.
+    func harnessReportText() throws -> String? {
+        guard let harness else { return nil }
+        let report = HarnessReport.make(producer: "AI Switch", at: harness.checkedAt, verdicts: harness.verdicts,
+                                        items: harness.baselineItems, findings: harness.baselineFindings)
+        return try HarnessReport.encodedText(report)
+    }
+    func saveHarnessReport() {
+        do {
+            guard let text = try harnessReportText() else { return }
+            saveText(text, name: "AI Switch harness report.json", type: .json)
+        } catch { pendingSeverity = .failure; message = error.localizedDescription }
+    }
     func saveTranscript() { saveText(transcript.map { "\($0.role):\n\($0.text)" }.joined(separator: "\n\n"), name: "AI Switch conversation.txt", type: .plainText) }
 
     func requestQuit() {
