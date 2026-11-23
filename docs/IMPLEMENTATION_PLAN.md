@@ -346,3 +346,16 @@ Open gates: the owner gates in the spec (acceptance, R3, the loaded-model runner
 - **Eng re-run (2026-11-21):** the shared answers D17 and D18 apply (see the routing entry); "Refresh a harness's usage" is listed only once A2 has sourced text, and left out with A2 if the cache lifecycle check finds no refreshing action (D19); the shared fetch time is not part of a usage window's shape, and a passed reset outranks "fetch time unknown", with the differing-caches warning alongside either (D22). The design re-check (2026-11-22) puts that warning on one line per tool under the usage lines, replacing the "May be from another sign-in" caption (DR20).
 
 Open gates: the owner gates in the spec, and the "Harness accounts" row in section 7.
+
+### Harness flow map, File menu and About — built 2026-11-23 (build 17)
+
+[docs/superpowers/specs/2026-11-23-harness-flow-map-design.md](superpowers/specs/2026-11-23-harness-flow-map-design.md) is the design.
+
+- **Built (2026-11-23):** `Harness/InstalledPlugins.swift` (marketplace, plugin and installed version per plugin item), `Harness/PluginEnablement.swift` (`enabledPlugins` booleans only), `Harness/HarnessActivation.swift` (when each item or hook/MCP entry acts, from captured text only), `Harness/HarnessFlow.swift` (the pure graph, filters, folds, paths), instruction files as `.instructions` baseline items kept out of `harness-report.json`, version moves paired as one change with their earlier copy kept for Show changes, `HarnessFlowView.swift` and `HarnessFlowDetail.swift` (Copies | Skills & agents switch, map, panel, List), a File menu, and `AboutPanel.swift`. Build number 17; the version stays 0.7.0.
+- **Departures from the spec, as built:**
+  - Codex skills read "When you or the model call it", or "When you call it" when implicit use is off (`agents/openai.yaml`), not "When the model picks it". Sources and the full rule table are in `docs/THIRD_PARTY_FACTS.md`, "When harness items act".
+  - Places the documentation doesn't cover read Unknown (hooks or MCP servers in `~/.claude.json` or `~/.claude/settings.json`; opencode agents not set to `mode: subagent`).
+  - `.instructions` items are excluded from the same-name rule; the duplicate rule is unchanged.
+  - Overview's line is unchanged and counts changed items only. The Skills & agents segment count also counts new and removed items (a moved item counts once).
+  - The spec's single `HarnessFlowView.swift` became two files, `HarnessFlowView.swift` and `HarnessFlowDetail.swift`.
+- **Open gates:** packaged-app checks (menu bar order with File between the app menu and Edit, File item states and disabled reasons, About panel and Licences link, both Harnesses panes at 1060 and 840 in light and dark, keyboard traversal of nodes and List, VoiceOver). Until they run, the File and About menu placement is unverified; the fallbacks named in the spec (`.saveItem`, then AppKit menu insertion) are not implemented.

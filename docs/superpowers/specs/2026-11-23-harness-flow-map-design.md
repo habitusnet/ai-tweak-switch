@@ -1,6 +1,6 @@
 # Harness flow map, File menu and About (design, 23 Nov 2026)
 
-Status: **proposed; awaiting owner approval.** Nothing in this document is built. The owner picked the left-to-right map, asked for the full version, and handed the remaining decisions to the author ("make all the recommended decisions"). Each such decision is marked **(author's call)**.
+Status: **built on 2026-11-23; packaged-app checks pending.** The owner picked the left-to-right map, asked for the full version, and handed the remaining decisions to the author ("make all the recommended decisions"). Each such decision is marked **(author's call)**. Departures from this text are listed in `docs/IMPLEMENTATION_PLAN.md` and `CHANGELOG.md`.
 
 ## Why
 

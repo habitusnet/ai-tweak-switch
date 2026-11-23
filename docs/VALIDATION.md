@@ -496,3 +496,14 @@ After the owner updated the Mac to macOS 27.2.1 (`26B131`; Xcode 27.2 / Swift 6.
 | `siriappintentsd` | Siri | `/System/Library/PrivateFrameworks/SiriAppIntentsRuntime.framework/siriappintentsd` | `com.apple.siriappintentsd` | user (LaunchAgent) |
 
 The additions are shown in the AI processes list only; none is added to `Catalog.reclaimable` (`testMacOS27_2AdditionsAreShownButNeverReclaimable`). Whether they all existed on 27.0.1 was not recorded. The feature grouping follows the framework names and is not proof of what each process does; `knowledge-agent` in particular is a general on-device knowledge store that Apple Intelligence draws on, not an Apple Intelligence-only helper. The qualification plan's environment line now names 27.2.1.
+
+## Harness flow map, File menu and About — build 17 — 2026-11-23
+
+Source and package checks only, on the owner's Mac (macOS 27.2.1, Xcode 27.2 / Swift 6.4.2), branch `feature/harness-flow-map` after Tasks 1 to 8. Nothing was installed to `~/Applications` and no AI Switch app was launched.
+
+- `swift test --build-system swiftbuild`: AISwitchCoreTests 308 tests (3 skipped, 0 failures); AISwitchTests 154 tests (2 skipped, 0 failures).
+- `./build.sh --no-install`: "Build complete!", then "Built: build/AI Switch.app" (ad-hoc signed, verification steps passed).
+- `plutil -extract CFBundleVersion raw "build/AI Switch.app/Contents/Info.plist"`: `17`.
+- Per-task commands and counts are in the Task 1 to 8 reports under `.superpowers/sdd/2026-11-23-harness-flow-map/`. The activation rules were checked against the documentation on 2026-11-23; sources are in `docs/THIRD_PARTY_FACTS.md`, "When harness items act". Codex skills read "When you or the model call it" (or "When you call it" when implicit use is off) because the documentation says both can call a skill; places the documentation doesn't cover read Unknown.
+- Not yet done: all packaged-app checks. This covers menu bar order (File between the app menu and Edit; the placement is unverified, with `.saveItem` and AppKit insertion as untried fallbacks), File item enabled states and disabled reasons before and after a harness check, the About panel and its Licences link, both Harnesses panes at 1060 and 840 points wide in light and dark, keyboard traversal of map nodes and the List, and VoiceOver on one node and one List row. The map's look, width thresholds (760 and 560 points of content) and announcement behaviour are therefore unobserved in the real app; the tests cover the graph, copy and thresholds, not rendering.
+
