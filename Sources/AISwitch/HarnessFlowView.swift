@@ -10,6 +10,7 @@ struct HarnessFlowView: View {
     @State private var filter: FlowFilter = .needsAttention
     @State private var search = ""
     @State private var showList = false
+    @State private var sort: ListSort = .grouped
     @State private var selection: String?
     @State private var expanded: Set<String> = []
     @State private var width: CGFloat = 809
@@ -18,7 +19,7 @@ struct HarnessFlowView: View {
     /// The last built flow, context and List outline, and the landing agent. A reference held in state, so filling
     /// it while drawing changes no state. Every build uses the entries the check read once (`flowEntries`).
     private final class FlowCache {
-        struct Key: Equatable { let checkedAt: Date; let harnessID: String; let filter: FlowFilter; let search: String }
+        struct Key: Equatable { let checkedAt: Date; let harnessID: String; let filter: FlowFilter; let search: String; let sort: ListSort }
         var key: Key?
         var flow: HarnessFlow?
         var context: HarnessPresentation.FlowContext?
@@ -30,7 +31,7 @@ struct HarnessFlowView: View {
 
     /// Rebuilt only when the check, the agent, the filter or the search changes.
     private func flow(for id: String) -> HarnessFlow {
-        let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search)
+        let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search, sort: .grouped)
         if cache.key == key, let flow = cache.flow { return flow }
         let flow = HarnessFlow.build(harnessID: id, items: result.baselineItems, findings: result.baselineFindings,
                                      enablement: result.enablement, updates: result.pluginUpdates, filter: filter, search: search,
@@ -47,9 +48,9 @@ struct HarnessFlowView: View {
     }
 
     private func outline(for id: String) -> [HarnessPresentation.OutlineRow] {
-        let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search)
+        let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search, sort: sort)
         if cache.outlineKey == key, let outline = cache.outline { return outline }
-        let outline = HarnessPresentation.outline(result, harnessID: id, filter: filter, search: search, context: context(for: id))
+        let outline = HarnessPresentation.outline(result, harnessID: id, filter: filter, search: search, sort: sort, context: context(for: id))
         cache.outlineKey = key; cache.outline = outline
         return outline
     }
@@ -96,6 +97,7 @@ struct HarnessFlowView: View {
         // A selection or an open fold from another filter or search would point at nodes no longer drawn.
         .onChange(of: filter) { clearSelection() }
         .onChange(of: search) { clearSelection() }
+        .onChange(of: sort) { clearSelection() }
     }
 
     private func clearSelection() { selection = nil; expanded = [] }
@@ -139,11 +141,19 @@ struct HarnessFlowView: View {
         }
         .pickerStyle(.segmented).labelsHidden().fixedSize()
         .disabled(because: layout == .list ? "The window is too narrow for the map, so the List shows." : nil)
+        let listing = showList || layout == .list
+        let sortMenu = Menu(HarnessPresentation.sortLabel(sort)) {
+            Button("Grouped") { sort = .grouped }
+            ForEach(HarnessPresentation.effectOrder, id: \.self) { effect in
+                Button(HarnessPresentation.effectName(effect)) { sort = HarnessPresentation.sortAfterPicking(effect, from: sort) }
+            }
+        }
+        .fixedSize()
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { harnessPicker; filterPicker; searchField; Spacer(minLength: 0); viewPicker }
+            HStack(spacing: 12) { harnessPicker; filterPicker; searchField; Spacer(minLength: 0); if listing { sortMenu }; viewPicker }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) { harnessPicker; filterPicker }
-                HStack(spacing: 12) { searchField; viewPicker }
+                HStack(spacing: 12) { searchField; if listing { sortMenu }; viewPicker }
             }
         }
     }

@@ -142,15 +142,71 @@ extension HarnessPresentation {
         /// The item whose changes this row offers to show; set on the first row of a changed item only.
         var changesItemID: String? = nil
         var children: [OutlineRow]?
+        /// Chip text per effect, all six on an entry row ("—" where the effect has no chip); empty on a group row.
+        var impact: [ImpactEffect: String] = [:]
 
-        var accessibilityLabel: String { ([title, status.word] + [caption].compactMap { $0 }).joined(separator: ", ") }
+        var accessibilityLabel: String {
+            let cells = HarnessPresentation.effectOrder.compactMap { effect in impact[effect].map { "\(HarnessPresentation.effectName(effect)): \($0)" } }
+            return ([title, status.word] + [caption].compactMap { $0 } + cells).joined(separator: ", ")
+        }
+    }
+
+    /// Headline order.
+    static let effectOrder: [ImpactEffect] = [.findings, .power, .change, .weight, .reach, .origin]
+
+    static func effectName(_ effect: ImpactEffect) -> String {
+        switch effect {
+        case .findings: "Findings"
+        case .power: "Power"
+        case .change: "Change"
+        case .weight: "Weight"
+        case .reach: "Reach"
+        case .origin: "Origin"
+        }
+    }
+
+    /// The sort menu's words for a sort, e.g. "Sort: Weight, highest first".
+    static func sortLabel(_ sort: ListSort) -> String {
+        switch sort {
+        case .grouped: "Sort: Grouped"
+        case let .by(effect, ascending):
+            "Sort: \(effectName(effect)), \(effect == .origin ? (ascending ? "A to Z" : "Z to A") : (ascending ? "lowest first" : "highest first"))"
+        }
+    }
+
+    /// Picking the sorted effect again flips it; a new effect starts highest first.
+    static func sortAfterPicking(_ effect: ImpactEffect, from sort: ListSort) -> ListSort {
+        if case let .by(current, ascending) = sort, current == effect { return .by(effect, ascending: !ascending) }
+        return .by(effect, ascending: false)
     }
 
     /// The map as an outline, source › plugin › entry, under the same filter and search.
     static func outline(_ result: HarnessCheckResult, harnessID: String, filter: FlowFilter, search: String,
-                        context given: FlowContext? = nil) -> [OutlineRow] {
+                        sort: ListSort = .grouped, context given: FlowContext? = nil) -> [OutlineRow] {
         let context = given ?? FlowContext(result, harnessID: harnessID)
         let shown = context.entries.filter { context.kept($0, filter: filter) && context.matches($0, search: search) }
+        func cells(_ entry: FlowEntry) -> [ImpactEffect: String] {
+            let chips = context.chips(forItem: entry.itemID)
+            return Dictionary(uniqueKeysWithValues: effectOrder.map { effect in (effect, chips.first { $0.effect == effect }?.text ?? "—") })
+        }
+        func row(_ entry: FlowEntry, caption: String, changes: Bool) -> OutlineRow {
+            OutlineRow(id: "entry:\(entry.id)", title: entry.label, icon: iconForRole[entry.role], status: context.status(of: entry),
+                       caption: caption, findings: (context.findings[entry.itemID] ?? []).map(\.detail),
+                       changesItemID: changes ? entry.itemID : nil, children: nil, impact: cells(entry))
+        }
+        if case let .by(effect, ascending) = sort {
+            // One level: items ranked by the effect, each item's entries together in their original order.
+            let byItem = Dictionary(grouping: shown, by: \.itemID)
+            let ranked = ImpactSort.order(byItem.keys.compactMap { context.impacts[$0] }, by: effect, ascending: ascending,
+                                          name: { context.items[$0]?.name ?? $0 }).map(\.itemID)
+            let unranked = byItem.keys.filter { context.impacts[$0] == nil }.sorted()
+            var offered = Set<String>()
+            return (ranked + unranked).flatMap { byItem[$0] ?? [] }.map { entry in
+                let place = context.items[entry.itemID]?.origin?.plugin ?? context.source(of: entry)
+                let changes = result.changedFrom[entry.itemID] != nil && offered.insert(entry.itemID).inserted
+                return row(entry, caption: "\(place) · \(context.whenText(entry))", changes: changes)
+            }
+        }
         let roleOrder: [EntryRole] = [.instructions, .skill, .agent, .command, .hook, .mcpServer, .settings]
         func sourceRank(_ entry: FlowEntry) -> [String] {
             if context.items[entry.itemID]?.origin != nil { return ["0", context.source(of: entry)] }
@@ -167,10 +223,7 @@ extension HarnessPresentation {
                 var offered = Set<String>()
                 let rows = entries.map { entry in
                     let changes = result.changedFrom[entry.itemID] != nil && offered.insert(entry.itemID).inserted
-                    return OutlineRow(id: "entry:\(entry.id)", title: entry.label, icon: iconForRole[entry.role], status: context.status(of: entry),
-                                      caption: context.whenText(entry),
-                                      findings: (context.findings[entry.itemID] ?? []).map(\.detail),
-                                      changesItemID: changes ? entry.itemID : nil, children: nil)
+                    return row(entry, caption: context.whenText(entry), changes: changes)
                 }
                 return OutlineRow(id: "plugin:\(source)|\(plugin)", title: plugin, icon: nil, status: rows.map(\.status).min() ?? .noPatternMatched,
                                   caption: nil, findings: [], children: rows)
@@ -230,6 +283,12 @@ struct HarnessFlowDetail: View {
     }
 }
 
+/// How the List is ordered: grouped as source, plugin, entry, or one flat list ranked by an effect.
+enum ListSort: Hashable {
+    case grouped
+    case by(ImpactEffect, ascending: Bool)
+}
+
 /// The List: the map as an outline. It is the keyboard and VoiceOver path and the narrow layout.
 struct HarnessFlowList: View {
     let rows: [HarnessPresentation.OutlineRow]
@@ -247,6 +306,7 @@ struct HarnessFlowList: View {
                         Label(row.status.word, systemImage: row.status.symbol).font(.caption)
                     }
                     if let caption = row.caption { Text(caption).font(.caption).foregroundStyle(.secondary) }
+                    if !row.impact.isEmpty { HarnessImpactCells(cells: row.impact) }
                     ForEach(Array(row.findings.enumerated()), id: \.offset) { _, finding in
                         Text(finding).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -276,6 +336,26 @@ extension HarnessPresentation {
         case .power: .orange
         case .change: .blue
         case .weight, .reach, .origin: .secondary
+        }
+    }
+}
+
+/// The six effects of one row as symbol and short text, in headline order. Words as well as colour.
+struct HarnessImpactCells: View {
+    let cells: [ImpactEffect: String]
+
+    private static let symbols: [ImpactEffect: String] = [
+        .findings: "exclamationmark.circle", .power: "bolt", .change: "arrow.triangle.2.circlepath",
+        .weight: "scalemass", .reach: "person.2", .origin: "shippingbox",
+    ]
+
+    var body: some View {
+        HarnessChipFlow(spacing: 10) {
+            ForEach(HarnessPresentation.effectOrder, id: \.self) { effect in
+                Label(cells[effect] ?? "—", systemImage: Self.symbols[effect] ?? "circle")
+                    .font(.caption2).foregroundStyle(cells[effect] == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(effect))
+                    .help(HarnessPresentation.effectName(effect))
+            }
         }
     }
 }

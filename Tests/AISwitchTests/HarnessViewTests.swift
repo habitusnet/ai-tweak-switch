@@ -249,6 +249,59 @@ final class HarnessViewTests: XCTestCase {
         XCTAssertEqual(HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "TOOL").map(\.title), ["market"])
     }
 
+    private func sizedSkill(_ name: String, plugin: String?, lines: Int) -> BaselineItem {
+        let body = "---\nname: \(name)\ndescription: d\n---\n" + String(repeating: "Guidance line.\n", count: lines)
+        return BaselineItem(harnessID: "claude-code", kind: .skill, name: name,
+                            placeLabel: plugin.map { "~/.claude/plugins/cache/market/\($0)/1/skills/\(name)" } ?? "~/.claude/skills/\(name)",
+                            linkTargetLabel: nil, files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(body), text: body)],
+                            origin: plugin.map { ItemOrigin(marketplace: "market", plugin: $0, version: "1") })
+    }
+
+    func testGroupedListIsUnchangedByDefault() {
+        let result = checkResult([], items: [pluginSkill("plan"), skillItem("mine")], findings: [])
+        let plain = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "")
+        let grouped = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "", sort: .grouped)
+        XCTAssertEqual(plain.map(\.id), grouped.map(\.id))
+        XCTAssertEqual(grouped.map(\.title), ["market", "Your folders"])
+        XCTAssertFalse(grouped[0].children?[0].children?[0].caption?.contains("tool ·") ?? false, "grouped captions stay the when-it-acts text")
+    }
+
+    func testSortingFlattensAndRanks() {
+        let light = sizedSkill("light", plugin: "tool", lines: 2), heavy = sizedSkill("heavy", plugin: "big", lines: 400), mine = sizedSkill("mine", plugin: nil, lines: 40)
+        let result = checkResult([], items: [light, heavy, mine], findings: [])
+        let rows = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "", sort: .by(.weight, ascending: false))
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertTrue(rows.allSatisfy { $0.children == nil && $0.id.hasPrefix("entry:") })
+        XCTAssertEqual(rows.map(\.title).first, "heavy")
+        XCTAssertEqual(rows.map(\.title).last, "light")
+        XCTAssertTrue(rows[0].caption?.hasPrefix("big · ") ?? false, "plugin name leads the caption")
+        XCTAssertTrue(rows.first { $0.title == "mine" }?.caption?.hasPrefix("Your folders · ") ?? false, "source for an item with no plugin")
+        let up = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "", sort: .by(.weight, ascending: true))
+        XCTAssertEqual(up.map(\.title).first, "light")
+        let filtered = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "heavy", sort: .by(.weight, ascending: false))
+        XCTAssertEqual(filtered.map(\.title), ["heavy"], "search applies before sorting")
+    }
+
+    func testRowsCarryImpactCells() {
+        let result = checkResult([], items: [pluginSkill("plan"), skillItem("mine")], findings: [])
+        for sort in [ListSort.grouped, .by(.power, ascending: false)] {
+            let rows = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "", sort: sort)
+            let entries = rows.flatMap { $0.children ?? [] }.flatMap { $0.children ?? [] } + rows.filter { $0.children == nil }
+            XCTAssertEqual(entries.count, 2)
+            for row in entries {
+                XCTAssertEqual(Set(row.impact.keys), Set(HarnessPresentation.effectOrder))
+                XCTAssertTrue(row.accessibilityLabel.contains("Weight: "))
+            }
+        }
+    }
+
+    func testSortLabelsAndFlip() {
+        XCTAssertEqual(HarnessPresentation.sortLabel(.grouped), "Sort: Grouped")
+        let first = HarnessPresentation.sortAfterPicking(.weight, from: .grouped)
+        XCTAssertEqual(HarnessPresentation.sortLabel(first), "Sort: Weight, highest first")
+        XCTAssertEqual(HarnessPresentation.sortLabel(HarnessPresentation.sortAfterPicking(.weight, from: first)), "Sort: Weight, lowest first")
+    }
+
     func testListOffersChangesOncePerChangedItem() throws {
         let before = BaselineItem(harnessID: "claude-code", kind: .settingsHooksAndMCP, name: "settings.json", placeLabel: "~/.claude/settings.json",
                                   linkTargetLabel: nil, files: [BaselineFile(relativePath: "settings.json", sha256: "a", text: #"{"hooks":{"Stop":[]}}"#)])
