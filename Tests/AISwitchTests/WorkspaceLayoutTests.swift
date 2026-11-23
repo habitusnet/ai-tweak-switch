@@ -1,5 +1,5 @@
 @testable import AISwitch
-import AISwitchCore
+@testable import AISwitchCore
 import AppKit
 import SwiftUI
 import XCTest
@@ -56,6 +56,26 @@ final class WorkspaceNavigationTests: XCTestCase {
 
 @MainActor
 final class OverviewNextStepTests: XCTestCase {
+    func testOverviewLinesAdvancedOnly() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, automaticMonitoring: false)
+        func item(_ id: String) -> BaselineItem {
+            BaselineItem(harnessID: id, kind: .skill, name: "a", placeLabel: "~/x/a", linkTargetLabel: nil,
+                         files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest("b"), text: "b")])
+        }
+        XCTAssertTrue(model.overviewHarnessSummaryLines.isEmpty, "no check yet")
+        model.applyHarnessResult(HarnessCheckResult(verdicts: [], baselineItems: [item("codex-cli"), item("claude-code")], baselineFindings: [],
+                                                    flags: [], peer: nil, checkedAt: Date(), problems: [], newlyRisky: 0))
+        model.perspective = .standard
+        XCTAssertTrue(model.overviewHarnessSummaryLines.isEmpty)
+        model.perspective = .advanced
+        let lines = model.overviewHarnessSummaryLines
+        XCTAssertEqual(lines.map(\.label), HarnessFlow.harnesses(in: [item("codex-cli"), item("claude-code")]).map(HarnessPresentation.harnessLabel))
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines.first?.line, model.harnessImpactSummaries[HarnessFlow.harnesses(in: [item("claude-code")])[0]]?.line)
+    }
+
     func testIdleOverviewHasNothingPending() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

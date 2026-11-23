@@ -219,8 +219,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var records: [OperationRecord] = []
     /// The last harness check. Skill text in it stays in memory and in the owner-only baseline folder only.
     @Published private(set) var harness: HarnessCheckResult? {
-        didSet { harnessSkillsAttention = HarnessPresentation.skillsAttention(harness) }
+        didSet {
+            harnessSkillsAttention = HarnessPresentation.skillsAttention(harness)
+            Self.refreshSummaries(for: harness, into: &harnessImpactSummaries, lines: &harnessSummaryLines)
+        }
     }
+    /// Each agent with captured items: its impact summary, computed once per check result.
+    private(set) var harnessImpactSummaries: [String: ImpactSummary] = [:]
+    private var harnessSummaryLines: [OverviewSummaryLine] = []
+    /// One row per agent with items, catalogue order. Advanced Overview only; Standard shows nothing.
+    var overviewHarnessSummaryLines: [OverviewSummaryLine] { perspective == .advanced ? harnessSummaryLines : [] }
+    /// An agent the Skills & agents pane should open on; the view applies it and clears it.
+    @Published var harnessFocus: String?
     /// The Skills & agents segment count, computed once per check result rather than on every redraw.
     private(set) var harnessSkillsAttention = 0
     @Published private(set) var harnessChecking = false
@@ -1577,6 +1587,23 @@ final class AppModel: ObservableObject {
         show(.harnesses)
     }
 
+    /// Opens the Skills & agents pane on one agent.
+    func showSkills(for harnessID: String) {
+        harnessPane = .skills
+        harnessFocus = harnessID
+        show(.harnesses)
+    }
+
+    private static func refreshSummaries(for result: HarnessCheckResult?, into summaries: inout [String: ImpactSummary],
+                                         lines: inout [OverviewSummaryLine]) {
+        guard let result else { summaries = [:]; lines = []; return }
+        let grouped = Dictionary(grouping: result.impacts.values, by: \.harnessID)
+        summaries = grouped.mapValues { ImpactSummary.make($0) }
+        lines = HarnessFlow.harnesses(in: result.baselineItems).compactMap { id in
+            summaries[id].map { OverviewSummaryLine(label: HarnessPresentation.harnessLabel(id), line: $0.line) }
+        }
+    }
+
     /// The menu shows a harness line only for a failed publisher check.
     var harnessFailureLine: String? {
         if case .failed = harnessAttention, let attention = harnessAttention { return Self.harnessOverviewLine(attention) }
@@ -1784,4 +1811,10 @@ final class AppModel: ObservableObject {
             quitApproved = true; NSApp.terminate(nil)
         }
     }
+}
+
+/// One "Coding agents" row on the Advanced Overview.
+struct OverviewSummaryLine: Equatable {
+    let label: String
+    let line: String
 }

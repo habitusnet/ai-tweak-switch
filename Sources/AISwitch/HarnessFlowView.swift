@@ -74,6 +74,9 @@ struct HarnessFlowView: View {
                 let context = context(for: id)
                 let layout = HarnessPresentation.layout(forContentWidth: width)
                 controls(flow, layout: layout)
+                if let summary = model.harnessImpactSummaries[id] {
+                    Text(summary.line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if !result.enablement.readable, result.baselineItems.contains(where: { $0.harnessID == id && $0.origin != nil }) {
                     Text("Whether each plugin is turned on couldn't be read.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -98,6 +101,14 @@ struct HarnessFlowView: View {
         .onChange(of: filter) { clearSelection() }
         .onChange(of: search) { clearSelection() }
         .onChange(of: sort) { clearSelection() }
+        .onAppear(perform: applyFocus)
+        .onChange(of: model.harnessFocus) { applyFocus() }
+    }
+
+    private func applyFocus() {
+        guard let focus = model.harnessFocus else { return }
+        chosenHarness = focus; clearSelection()
+        model.harnessFocus = nil
     }
 
     private func clearSelection() { selection = nil; expanded = [] }

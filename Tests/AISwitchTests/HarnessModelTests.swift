@@ -143,6 +143,49 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertEqual(model.harnessSkillsAttention, 0)
     }
 
+    private func itemResult(_ harnesses: [String]) -> HarnessCheckResult {
+        let items = harnesses.map { id in
+            BaselineItem(harnessID: id, kind: .skill, name: "a", placeLabel: "~/x/\(id)/a", linkTargetLabel: nil,
+                         files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest("b"), text: "b")])
+        }
+        return HarnessCheckResult(verdicts: [], baselineItems: items, baselineFindings: [], flags: [], peer: nil,
+                                  checkedAt: Date(), problems: [], newlyRisky: 0)
+    }
+
+    func testSummariesComputedOncePerResult() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertTrue(model.harnessImpactSummaries.isEmpty)
+        let checked = itemResult(["claude-code", "codex-cli"])
+        model.applyHarnessResult(checked)
+        XCTAssertEqual(Set(model.harnessImpactSummaries.keys), ["claude-code", "codex-cli"])
+        for (id, summary) in model.harnessImpactSummaries {
+            XCTAssertEqual(summary, ImpactSummary.make(checked.impacts.values.filter { $0.harnessID == id }))
+        }
+        model.applyHarnessResult(result([]))
+        XCTAssertTrue(model.harnessImpactSummaries.isEmpty)
+    }
+
+    func testCopiesGroupShowsSummaryOnlyWithItems() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        model.applyHarnessResult(itemResult(["claude-code"]))
+        XCTAssertNotNil(model.harnessImpactSummaries["claude-code"])
+        XCTAssertNil(model.harnessImpactSummaries["codex-cli"], "no captured items, no summary")
+    }
+
+    func testShowSkillsFocusesThatAgent() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        model.showSkills(for: "codex-cli")
+        XCTAssertEqual(model.harnessPane, .skills)
+        XCTAssertEqual(model.harnessFocus, "codex-cli")
+        XCTAssertEqual(model.section, .harnesses)
+    }
+
     func testSelectionAnnouncementIsCoalescedThroughTheSharedHelper() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

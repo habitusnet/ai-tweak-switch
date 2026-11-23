@@ -163,9 +163,22 @@ struct WorkspaceView: View {
         }
     }
 
+    /// Advanced only: each coding agent's impact line. The lines are computed once per check, not here.
+    @ViewBuilder private var codingAgentsBlock: some View {
+        let lines = model.overviewHarnessSummaryLines
+        if !lines.isEmpty {
+            block("Coding agents") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(lines, id: \.label) { Text("\($0.label): \($0.line)").fixedSize(horizontal: false, vertical: true) }
+                    Button("Open Harnesses") { model.harnessPane = .skills; model.showHarnesses(for: nil) }
+                }
+            }
+        }
+    }
+
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
-            if model.nextStepLeads { WorkloadNextStep(model: model) }
+            if model.nextStepLeads { WorkloadNextStep(model: model); codingAgentsBlock }
             switch model.focusedTarget {
             case .memory?: MemoryMapView(model: model)
             case .processes?: block("AI processes") { processReadings }
@@ -183,7 +196,7 @@ struct WorkspaceView: View {
             ExposureMapView(model: model)
             if !lead { WhatChangedView(model: model) }
             // While changes are pending, What changed owns the next step.
-            if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
+            if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model); codingAgentsBlock }
             if model.perspective == .advanced { advancedOverview }
         }
         // The view remounts on every location change, including a perspective switch or Back, so keep the

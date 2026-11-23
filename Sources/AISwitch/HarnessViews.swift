@@ -285,6 +285,14 @@ struct HarnessesView: View {
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(group.label).font(.headline).accessibilityAddTraits(.isHeader)
+                    if let summary = model.harnessImpactSummaries[group.entry.id] {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(summary.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Button("Skills & agents") { model.showSkills(for: group.entry.id) }
+                                .buttonStyle(.link).font(.caption)
+                                .accessibilityHint("Opens Skills & agents on \(group.label)")
+                        }
+                    }
                     ToolSummaryView(model: model, entry: group.entry, now: context.date)
                     if result == nil {
                         Text("Copies not checked yet").font(.callout).foregroundStyle(.secondary)
