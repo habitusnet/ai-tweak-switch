@@ -45,7 +45,7 @@ public enum BaselineFindings {
             findings.append(.init(kind: .duplicate, itemIDs: group.map(\.id).sorted(), rule: nil, line: nil,
                                   detail: "The same content is installed in \(group.count) places: \(places.joined(separator: ", "))."))
         }
-        let named = current.filter { $0.kind != .settingsHooksAndMCP }
+        let named = current.filter { $0.kind != .settingsHooksAndMCP && $0.kind != .instructions }
         for (key, group) in Dictionary(grouping: named, by: { "\($0.kind.rawValue)|\(($0.name as NSString).lastPathComponent)" })
         where Set(group.map(\.sha256)).count > 1 {
             let name = key.split(separator: "|").last.map(String.init) ?? key

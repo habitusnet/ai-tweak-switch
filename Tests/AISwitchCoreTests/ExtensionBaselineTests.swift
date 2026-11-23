@@ -42,6 +42,25 @@ final class ExtensionBaselineTests: XCTestCase {
         XCTAssertEqual(BaselineFindings.risks(in: item).map(\.rule), ["pipe-to-shell"])
     }
 
+    func testDifferentAgentsFilesAcrossHarnessesAreNotSameNameConflicts() throws {
+        try file(".codex/AGENTS.md", "Use tabs.\n")
+        try file(".config/opencode/AGENTS.md", "Use spaces.\n")
+        let items = try capture().items
+        XCTAssertEqual(items.filter { $0.kind == .instructions && $0.name == "AGENTS.md" }.count, 2)
+        let findings = BaselineFindings.compare(reference: nil, current: items, since: "now")
+        XCTAssertFalse(findings.contains { $0.kind == .sameNameDifferentContent })
+    }
+
+    func testMissingInstructionFileIsSilentAndOversizeIsFlagged() throws {
+        var result = try capture()
+        XCTAssertFalse(result.items.contains { $0.kind == .instructions })
+        XCTAssertTrue(result.flags.isEmpty)
+        try file(".claude/CLAUDE.md", String(repeating: "x", count: BaselineCapture.maxFileBytes + 1))
+        result = try capture()
+        XCTAssertFalse(result.items.contains { $0.kind == .instructions })
+        XCTAssertEqual(result.flags.map(\.placeLabel), ["~/.claude/CLAUDE.md"])
+    }
+
     func testSkillCapturesEveryTextFileIncludingScripts() throws {
         try file(".claude/skills/deploy/SKILL.md", "# Deploy\n")
         try file(".claude/skills/deploy/scripts/run.sh", "echo hi\n")
