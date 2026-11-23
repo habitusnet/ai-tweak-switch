@@ -8,7 +8,14 @@ public struct ImpactChip: Hashable, Sendable {
     public let effect: ImpactEffect
     public let symbol: String
     public let text: String
-    public init(effect: ImpactEffect, symbol: String, text: String) { self.effect = effect; self.symbol = symbol; self.text = text }
+    /// Worth attention (`ItemImpact.isNotable`): only a notable value takes its effect's colour; the rest are secondary.
+    public let notable: Bool
+    public init(effect: ImpactEffect, symbol: String, text: String, notable: Bool = false) {
+        self.effect = effect; self.symbol = symbol; self.text = text; self.notable = notable
+    }
+
+    /// The symbol of a value that can't be told, in place of the effect's own.
+    public static let unknownSymbol = "questionmark.circle"
 
     /// The symbol every surface uses for an effect.
     public static func symbol(for effect: ImpactEffect) -> String {
@@ -31,30 +38,35 @@ extension ItemImpact {
 
     /// Every applicable effect, in headline order.
     public func chips(harnessLabel: (String) -> String) -> [ImpactChip] {
+        func chip(_ effect: ImpactEffect, _ text: String, unknown: Bool = false) -> ImpactChip {
+            ImpactChip(effect: effect, symbol: unknown ? ImpactChip.unknownSymbol : ImpactChip.symbol(for: effect), text: text, notable: isNotable(effect))
+        }
         var chips: [ImpactChip] = []
-        if let text = findingsText { chips.append(ImpactChip(effect: .findings, symbol: ImpactChip.symbol(for: .findings), text: text)) }
-        chips.append(ImpactChip(effect: .power, symbol: ImpactChip.symbol(for: .power), text: powerText))
-        chips.append(ImpactChip(effect: .change, symbol: ImpactChip.symbol(for: .change), text: changeText))
-        chips.append(ImpactChip(effect: .weight, symbol: ImpactChip.symbol(for: .weight), text: weightText))
-        chips.append(ImpactChip(effect: .reach, symbol: ImpactChip.symbol(for: .reach), text: reachText(harnessLabel)))
+        if let text = findingsText { chips.append(chip(.findings, text)) }
+        chips.append(chip(.power, powerText, unknown: power == nil))
+        chips.append(chip(.change, changeText, unknown: changeIsUnknown))
+        chips.append(chip(.weight, weightText))
+        chips.append(chip(.reach, reachText(harnessLabel)))
         chips.append(originChip)
         return chips
     }
 
+    /// Whether an effect's value is worth attention: a finding, any power, any change, an every-session weight
+    /// above zero, or reach shared with another agent. Text only, Unchanged, Unknown and Origin are not.
+    public func isNotable(_ effect: ImpactEffect) -> Bool {
+        switch effect {
+        case .findings: !findings.isEmpty
+        case .power: !(power ?? []).isEmpty
+        case .change: !change.isEmpty
+        case .weight: (everySessionTokens ?? 0) > 0
+        case .reach: reach.count > 1
+        case .origin: false
+        }
+    }
+
     /// The first notable chip; Origin when nothing else is notable.
     public func headline(harnessLabel: (String) -> String) -> ImpactChip {
-        let all = chips(harnessLabel: harnessLabel)
-        let notable = all.first { chip in
-            switch chip.effect {
-            case .findings: true
-            case .power: !(power ?? []).isEmpty
-            case .change: !change.isEmpty
-            case .weight: (everySessionTokens ?? 0) > 0
-            case .reach: reach.count > 1
-            case .origin: false
-            }
-        }
-        return notable ?? originChip
+        chips(harnessLabel: harnessLabel).first(where: \.notable) ?? originChip
     }
 
     /// Comparable value of one effect; nil = Unknown (sorts last).
@@ -62,7 +74,8 @@ extension ItemImpact {
         switch effect {
         case .findings: findings.count
         case .power: power.map { $0.map(\.rawValue).max().map { $0 + 1 } ?? 0 }
-        case .change: change.count
+        // The most pressing signal ranks the item (`change` is sorted most pressing first); unchanged is 0.
+        case .change: changeIsUnknown ? nil : change.first.map { 4 - $0.rawValue } ?? 0
         case .weight: everySessionTokens == nil && onUseTokens == nil ? nil : (everySessionTokens ?? 0) + (onUseTokens ?? 0)
         case .reach: reach.count
         case .origin: nil
@@ -84,17 +97,22 @@ extension ItemImpact {
         }
     }
 
+    /// Every signal that applies, most pressing first. "Changed without a plugin update" already says the item
+    /// changed since review, so "Changed since review" is not repeated beside it.
     private var changeText: String {
-        if let first = change.first {
-            switch first {
-            case .newSinceReview: return "New since review"
-            case .changedWithoutPluginUpdate: return "Changed without a plugin update"
-            case .changedSinceReview: return "Changed since review"
-            case .pluginUpdatedSinceReview: return "Plugin updated since review"
-            }
+        if !change.isEmpty {
+            let quiet = change.contains(.changedWithoutPluginUpdate)
+            return change.compactMap { signal -> String? in
+                switch signal {
+                case .newSinceReview: "New since review"
+                case .changedWithoutPluginUpdate: "Changed without a plugin update"
+                case .changedSinceReview: quiet ? nil : "Changed since review"
+                case .pluginUpdatedSinceReview: "Plugin updated since review"
+                }
+            }.joined(separator: " · ")
         }
-        guard let dates else { return "Unchanged since review" }
-        return "Unchanged since \(dates.firstSeen.formatted(date: .abbreviated, time: .omitted))"
+        guard !changeIsUnknown, let dates else { return "Change unknown" }
+        return "Unchanged since \(dates.lastChanged.formatted(date: .abbreviated, time: .omitted))"
     }
 
     private var weightText: String {
@@ -173,7 +191,7 @@ public struct ImpactSummary: Hashable, Sendable {
 
         add(.findings, impacts.filter { !$0.findings.isEmpty }.count) { "\($0) worth reading" }
         add(.power, impacts.filter { !($0.power ?? []).isEmpty }.count) { "\($0) can run commands" }
-        add(.power, impacts.filter { !($0.power ?? []).isDisjoint(with: [.startsProgram, .reachesNetwork]) }.count) { "\($0) MCP \($0 == 1 ? "server" : "servers")" }
+        add(.power, impacts.reduce(0) { $0 + $1.mcpServers }) { "\($0) MCP \($0 == 1 ? "server" : "servers")" }
         let counted = impacts.filter { $0.pluginState != .off }
         let total = counted.reduce(0) { $0 + ($1.everySessionTokens ?? 0) }
         if total > 0 {
@@ -184,8 +202,12 @@ public struct ImpactSummary: Hashable, Sendable {
         add(.change, impacts.filter { $0.change.contains(.changedWithoutPluginUpdate) }.count) { "\($0) changed without a plugin update" }
         add(.origin, Set(impacts.compactMap { $0.origin?.key }).count) { "\($0) \($0 == 1 ? "plugin" : "plugins")" }
 
-        let line = parts.isEmpty ? "No pattern matched, nothing changed." : parts.map(\.text).joined(separator: " · ")
+        // "Nothing changed" only when every item is known to be unchanged.
+        let unchanged = impacts.allSatisfy { $0.change.isEmpty && !$0.changeIsUnknown }
+        let line = parts.isEmpty ? (unchanged ? "No pattern matched, nothing changed." : "No pattern matched.") : parts.map(\.text).joined(separator: " · ")
         let notable = parts.filter { $0.effect != .origin }.min { $0.effect.rawValue < $1.effect.rawValue }
-        return ImpactSummary(line: line, headline: notable.map { ImpactChip(effect: $0.effect, symbol: ImpactChip.symbol(for: $0.effect), text: $0.text) })
+        return ImpactSummary(line: line, headline: notable.map {
+            ImpactChip(effect: $0.effect, symbol: ImpactChip.symbol(for: $0.effect), text: $0.text, notable: true)
+        })
     }
 }

@@ -206,7 +206,11 @@ final class HarnessImpactTests: XCTestCase {
         XCTAssertEqual(try impact(fresh, [finding(.new, [fresh.id])]).change, [.newSinceReview])
 
         let edited = skill("edited", "B\n", origin: origin())
-        XCTAssertEqual(try impact(edited, [finding(.changed, [edited.id])]).change, [.changedSinceReview, .changedWithoutPluginUpdate])
+        XCTAssertEqual(try impact(edited, [finding(.changed, [edited.id])]).change, [.changedWithoutPluginUpdate, .changedSinceReview],
+                       "sorted most pressing first")
+        // A version bump in place (one id, no move): the update explains the change, so it is not a quiet change.
+        XCTAssertEqual(try impact(edited, [finding(.changed, [edited.id])], updates: [PluginUpdate(key: "tool@market", from: "0.9.0", to: "1.0.0")]).change,
+                       [.changedSinceReview, .pluginUpdatedSinceReview])
 
         let mine = skill("mine", "C\n")
         XCTAssertEqual(try impact(mine, [finding(.changed, [mine.id])]).change, [.changedSinceReview], "no plugin, no plugin-update claim")
@@ -277,13 +281,15 @@ final class HarnessImpactTests: XCTestCase {
 
     private let labels: (String) -> String = { ["claude-code": "Claude Code", "codex-cli": "Codex"][$0] ?? $0 }
 
+    private static let seen = ItemDates(firstSeen: Date(timeIntervalSince1970: 1_700_000_000), lastChanged: Date(timeIntervalSince1970: 1_700_000_000))
+
     private func make(_ id: String = "a", harness: String = "claude-code", reach: [String]? = nil, loading: Loading = .unknown,
                       power: Set<PowerSignal>? = [], every: Int? = nil, onUse: Int? = nil, origin: ItemOrigin? = nil,
-                      state: PluginState? = nil, change: [ChangeSignal] = [], dates: ItemDates? = nil,
-                      findings: [String] = [], kind: ExtensionKind = .skill) -> ItemImpact {
+                      state: PluginState? = nil, change: [ChangeSignal] = [], dates: ItemDates? = HarnessImpactTests.seen,
+                      findings: [String] = [], kind: ExtensionKind = .skill, changeKnown: Bool = true, servers: Int = 0) -> ItemImpact {
         ItemImpact(itemID: id, harnessID: harness, reach: reach ?? [harness], loading: loading, power: power,
                    everySessionTokens: every, onUseTokens: onUse, origin: origin, pluginState: state, change: change,
-                   dates: dates, findings: findings, kind: kind)
+                   dates: dates, findings: findings, kind: kind, changeKnown: changeKnown, mcpServers: servers)
     }
 
     func testChipsFollowHeadlineOrderWithExactCopy() {
@@ -295,7 +301,7 @@ final class HarnessImpactTests: XCTestCase {
         XCTAssertEqual(chips.map(\.effect), ImpactEffect.allCases)
         XCTAssertEqual(chips.map(\.symbol), ["exclamationmark.triangle", "bolt", "arrow.triangle.2.circlepath",
                                              "gauge.with.dots.needle.33percent", "scope", "shippingbox"])
-        XCTAssertEqual(chips.map(\.text), ["2 rules: curl pipe", "Reaches the network", "New since review",
+        XCTAssertEqual(chips.map(\.text), ["2 rules: curl pipe", "Reaches the network", "New since review · Changed since review",
                                            "≈ 3.1k tok every session · ≈ 850 tok on use",
                                            "Claude Code · always loaded + Codex", "tool (market), turned off"])
         XCTAssertEqual(make(findings: ["x"]).chips(harnessLabel: labels).first?.text, "1 rule: x")
@@ -333,7 +339,7 @@ final class HarnessImpactTests: XCTestCase {
         XCTAssertNil(make().sortKey(.weight))
         XCTAssertEqual(make(every: 5, onUse: 7).sortKey(.weight), 12)
         XCTAssertNil(make().sortKey(.origin))
-        XCTAssertEqual(make(change: [.newSinceReview, .changedSinceReview]).sortKey(.change), 2)
+        XCTAssertEqual(make(change: [.newSinceReview, .changedSinceReview]).sortKey(.change), 4, "ranked by the most pressing signal")
         let items = [make("b", power: nil), make("c", power: [.reachesNetwork]), make("a", power: []), make("d", power: [])]
         let name: (String) -> String = { $0 }
         XCTAssertEqual(ImpactSort.order(items, by: .power, ascending: true, name: name).map(\.itemID), ["a", "d", "c", "b"])
@@ -354,21 +360,22 @@ final class HarnessImpactTests: XCTestCase {
         var items: [ItemImpact] = []
         // Every item has a known (zero) every-session weight so the total is exact, not "at least".
         func make(_ id: String, reach: [String]? = nil, power: Set<PowerSignal>? = [], every: Int? = 0, origin: ItemOrigin? = nil,
-                  change: [ChangeSignal] = [], findings: [String] = []) -> ItemImpact {
-            self.make(id, reach: reach, power: power, every: every, origin: origin, change: change, findings: findings)
+                  change: [ChangeSignal] = [], findings: [String] = [], servers: Int = 0) -> ItemImpact {
+            self.make(id, reach: reach, power: power, every: every, origin: origin, change: change, findings: findings, servers: servers)
         }
         for i in 0..<2 { items.append(make("w\(i)", findings: ["x"])) }
         for i in 0..<4 { items.append(make("r\(i)", power: [.runsCommands])) }
-        items.append(make("m0", power: [.startsProgram])); items.append(make("m1", power: [.reachesNetwork])); items.append(make("m2", power: [.startsProgram, .reachesNetwork]))
+        items.append(make("m0", power: [.startsProgram], servers: 1)); items.append(make("m1", power: [.reachesNetwork], servers: 1))
+        items.append(make("m2", power: [.startsProgram, .reachesNetwork], servers: 2))
         items.append(make("big", every: 9_800))
         for i in 0..<12 { items.append(make("s\(i)", reach: ["claude-code", "codex-cli"])) }
-        for i in 0..<4 { items.append(make("c\(i)", change: [.changedSinceReview, .changedWithoutPluginUpdate])) }
+        for i in 0..<4 { items.append(make("c\(i)", change: [.changedWithoutPluginUpdate, .changedSinceReview])) }
         let summary = ImpactSummary.make(items + [make("p1", origin: origin("a")), make("p2", origin: origin("b")), make("p3", origin: origin("c"))])
-        XCTAssertEqual(summary.line, "2 worth reading · 7 can run commands · 3 MCP servers · ≈ 9.8k tok every session · 12 shared with other agents · 4 changed without a plugin update · 3 plugins")
-        XCTAssertEqual(ImpactSummary.make([make("a", power: [.startsProgram], origin: origin("a"))]).line, "1 can run commands · 1 MCP server · 1 plugin")
-        XCTAssertEqual(summary.headline, ImpactChip(effect: .findings, symbol: "exclamationmark.triangle", text: "2 worth reading"))
+        XCTAssertEqual(summary.line, "2 worth reading · 7 can run commands · 4 MCP servers · ≈ 9.8k tok every session · 12 shared with other agents · 4 changed without a plugin update · 3 plugins")
+        XCTAssertEqual(ImpactSummary.make([make("a", power: [.startsProgram], origin: origin("a"), servers: 1)]).line, "1 can run commands · 1 MCP server · 1 plugin")
+        XCTAssertEqual(summary.headline, ImpactChip(effect: .findings, symbol: "exclamationmark.triangle", text: "2 worth reading", notable: true))
         let power = ImpactSummary.make([make("a", power: [.runsCommands]), make("b", power: [.runsCommands])])
-        XCTAssertEqual(power.headline, ImpactChip(effect: .power, symbol: "bolt", text: "2 can run commands"))
+        XCTAssertEqual(power.headline, ImpactChip(effect: .power, symbol: "bolt", text: "2 can run commands", notable: true))
     }
 
     func testNoCopySaysSafeOrHarmful() {
@@ -379,5 +386,104 @@ final class HarnessImpactTests: XCTestCase {
         for text in texts {
             for word in ["safe", "harmful", "malicious", "looks fine"] { XCTAssertFalse(text.lowercased().contains(word), text) }
         }
+    }
+    // MARK: Final-review fixes
+
+    func testChangeChipShowsEverySignalWithoutContradiction() {
+        func text(_ change: [ChangeSignal]) -> String { make(change: change).chips(harnessLabel: labels)[1].text }
+        XCTAssertEqual(text([.changedWithoutPluginUpdate, .changedSinceReview]), "Changed without a plugin update",
+                       "the quiet change says what \"Changed since review\" says, and more")
+        XCTAssertEqual(text([.newSinceReview, .pluginUpdatedSinceReview]), "New since review · Plugin updated since review")
+        XCTAssertEqual(text([.changedSinceReview, .pluginUpdatedSinceReview]), "Changed since review · Plugin updated since review")
+        XCTAssertEqual(text([.changedSinceReview]), "Changed since review")
+        XCTAssertEqual(make(change: [.changedWithoutPluginUpdate, .changedSinceReview]).headline(harnessLabel: labels).text,
+                       "Changed without a plugin update")
+        // Most pressing first: new, quiet change, change, plugin update, unchanged, then Unknown last.
+        let items = [make("u", change: []), make("p", change: [.pluginUpdatedSinceReview]), make("x", dates: nil),
+                     make("c", change: [.changedSinceReview]), make("q", change: [.changedWithoutPluginUpdate, .changedSinceReview]),
+                     make("n", change: [.newSinceReview])]
+        XCTAssertEqual(ImpactSort.order(items, by: .change, ascending: false, name: { $0 }).map(\.itemID), ["n", "q", "c", "p", "u", "x"])
+    }
+
+    func testUnchangedSinceUsesTheLastChangedDate() {
+        let first = Date(timeIntervalSince1970: 1_696_118_400), changed = Date(timeIntervalSince1970: 1_699_574_400)
+        let item = make(dates: ItemDates(firstSeen: first, lastChanged: changed))
+        XCTAssertEqual(item.chips(harnessLabel: labels)[1].text, "Unchanged since " + changed.formatted(date: .abbreviated, time: .omitted))
+    }
+
+    func testChangeIsUnknownWithoutDatesOrAReviewedState() throws {
+        for item in [make(dates: nil), make(changeKnown: false)] {
+            let chip = item.chips(harnessLabel: labels)[1]
+            XCTAssertEqual(chip, ImpactChip(effect: .change, symbol: "questionmark.circle", text: "Change unknown"))
+            XCTAssertNil(item.sortKey(.change))
+            XCTAssertFalse(ImpactSummary.make([item]).line.contains("nothing changed"))
+        }
+        XCTAssertEqual(make(power: nil).chips(harnessLabel: labels)[0], ImpactChip(effect: .power, symbol: "questionmark.circle", text: "Power unknown"))
+        XCTAssertEqual(ImpactSummary.make([make()]).line, "No pattern matched, nothing changed.")
+        XCTAssertEqual(ImpactSummary.make([make(dates: nil)]).line, "No pattern matched.")
+
+        let skill = skill("a", "x\n")
+        let unread = HarnessCheckResult(verdicts: [], baselineItems: [skill], baselineFindings: [], flags: [], peer: nil, checkedAt: Date(),
+                                        problems: [], newlyRisky: 0, itemDates: [skill.id: HarnessImpactTests.seen], changeKnown: false)
+        XCTAssertEqual(try XCTUnwrap(unread.impacts[skill.id]).chips(harnessLabel: labels)[1].text, "Change unknown")
+    }
+
+    func testSummaryNeverSaysNothingChangedWhenAnItemChanged() {
+        for change in [[ChangeSignal.newSinceReview], [.changedSinceReview], [.pluginUpdatedSinceReview]] {
+            XCTAssertEqual(ImpactSummary.make([make("a", change: change), make("b")]).line, "No pattern matched.", "\(change)")
+        }
+    }
+
+    func testOneEntryShowsItsOwnPowerAndReach() throws {
+        let toml = "[mcp_servers.db]\ncommand = \"x\"\n[mcp_servers.web]\nurl = \"https://h\"\n[hooks.Stop]\n"
+        let item = settings("config.toml", toml, harness: "codex-cli")
+        let whole = try impact(item)
+        XCTAssertEqual(whole.mcpServers, 2)
+        let entries = HarnessActivation.entries(for: item)
+        let hook = try XCTUnwrap(entries.first { $0.role == .hook })
+        let web = try XCTUnwrap(entries.first { $0.label == "web" })
+        let db = try XCTUnwrap(entries.first { $0.label == "db" })
+        XCTAssertEqual(whole.narrowed(to: [hook]).power, [.runsCommands])
+        XCTAssertEqual(whole.narrowed(to: [hook]).mcpServers, 0)
+        XCTAssertEqual(whole.narrowed(to: [web]).power, [.reachesNetwork])
+        XCTAssertEqual(whole.narrowed(to: [db]).chips(harnessLabel: labels)[0].text, "Starts a program")
+        XCTAssertEqual(whole.narrowed(to: [web, db]).mcpServers, 2)
+        XCTAssertEqual(whole.narrowed(to: entries).power, whole.power)
+
+        let claude = settings(".claude.json", #"{"mcpServers": {"db": {"command": "x"}}, "projects": {"/p": {"mcpServers": {"web": {"url": "https://h"}}}}}"#)
+        let claudeEntries = HarnessActivation.entries(for: claude)
+        let claudeWhole = try impact(claude)
+        for entry in claudeEntries {
+            let narrowed = claudeWhole.narrowed(to: [entry])
+            XCTAssertEqual(narrowed.loading, HarnessImpact.impacts(items: [claude], findings: [], entries: [claude.id: [entry]], enablement: .unread,
+                                                                   updates: [], dates: [:])[claude.id]?.loading, "Reach reads the entry's own loading")
+        }
+
+        let plain = make()
+        XCTAssertEqual(plain.narrowed(to: [FlowEntry(id: "e", itemID: "a", label: "a", role: .skill, activation: .youCall)]), plain,
+                       "an item with one entry is its own entry")
+    }
+
+    func testMcpServersCountServersNotFiles() throws {
+        let item = settings(".claude.json", #"{"mcpServers": {"a": {"command": "x"}, "b": {"url": "https://h"}, "c": {"command": "y"}, "d": {"type": "x"}}}"#)
+        let result = try impact(item)
+        XCTAssertEqual(result.mcpServers, 3, "a server with neither key can't be told and isn't counted")
+        XCTAssertEqual(ImpactSummary.make([result]).line, "1 can run commands · 3 MCP servers")
+    }
+
+    func testOnlyNotableValuesAreMarkedNotable() {
+        XCTAssertFalse(make(power: []).isNotable(.power))
+        XCTAssertFalse(make(power: nil).isNotable(.power))
+        XCTAssertTrue(make(power: [.runsCommands]).isNotable(.power))
+        XCTAssertFalse(make().isNotable(.change))
+        XCTAssertFalse(make(dates: nil).isNotable(.change))
+        XCTAssertTrue(make(change: [.pluginUpdatedSinceReview]).isNotable(.change))
+        XCTAssertFalse(make(every: 0, onUse: 900).isNotable(.weight), "nothing loaded every session")
+        XCTAssertFalse(make().isNotable(.findings))
+        XCTAssertTrue(make(findings: ["x"]).isNotable(.findings))
+        XCTAssertFalse(make().isNotable(.origin))
+        let chips = make(power: [.reachesNetwork], change: [.newSinceReview], findings: ["x"]).chips(harnessLabel: labels)
+        XCTAssertEqual(chips.filter(\.notable).map(\.effect), [.findings, .power, .change])
+        XCTAssertTrue(make().chips(harnessLabel: labels).allSatisfy { !$0.notable }, "Text only, Unchanged, Your folder are neutral")
     }
 }

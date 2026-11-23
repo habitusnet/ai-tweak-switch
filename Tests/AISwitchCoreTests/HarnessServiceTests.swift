@@ -280,4 +280,21 @@ final class HarnessServiceTests: XCTestCase {
         XCTAssertEqual(moved.itemDates[newID], movedDry.itemDates[newID])
         XCTAssertNil(moved.itemDates[id])
     }
+    /// An unreadable stored baseline gives no dates, so no item can claim "Unchanged since" a made-up day; without a
+    /// reviewed state as well, there is nothing to compare with and Change reads Unknown.
+    func testUnreadableBaselineGivesNoDatesAndUnknownChange() async throws {
+        _ = await try service().check(online: nil, persist: true)
+        let stored = data.appendingPathComponent("\(BaselineStore.folderName)/claude-code.json")
+        try Data("not json".utf8).write(to: stored)
+        let withReview = await try service().check(online: nil, persist: true)
+        XCTAssertTrue(withReview.itemDates.isEmpty, "\(withReview.itemDates)")
+        let helper = try XCTUnwrap(withReview.baselineItems.first { $0.name == "helper" })
+        XCTAssertEqual(withReview.impacts[helper.id]?.chips(harnessLabel: { $0 }).first { $0.effect == .change }?.text, "Change unknown")
+        XCTAssertEqual(try String(contentsOf: stored, encoding: .utf8), "not json")
+
+        try fm.removeItem(at: data.appendingPathComponent(HarnessService.reviewedFileName))
+        let noReference = await try service().check(online: nil, persist: true)
+        XCTAssertTrue(noReference.impacts.values.allSatisfy { !$0.changeKnown })
+        XCTAssertFalse(ImpactSummary.make(Array(noReference.impacts.values)).line.contains("nothing changed"))
+    }
 }

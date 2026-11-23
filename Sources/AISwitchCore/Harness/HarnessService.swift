@@ -42,14 +42,15 @@ public struct HarnessCheckResult: Sendable {
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
                 peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:],
-                pluginUpdates: [PluginUpdate] = [], enablement: PluginEnablement = .unread, itemDates: [String: ItemDates] = [:]) {
+                pluginUpdates: [PluginUpdate] = [], enablement: PluginEnablement = .unread, itemDates: [String: ItemDates] = [:],
+                changeKnown: Bool = true) {
         self.verdicts = verdicts; self.baselineItems = baselineItems; self.baselineFindings = baselineFindings; self.flags = flags
         self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky; self.changedFrom = changedFrom
         self.pluginUpdates = pluginUpdates; self.enablement = enablement
         self.itemDates = itemDates
         self.flowEntries = HarnessFlow.entriesByItem(baselineItems)
         self.impacts = HarnessImpact.impacts(items: baselineItems, findings: baselineFindings, entries: flowEntries,
-                                             enablement: enablement, updates: pluginUpdates, dates: itemDates)
+                                             enablement: enablement, updates: pluginUpdates, dates: itemDates, changeKnown: changeKnown)
     }
 }
 
@@ -168,7 +169,10 @@ public actor HarnessService {
                                   peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
                                   changedFrom: Self.changedFrom(findings: findings, reference: reference, previous: previous, current: items),
                                   pluginUpdates: Self.pluginUpdates(reference: reference, current: items, findings: findings),
-                                  enablement: PluginEnablement.read(home: home), itemDates: itemDates)
+                                  enablement: PluginEnablement.read(home: home),
+                                  // Dates need the stored baseline, and Change needs something to compare with; without
+                                  // them the impacts read Unknown rather than "Unchanged".
+                                  itemDates: baselineUsable ? itemDates : [:], changeKnown: reference != nil)
     }
 
     /// Dates as `BaselineStore.save` would set them, without saving: an item keeps the first-seen date of the stored
