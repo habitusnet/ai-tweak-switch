@@ -37,6 +37,8 @@ public struct ItemImpact: Sendable, Hashable {
     public let dates: ItemDates?
     /// The `detail` of each looksRisky finding on the item, in finding order.
     public let findings: [String]
+    /// The item's kind; only the origin chip reads it, to tell a settings or instruction file from a folder.
+    public let kind: ExtensionKind
 }
 
 public enum HarnessImpact {
@@ -70,7 +72,8 @@ public enum HarnessImpact {
                 origin: item.origin, pluginState: item.origin.map(enablement.state),
                 change: change(item, own, updated: updated),
                 dates: dates[item.id],
-                findings: own.filter { $0.kind == .looksRisky && $0.itemIDs.first == item.id }.map(\.detail))
+                findings: own.filter { $0.kind == .looksRisky && $0.itemIDs.first == item.id }.map(\.detail),
+                kind: item.kind)
         }
         return result
     }
