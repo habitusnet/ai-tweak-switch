@@ -76,6 +76,18 @@ public enum BaselineFindings {
         return findings
     }
 
+    /// Ids in new and changed findings: what has not been reviewed yet. A moved item's finding also lists its
+    /// reviewed id. Overview's newly-risky count and the flow map's attention both start from this set.
+    public static func touchedItemIDs(_ findings: [BaselineFinding]) -> Set<String> {
+        Set(findings.filter { $0.kind == .new || $0.kind == .changed }.flatMap(\.itemIDs))
+    }
+
+    /// Items with a pattern match that are also touched: Overview's `newlyRisky`.
+    public static func newlyRiskyItemIDs(_ findings: [BaselineFinding]) -> Set<String> {
+        let touched = touchedItemIDs(findings)
+        return Set(findings.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first).filter(touched.contains))
+    }
+
     // MARK: - Risk rules
 
     struct Rule { let id: String; let description: String; let pattern: NSRegularExpression }

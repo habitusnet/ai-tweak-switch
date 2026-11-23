@@ -127,8 +127,7 @@ public actor HarnessService {
             } } : nil
         }
         let findings = BaselineFindings.compare(reference: reference, current: items, since: since)
-        let touched = Set(findings.filter { $0.kind == .new || $0.kind == .changed }.flatMap(\.itemIDs))
-        let risky = Set(findings.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first).filter(touched.contains)).count
+        let risky = BaselineFindings.newlyRiskyItemIDs(findings).count
         if persist, baselineUsable {
             do { try store.save(items, at: now) } catch { problems.append("The skills baseline could not be saved.") }
         }
