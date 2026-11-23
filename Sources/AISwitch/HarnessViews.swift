@@ -101,9 +101,33 @@ enum HarnessPresentation {
     /// Items new, changed or removed since the last review, summed over the coding agents' flow maps.
     static func skillsAttention(_ result: HarnessCheckResult?) -> Int {
         guard let result else { return 0 }
-        return HarnessFlow.harnesses(in: result.baselineItems).reduce(0) { sum, id in
-            sum + HarnessFlow.build(harnessID: id, items: result.baselineItems, findings: result.baselineFindings,
-                                    enablement: result.enablement, updates: result.pluginUpdates, filter: .all, search: "").attentionCount
+        return flowHarnesses(result).reduce(0) { $0 + attentionCount(result, harnessID: $1) }
+    }
+
+    /// The agents the picker offers: those with items, and those whose items were all removed since the review.
+    static func flowHarnesses(_ result: HarnessCheckResult) -> [String] {
+        HarnessFlow.harnesses(in: result.baselineItems, findings: result.baselineFindings)
+    }
+
+    /// One agent's `HarnessFlow.attentionCount`, without building its map.
+    static func attentionCount(_ result: HarnessCheckResult, harnessID: String) -> Int {
+        HarnessFlow.attentionIDs(harnessID: harnessID, items: result.baselineItems, findings: result.baselineFindings).count
+    }
+
+    /// The agent the map opens on before one is chosen: the first with something to look at, else the first.
+    static func landingHarness(_ result: HarnessCheckResult) -> String? {
+        let ids = flowHarnesses(result)
+        return ids.first { attentionCount(result, harnessID: $0) > 0 } ?? ids.first
+    }
+
+    /// A finding's symbol, shown with its sentence. Duplicates and name conflicts aren't changes, so they get their own.
+    static func findingSymbol(_ kind: BaselineFindingKind) -> String {
+        switch kind {
+        case .looksRisky: return FlowStatus.worthReading.symbol
+        case .new, .changed: return FlowStatus.newOrChanged.symbol
+        case .removed: return FlowStatus.removed.symbol
+        case .duplicate: return "doc.on.doc"
+        case .sameNameDifferentContent: return "tag"
         }
     }
 
@@ -329,7 +353,7 @@ struct HarnessFindingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(finding.detail, systemImage: finding.kind == .looksRisky ? FlowStatus.worthReading.symbol : FlowStatus.newOrChanged.symbol)
+            Label(finding.detail, systemImage: HarnessPresentation.findingSymbol(finding.kind))
                 .fixedSize(horizontal: false, vertical: true)
             if let item = finding.itemIDs.first.flatMap({ items[$0] }) {
                 Text("\(HarnessPresentation.kindLabel(item.kind)) · \(item.placeLabel)\(item.linkTargetLabel.map { " → \($0)" } ?? "")")

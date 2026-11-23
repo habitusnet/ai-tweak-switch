@@ -146,6 +146,68 @@ final class HarnessViewTests: XCTestCase {
         }
     }
 
+    func testRemovedOnlyAgentIsReachable() {
+        let a = skillItem("a")
+        let gone = BaselineFinding(kind: .removed, itemIDs: ["codex-cli|skill|~/.codex/skills/gone"], rule: nil, line: nil, detail: "gone is gone")
+        let result = checkResult([], items: [a], findings: [finding(.changed, a.id), gone])
+        XCTAssertEqual(HarnessPresentation.summaryLine(result), "1 item in 1 coding agent. 2 need a look: 1 changed, 1 removed.")
+        XCTAssertEqual(HarnessPresentation.skillsAttention(result), 2, "the segment count equals the summary total")
+        XCTAssertTrue(HarnessPresentation.flowHarnesses(result).contains("codex-cli"), "the agent is pickable")
+        let flow = HarnessFlow.build(harnessID: "codex-cli", items: result.baselineItems, findings: result.baselineFindings,
+                                     enablement: result.enablement, updates: [], filter: .needsAttention, search: "", entries: result.flowEntries)
+        XCTAssertEqual(flow.removed.map(\.detail), ["gone is gone"], "its Removed disclosure has the finding")
+    }
+
+    func testLandingAgentIsTheFirstNeedingAttention() throws {
+        let claude = skillItem("a"), codex = skillItem("b", harness: "codex-cli")
+        let ids = HarnessPresentation.flowHarnesses(checkResult([], items: [claude, codex], findings: []))
+        XCTAssertEqual(ids.count, 2)
+        let quiet = checkResult([], items: [claude, codex], findings: [])
+        XCTAssertEqual(HarnessPresentation.landingHarness(quiet), ids.first, "nothing pending: the first agent")
+        let second = try XCTUnwrap(ids.last)
+        let changed = second == "codex-cli" ? codex : claude
+        let busy = checkResult([], items: [claude, codex], findings: [finding(.changed, changed.id)])
+        XCTAssertEqual(HarnessPresentation.landingHarness(busy), second, "the first agent with something to look at")
+        XCTAssertNil(HarnessPresentation.landingHarness(checkResult([], items: [], findings: [])))
+    }
+
+    func testFindingSymbolsAreNeutralForDuplicatesAndSameName() {
+        XCTAssertEqual(HarnessPresentation.findingSymbol(.looksRisky), FlowStatus.worthReading.symbol)
+        XCTAssertEqual(HarnessPresentation.findingSymbol(.changed), FlowStatus.newOrChanged.symbol)
+        XCTAssertEqual(HarnessPresentation.findingSymbol(.new), FlowStatus.newOrChanged.symbol)
+        XCTAssertEqual(HarnessPresentation.findingSymbol(.removed), FlowStatus.removed.symbol)
+        XCTAssertEqual(HarnessPresentation.findingSymbol(.duplicate), "doc.on.doc")
+        XCTAssertEqual(HarnessPresentation.findingSymbol(.sameNameDifferentContent), "tag")
+    }
+
+    func testMenuFailureLinkOpensThePaneThatOwnsIt() throws {
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/AISwitch/WorkspaceView.swift")
+        let text = try String(contentsOf: source, encoding: .utf8)
+        XCTAssertFalse(text.contains("model.show(.harnesses)"), "Harnesses opens through showHarnesses(for:) so the pane follows the finding")
+        XCTAssertTrue(text.contains("model.showHarnesses(for: model.harnessAttention); openWorkspace()"))
+    }
+
+    /// Each redraw builds the flow, the context and the List from entries read once per check.
+    func testFlowContextAndOutlineAtRealisticSize() {
+        var items: [BaselineItem] = []
+        for index in 0..<400 {
+            let body = "---\nname: s\(index)\ndescription: d\n---\n" + String(repeating: "Guidance line for the agent, step by step, kept short.\n", count: 280)
+            items.append(BaselineItem(harnessID: "claude-code", kind: .skill, name: "s\(index)", placeLabel: "~/.claude/plugins/cache/m/p\(index % 30)/1/skills/s\(index)",
+                                      linkTargetLabel: nil, files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(body), text: body)],
+                                      origin: ItemOrigin(marketplace: "m", plugin: "p\(index % 30)", version: "1")))
+        }
+        let result = checkResult([], items: items, findings: items.prefix(20).map { finding(.changed, $0.id) })
+        let start = Date()
+        for _ in 0..<5 {
+            _ = HarnessPresentation.skillsAttention(result)
+            _ = HarnessPresentation.landingHarness(result)
+            _ = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+            _ = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.25, "no pass re-reads the captured text")
+    }
+
     // MARK: Flow map helpers
 
     private func pluginSkill(_ name: String, plugin: String = "tool") -> BaselineItem {

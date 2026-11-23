@@ -117,12 +117,22 @@ public enum HarnessActivation {
     }
 
     /// The leading `---` block, `key: value` lines only; indented, list and unterminated content is ignored.
+    /// Lines are taken one at a time and reading stops at the closing `---`, so a long body is never split.
     static func frontmatter(_ text: String) -> [String: String] {
-        let body = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
-        let lines = body.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
-        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return [:] }
+        let scalars = text.unicodeScalars
+        var start = scalars.first == "\u{FEFF}" ? scalars.index(after: scalars.startIndex) : scalars.startIndex
+        var finished = false
+        func nextLine() -> String? {
+            guard !finished else { return nil }
+            let end = scalars[start...].firstIndex(of: "\n") ?? scalars.endIndex
+            var line = String(String.UnicodeScalarView(scalars[start..<end]))
+            if line.unicodeScalars.last == "\r" { line.unicodeScalars.removeLast() }
+            if end == scalars.endIndex { finished = true } else { start = scalars.index(after: end) }
+            return line
+        }
+        guard nextLine()?.trimmingCharacters(in: .whitespaces) == "---" else { return [:] }
         var fields: [String: String] = [:]
-        for line in lines.dropFirst() {
+        while let line = nextLine() {
             if line.trimmingCharacters(in: .whitespaces) == "---" { return fields }
             guard let first = line.first, !first.isWhitespace, first != "#", first != "-",
                   let colon = line.firstIndex(of: ":") else { continue }

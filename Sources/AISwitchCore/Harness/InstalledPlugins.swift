@@ -15,7 +15,7 @@ public struct ItemOrigin: Codable, Sendable, Hashable {
 }
 
 /// Claude Code's installed-plugin list (`~/.claude/plugins/installed_plugins.json`), read in memory through the
-/// bounded read. Only `scope`, `version` and `installPath` are kept; every other field is ignored.
+/// bounded read. Only `version` and `installPath` of user-scope entries are kept (`scope` only selects them); every other field is ignored.
 public struct InstalledPlugins: Sendable, Equatable {
     public struct Entry: Sendable, Equatable {
         public let version: String?

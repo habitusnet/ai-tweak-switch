@@ -156,6 +156,19 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertEqual(announcements, ["5 linked"], "quick selections are read once, the last one")
     }
 
+    func testSelectionDoesNotDropAPendingStatusMessage() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var announcements: [String] = []
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             announcementSink: { text, _ in announcements.append(text) })
+        model.message = "Check failed."
+        model.announce("3 linked")
+        try await wait { !announcements.isEmpty }
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(announcements.first, "Check failed.", "a status message is read even when a node is chosen right after it")
+    }
+
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
     }

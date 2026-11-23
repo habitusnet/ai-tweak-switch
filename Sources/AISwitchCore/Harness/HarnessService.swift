@@ -24,6 +24,8 @@ public struct HarnessCheckResult: Sendable {
     public let pluginUpdates: [PluginUpdate]
     /// Which Claude Code plugins are turned on; `.unread` when settings could not be read.
     public let enablement: PluginEnablement
+    /// Each item's flow entries, read once per check (`HarnessFlow.entriesByItem`) and shared by every view of it.
+    public let flowEntries: [String: [FlowEntry]]
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
                 peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:],
@@ -31,6 +33,7 @@ public struct HarnessCheckResult: Sendable {
         self.verdicts = verdicts; self.baselineItems = baselineItems; self.baselineFindings = baselineFindings; self.flags = flags
         self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky; self.changedFrom = changedFrom
         self.pluginUpdates = pluginUpdates; self.enablement = enablement
+        self.flowEntries = HarnessFlow.entriesByItem(baselineItems)
     }
 }
 

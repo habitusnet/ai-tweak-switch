@@ -15,13 +15,17 @@ struct HarnessFlowView: View {
     @State private var width: CGFloat = 809
     @State private var cache = FlowCache()
 
-    /// The last built flow and context. A reference held in state, so filling it while drawing changes no state.
+    /// The last built flow, context and List outline, and the landing agent. A reference held in state, so filling
+    /// it while drawing changes no state. Every build uses the entries the check read once (`flowEntries`).
     private final class FlowCache {
         struct Key: Equatable { let checkedAt: Date; let harnessID: String; let filter: FlowFilter; let search: String }
         var key: Key?
         var flow: HarnessFlow?
         var context: HarnessPresentation.FlowContext?
         var contextKey: (Date, String)?
+        var outline: [HarnessPresentation.OutlineRow]?
+        var outlineKey: Key?
+        var harnesses: (checkedAt: Date, ids: [String], landing: String?)?
     }
 
     /// Rebuilt only when the check, the agent, the filter or the search changes.
@@ -29,7 +33,8 @@ struct HarnessFlowView: View {
         let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search)
         if cache.key == key, let flow = cache.flow { return flow }
         let flow = HarnessFlow.build(harnessID: id, items: result.baselineItems, findings: result.baselineFindings,
-                                     enablement: result.enablement, updates: result.pluginUpdates, filter: filter, search: search)
+                                     enablement: result.enablement, updates: result.pluginUpdates, filter: filter, search: search,
+                                     entries: result.flowEntries)
         cache.key = key; cache.flow = flow
         return flow
     }
@@ -41,8 +46,24 @@ struct HarnessFlowView: View {
         return context
     }
 
-    private var harnesses: [String] { HarnessFlow.harnesses(in: result.baselineItems) }
-    private var harnessID: String? { chosenHarness.flatMap { harnesses.contains($0) ? $0 : nil } ?? harnesses.first }
+    private func outline(for id: String) -> [HarnessPresentation.OutlineRow] {
+        let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search)
+        if cache.outlineKey == key, let outline = cache.outline { return outline }
+        let outline = HarnessPresentation.outline(result, harnessID: id, filter: filter, search: search, context: context(for: id))
+        cache.outlineKey = key; cache.outline = outline
+        return outline
+    }
+
+    /// Agents with items or removed items, and the one to open on: computed once per check.
+    private var agents: (ids: [String], landing: String?) {
+        if let cached = cache.harnesses, cached.checkedAt == result.checkedAt { return (cached.ids, cached.landing) }
+        let ids = HarnessPresentation.flowHarnesses(result), landing = HarnessPresentation.landingHarness(result)
+        cache.harnesses = (result.checkedAt, ids, landing)
+        return (ids, landing)
+    }
+    private var harnesses: [String] { agents.ids }
+    /// The agent chosen this session, else the first with something to look at, else the first.
+    private var harnessID: String? { chosenHarness.flatMap { harnesses.contains($0) ? $0 : nil } ?? agents.landing }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -57,7 +78,7 @@ struct HarnessFlowView: View {
                 }
                 emptyState(flow)
                 if showList || layout == .list {
-                    HarnessFlowList(rows: HarnessPresentation.outline(result, harnessID: id, filter: filter, search: search))
+                    HarnessFlowList(rows: outline(for: id))
                 } else {
                     map(flow, layout: layout, harnessID: id)
                     detail(flow, context: context, layout: layout)

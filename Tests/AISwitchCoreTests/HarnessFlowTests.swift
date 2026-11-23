@@ -249,17 +249,79 @@ final class HarnessFlowTests: XCTestCase {
         XCTAssertEqual(Array(ids.dropLast()), catalogue.filter { ["claude-code", "codex-cli"].contains($0) })
     }
 
-    func testBuildsFiveHundredItemsQuickly() {
+    /// About 15 KB of SKILL.md behind a short frontmatter block, as real skills are.
+    static func realisticSkillBody(_ index: Int) -> String {
+        "---\nname: s\(index)\ndescription: Reads and plans step \(index).\n---\n"
+            + String(repeating: "Line of guidance text that the skill gives the agent, step by step.\n", count: 220)
+    }
+
+    /// Five hundred realistic skills plus a few multi-hook settings files, the size a plugin-heavy home has.
+    static func realisticItems(harness: String = "claude-code") -> [BaselineItem] {
         var items: [BaselineItem] = []
         for index in 0..<500 {
-            let plugin = index % 60 == 59 ? nil : origin("p\(index % 60)", "m\(index % 60 % 7)")
-            items.append(skill("s\(index)", origin: plugin, body: "Body \(index)\n"))
+            let plugin = index % 60 == 59 ? nil : ItemOrigin(marketplace: "m\(index % 60 % 7)", plugin: "p\(index % 60)", version: "1.0.0")
+            let body = realisticSkillBody(index)
+            let place = plugin.map { "~/.claude/plugins/cache/\($0.marketplace)/\($0.plugin)/1.0.0/skills/s\(index)" } ?? "~/.claude/skills/s\(index)"
+            items.append(BaselineItem(harnessID: harness, kind: .skill, name: "s\(index)", placeLabel: place, linkTargetLabel: nil,
+                                      files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest(body), text: body)], origin: plugin))
         }
+        for index in 0..<4 {
+            let text = #"{"hooks": {"PreToolUse": [], "PostToolUse": [], "Stop": [], "SessionStart": []}, "mcpServers": {"a": {}, "b": {}}}"#
+            let origin = ItemOrigin(marketplace: "m\(index)", plugin: "p\(index)", version: "1.0.0")
+            items.append(BaselineItem(harnessID: harness, kind: .settingsHooksAndMCP, name: "hooks.json",
+                                      placeLabel: "~/.claude/plugins/cache/m\(index)/p\(index)/1.0.0/hooks/hooks.json\(index)", linkTargetLabel: nil,
+                                      files: [BaselineFile(relativePath: "hooks.json", sha256: BaselineItem.digest(text), text: text)], origin: origin))
+        }
+        return items
+    }
+
+    func testBuildsFiveHundredItemsQuickly() {
+        let items = Self.realisticItems()
         let findings = items.prefix(40).map { finding(.changed, [$0.id]) }
+        // One read of the captured text per check, then a build per redraw (filter, search, agent) from the shared entries.
         let start = Date()
-        let flow = build(items, findings, enablement: PluginEnablement(readable: true, values: [:]), filter: .all)
+        let entries = HarnessFlow.entriesByItem(items)
+        var flow: HarnessFlow?
+        for filter in [FlowFilter.needsAttention, .worthReading, .all, .needsAttention, .all, .worthReading, .all, .needsAttention, .all, .all] {
+            flow = HarnessFlow.build(harnessID: claude, items: items, findings: findings, enablement: PluginEnablement(readable: true, values: [:]),
+                                     updates: [], filter: filter, search: "", entries: entries)
+        }
         XCTAssertLessThan(Date().timeIntervalSince(start), 0.25)
-        XCTAssertEqual(flow.itemCount, 500)
-        XCTAssertEqual(flow.columns[.plugin]?.count, 60)
+        XCTAssertEqual(flow?.itemCount, 504)
+        XCTAssertEqual(flow?.columns[.plugin]?.count, 60)
+    }
+
+    func testFrontmatterReadsOnlyTheLeadingBlock() {
+        let body = Self.realisticSkillBody(1) + String(repeating: "x: y\n", count: 200_000)
+        let start = Date()
+        for _ in 0..<20 { XCTAssertEqual(HarnessActivation.frontmatter(body)["name"], "s1") }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.05, "the text after the closing fence is never split")
+        XCTAssertEqual(HarnessActivation.frontmatter("---\r\nmode: subagent\r\n---\r\nbody"), ["mode": "subagent"])
+        XCTAssertEqual(HarnessActivation.frontmatter("---\nmode: subagent\n"), [:], "unterminated")
+    }
+
+    func testBuildUsesSharedEntries() throws {
+        let item = skill("plan")
+        let shared = [item.id: [FlowEntry(id: item.id, itemID: item.id, label: "plan", role: .skill, activation: .youCall)]]
+        let flow = HarnessFlow.build(harnessID: claude, items: [item], findings: [], enablement: .unread, updates: [],
+                                     filter: .all, search: "", entries: shared)
+        XCTAssertEqual(titles(flow, .when), ["When you call it"], "the shared entries are used, not read again")
+        XCTAssertEqual(HarnessFlow.entriesByItem([item])[item.id], HarnessActivation.entries(for: item))
+    }
+
+    func testRemovedOnlyAgentIsListed() {
+        let items = [skill("b")]
+        let removed = BaselineFinding(kind: .removed, itemIDs: ["codex-cli|skill|~/.codex/skills/gone"], rule: nil, line: nil, detail: "")
+        let ids = HarnessFlow.harnesses(in: items, findings: [removed])
+        XCTAssertEqual(Set(ids), ["claude-code", "codex-cli"])
+        let catalogue = (try? HarnessCatalogue.bundled())?.harnesses.map(\.id) ?? []
+        XCTAssertEqual(ids, catalogue.filter { ["claude-code", "codex-cli"].contains($0) }, "catalogue order")
+        XCTAssertEqual(HarnessFlow.harnesses(in: items, findings: [finding(.changed, ["codex-cli|skill|x"])]), ["claude-code"],
+                       "only removals add an agent")
+        let flow = HarnessFlow.build(harnessID: "codex-cli", items: items, findings: [removed], enablement: .unread, updates: [],
+                                     filter: .needsAttention, search: "")
+        XCTAssertEqual(flow.attentionCount, 1)
+        XCTAssertEqual(flow.removed.count, 1)
+        XCTAssertEqual(HarnessFlow.attentionIDs(harnessID: "codex-cli", items: items, findings: [removed]), flow.attentionItemIDs)
     }
 }

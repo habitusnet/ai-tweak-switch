@@ -40,7 +40,7 @@ extension HarnessPresentation {
             let own = result.baselineItems.filter { $0.harnessID == harnessID }
             let current = Set(own.map(\.id))
             items = Dictionary(own.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            entries = own.flatMap(HarnessActivation.entries(for:))
+            entries = own.flatMap { result.flowEntries[$0.id] ?? HarnessActivation.entries(for: $0) }
             var byItem: [String: [BaselineFinding]] = [:]
             for finding in result.baselineFindings {
                 for id in Set(finding.itemIDs).intersection(current) { byItem[id, default: []].append(finding) }
@@ -131,8 +131,9 @@ extension HarnessPresentation {
     }
 
     /// The map as an outline, source › plugin › entry, under the same filter and search.
-    static func outline(_ result: HarnessCheckResult, harnessID: String, filter: FlowFilter, search: String) -> [OutlineRow] {
-        let context = FlowContext(result, harnessID: harnessID)
+    static func outline(_ result: HarnessCheckResult, harnessID: String, filter: FlowFilter, search: String,
+                        context given: FlowContext? = nil) -> [OutlineRow] {
+        let context = given ?? FlowContext(result, harnessID: harnessID)
         let shown = context.entries.filter { context.kept($0, filter: filter) && context.matches($0, search: search) }
         let roleOrder: [EntryRole] = [.instructions, .skill, .agent, .command, .hook, .mcpServer, .settings]
         func sourceRank(_ entry: FlowEntry) -> [String] {

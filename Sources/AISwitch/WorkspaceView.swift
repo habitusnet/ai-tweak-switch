@@ -719,7 +719,7 @@ struct MenuSummary: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let line = model.harnessFailureLine {
                         // The same line Overview shows, only for a failed publisher check.
-                        Button { model.show(.harnesses); openWorkspace() } label: {
+                        Button { model.showHarnesses(for: model.harnessAttention); openWorkspace() } label: {
                             Label(line, systemImage: "xmark.octagon").font(.callout)
                         }
                         .buttonStyle(.link)

@@ -99,16 +99,34 @@ public struct HarnessFlow: Sendable {
         var role: EntryRole?
     }
 
-    public static func build(harnessID: String, items: [BaselineItem], findings: [BaselineFinding],
-                             enablement: PluginEnablement, updates: [PluginUpdate],
-                             filter: FlowFilter, search: String) -> HarnessFlow {
-        let harnessItems = items.filter { $0.harnessID == harnessID }
+    /// Each item's entries, read once. A check result holds this so no redraw reads captured text again.
+    public static func entriesByItem(_ items: [BaselineItem]) -> [String: [FlowEntry]] {
+        var entries: [String: [FlowEntry]] = [:]
+        for item in items where entries[item.id] == nil { entries[item.id] = HarnessActivation.entries(for: item) }
+        return entries
+    }
+
+    /// The ids `attentionCount` counts, without building the map: touched current items plus removed ids.
+    public static func attentionIDs(harnessID: String, items: [BaselineItem], findings: [BaselineFinding]) -> Set<String> {
+        attentionParts(harnessID: harnessID, items: items, findings: findings).ids
+    }
+
+    private static func attentionParts(harnessID: String, items: [BaselineItem], findings: [BaselineFinding])
+        -> (own: [BaselineFinding], current: Set<String>, touched: Set<String>, removed: [BaselineFinding], ids: Set<String>) {
         let prefix = harnessID + "|"
         let own = findings.filter { $0.itemIDs.contains { $0.hasPrefix(prefix) } }
-        let currentIDs = Set(harnessItems.map(\.id))
+        let currentIDs = Set(items.lazy.filter { $0.harnessID == harnessID }.map(\.id))
         let touched = BaselineFindings.touchedItemIDs(own).intersection(currentIDs)
         let removed = own.filter { $0.kind == .removed }
-        let attention = touched.union(removed.flatMap(\.itemIDs).filter { $0.hasPrefix(prefix) })
+        return (own, currentIDs, touched, removed, touched.union(removed.flatMap(\.itemIDs).filter { $0.hasPrefix(prefix) }))
+    }
+
+    /// `entries` is the check's `entriesByItem`; an item missing from it is read here.
+    public static func build(harnessID: String, items: [BaselineItem], findings: [BaselineFinding],
+                             enablement: PluginEnablement, updates: [PluginUpdate],
+                             filter: FlowFilter, search: String, entries: [String: [FlowEntry]] = [:]) -> HarnessFlow {
+        let harnessItems = items.filter { $0.harnessID == harnessID }
+        let (own, currentIDs, touched, removed, attention) = attentionParts(harnessID: harnessID, items: items, findings: findings)
         let risky = Set(own.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first)).intersection(currentIDs)
         // "content unchanged" needs every current item of the plugin untouched. A plugin that only lost items
         // can't be seen from current items, so a removal alone doesn't clear it.
@@ -148,7 +166,7 @@ public struct HarnessFlow: Sendable {
             }
             let ownNode = touched.contains(item.id) || risky.contains(item.id)
             let keep = keepIDs.contains(item.id)
-            for entry in HarnessActivation.entries(for: item) {
+            for entry in entries[item.id] ?? HarnessActivation.entries(for: item) {
                 let status = entry.activation == .unknown ? min(itemStatus, .unknown) : itemStatus
                 let sourceTitle: String
                 let groupKey: String, groupSort: [String]
@@ -252,9 +270,13 @@ public struct HarnessFlow: Sendable {
 
     private static let catalogueOrder: [String] = (try? HarnessCatalogue.bundled())?.harnesses.map(\.id) ?? []
 
-    /// Harness ids that have captured items, in catalogue order; ids the catalogue doesn't list follow, sorted.
-    public static func harnesses(in items: [BaselineItem]) -> [String] {
-        let present = Set(items.map(\.harnessID))
+    /// Harness ids that have captured items or removed items, in catalogue order; ids the catalogue doesn't list
+    /// follow, sorted. An agent whose items were all removed stays reachable until the review.
+    public static func harnesses(in items: [BaselineItem], findings: [BaselineFinding] = []) -> [String] {
+        var present = Set(items.map(\.harnessID))
+        for finding in findings where finding.kind == .removed {
+            for id in finding.itemIDs { if let bar = id.firstIndex(of: "|") { present.insert(String(id[..<bar])) } }
+        }
         let listed = catalogueOrder.filter(present.contains)
         return listed + present.subtracting(listed).sorted()
     }

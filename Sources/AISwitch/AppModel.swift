@@ -302,6 +302,8 @@ final class AppModel: ObservableObject {
     private var permissionRefresh = false
     private var lastPermissionCheck = Date.distantPast
     private var announcementTask: Task<Void, Never>?
+    /// True while a status message waits to be announced; a selection announcement then doesn't replace it.
+    private var statusAnnouncementPending = false
     private var outputFlushTask: Task<Void, Never>?
     private var pendingOutput = ""
     private let runtime: any InferenceRuntime
@@ -450,20 +452,29 @@ final class AppModel: ObservableObject {
     }
 
     private func announceStatus() {
-        announcementTask?.cancel()
+        announcementTask?.cancel(); statusAnnouncementPending = false
         guard !message.isEmpty else { return }
         let announcement = message
-        announce(announcement, severity: messageSeverity) { [weak self] in self?.message == announcement }
+        schedule(announcement, severity: messageSeverity, status: true) { [weak self] in self?.message == announcement }
     }
 
-    /// Posts one VoiceOver announcement after a short pause. A newer announcement, a status message or a
-    /// selection, replaces one still waiting, so quick changes are read once.
+    /// Posts one VoiceOver announcement after a short pause; a newer one replaces one still waiting, so quick
+    /// selections are read once. Status messages take priority: while one is waiting, a selection isn't announced.
     func announce(_ text: String, severity: MessageSeverity = .info, stillCurrent: @escaping @MainActor () -> Bool = { true }) {
-        announcementTask?.cancel()
+        guard !statusAnnouncementPending else { return }
+        schedule(text, severity: severity, status: false, stillCurrent: stillCurrent)
+    }
+
+    private func schedule(_ text: String, severity: MessageSeverity, status: Bool, stillCurrent: @escaping @MainActor () -> Bool) {
+        announcementTask?.cancel(); statusAnnouncementPending = false
         guard !text.isEmpty, automaticMonitoring || announcementSink != nil else { return }
+        statusAnnouncementPending = status
         announcementTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            guard let self, stillCurrent() else { return }
+            guard let self, !Task.isCancelled else { return }
+            // Not cancelled, so this is still the newest announcement.
+            if status { self.statusAnnouncementPending = false }
+            guard stillCurrent() else { return }
             if let sink = self.announcementSink { sink(text, severity) } else {
                 NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
                     userInfo: [.announcement: text, .priority: (severity == .failure || severity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
