@@ -19,8 +19,15 @@ public struct BaselineItem: Codable, Sendable, Hashable {
     public let linkTargetLabel: String?
     public let files: [BaselineFile]
     public let sha256: String
+    /// The plugin an item came from; nil for items outside the plugin cache and for stored build 16 items.
+    public let origin: ItemOrigin?
 
-    init(harnessID: String, kind: ExtensionKind, name: String, placeLabel: String, linkTargetLabel: String?, files: [BaselineFile]) {
+    /// Identifies the same plugin item across versions and places; nil without an origin.
+    public var moveKey: String? { origin.map { "\(harnessID)|\(kind.rawValue)|\($0.key)|\(name)" } }
+
+    init(harnessID: String, kind: ExtensionKind, name: String, placeLabel: String, linkTargetLabel: String?, files: [BaselineFile],
+         origin: ItemOrigin? = nil) {
+        self.origin = origin
         self.id = "\(harnessID)|\(kind.rawValue)|\(placeLabel)"
         self.harnessID = harnessID; self.kind = kind; self.name = name; self.placeLabel = placeLabel
         self.linkTargetLabel = linkTargetLabel
@@ -73,7 +80,10 @@ public struct BaselineCapture {
         return (context.items, context.flags, context.unreadable)
     }
 
-    struct Context { var items: [BaselineItem] = []; var flags: [BaselineFlag] = []; var unreadable: [String] = [] }
+    struct Context {
+        var items: [BaselineItem] = []; var flags: [BaselineFlag] = []; var unreadable: [String] = []
+        var installed: InstalledPlugins??
+    }
 
     private func label(_ path: String) -> String { HarnessCopyFinder.placeLabel(path, home: home) }
 
@@ -133,7 +143,7 @@ public struct BaselineCapture {
     }
 
     /// Each folder (or link to one) under `path` is one item holding every text file inside it.
-    private func folders(in path: String, harness: String, kind: ExtensionKind, prefix: String?, _ context: inout Context) {
+    private func folders(in path: String, harness: String, kind: ExtensionKind, prefix: String?, origin: ItemOrigin? = nil, _ context: inout Context) {
         guard readableRoot(path, &context) else { return }
         for child in children(path, &context) {
             let full = (path as NSString).appendingPathComponent(child)
@@ -149,7 +159,7 @@ public struct BaselineCapture {
             }
             let files = textFiles(under: root, &context)
             context.items.append(BaselineItem(harnessID: harness, kind: kind, name: prefix.map { "\($0)/\(child)" } ?? child,
-                                              placeLabel: label(full), linkTargetLabel: targetLabel, files: files))
+                                              placeLabel: label(full), linkTargetLabel: targetLabel, files: files, origin: origin))
         }
     }
 
@@ -212,7 +222,7 @@ public struct BaselineCapture {
     }
 
     /// Each Markdown file at any depth (up to the walk limit) is one item named by its path without `.md`.
-    private func markdownFiles(in path: String, harness: String, kind: ExtensionKind, prefix: String?, _ context: inout Context) {
+    private func markdownFiles(in path: String, harness: String, kind: ExtensionKind, prefix: String?, origin: ItemOrigin? = nil, _ context: inout Context) {
         guard readableRoot(path, &context) else { return }
         var queue: [(String, String, Int)] = [(path, "", 0)]
         var visited = Set<String>()
@@ -234,17 +244,21 @@ public struct BaselineCapture {
                     guard let file = readText(target, relative: child, flagAs: full, &context) else { continue }
                     let itemName = (name as NSString).deletingPathExtension
                     context.items.append(BaselineItem(harnessID: harness, kind: kind, name: prefix.map { "\($0)/\(itemName)" } ?? itemName,
-                                                      placeLabel: label(full), linkTargetLabel: targetLabel, files: [file]))
+                                                      placeLabel: label(full), linkTargetLabel: targetLabel, files: [file], origin: origin))
                 default: continue
                 }
             }
         }
     }
 
-    /// Claude Code's plugin cache: `<root>/<marketplace>/<plugin>/<version>/`. Only the most recently changed
-    /// version of each plugin is read, so older cached versions don't read as conflicting copies.
+    /// Claude Code's plugin cache: `<root>/<marketplace>/<plugin>/<version>/`. One version of each plugin is read,
+    /// so older cached versions don't read as conflicting copies: the one the installed-plugin list names when its
+    /// install path is exactly one of that plugin's version folders, otherwise the most recently changed one with
+    /// an unknown version.
     private func plugins(in root: String, harness: String, _ context: inout Context) {
         guard readableRoot(root, &context) else { return }
+        if context.installed == nil { context.installed = .some(InstalledPlugins.read(home: home)) }
+        let installed = context.installed.flatMap { $0 }
         for marketplace in children(root, &context) {
             let marketplacePath = (root as NSString).appendingPathComponent(marketplace)
             guard kindOf(marketplacePath) == S_IFDIR else { continue }
@@ -252,15 +266,28 @@ public struct BaselineCapture {
                 let pluginPath = (marketplacePath as NSString).appendingPathComponent(plugin)
                 guard kindOf(pluginPath) == S_IFDIR else { continue }
                 let versions = children(pluginPath, &context).map { (pluginPath as NSString).appendingPathComponent($0) }.filter { kindOf($0) == S_IFDIR }
-                guard let latest = versions.max(by: { modified($0) < modified($1) }) else { continue }
+                var chosen: String?
+                var version: String?
+                if let entry = installed?.entries["\(plugin)@\(marketplace)"], let target = Self.resolved(entry.installPath),
+                   let match = versions.first(where: { Self.resolved($0) == target }) {
+                    chosen = match; version = entry.version
+                }
+                guard let latest = chosen ?? versions.max(by: { modified($0) < modified($1) }) else { continue }
+                let origin = ItemOrigin(marketplace: marketplace, plugin: plugin, version: version)
                 let prefix = plugin
-                folders(in: (latest as NSString).appendingPathComponent("skills"), harness: harness, kind: .skill, prefix: prefix, &context)
-                markdownFiles(in: (latest as NSString).appendingPathComponent("agents"), harness: harness, kind: .agent, prefix: prefix, &context)
-                markdownFiles(in: (latest as NSString).appendingPathComponent("commands"), harness: harness, kind: .command, prefix: prefix, &context)
-                settings(at: (latest as NSString).appendingPathComponent("hooks/hooks.json"), harness: harness, &context)
-                settings(at: (latest as NSString).appendingPathComponent(".mcp.json"), harness: harness, &context)
+                folders(in: (latest as NSString).appendingPathComponent("skills"), harness: harness, kind: .skill, prefix: prefix, origin: origin, &context)
+                markdownFiles(in: (latest as NSString).appendingPathComponent("agents"), harness: harness, kind: .agent, prefix: prefix, origin: origin, &context)
+                markdownFiles(in: (latest as NSString).appendingPathComponent("commands"), harness: harness, kind: .command, prefix: prefix, origin: origin, &context)
+                settings(at: (latest as NSString).appendingPathComponent("hooks/hooks.json"), harness: harness, origin: origin, &context)
+                settings(at: (latest as NSString).appendingPathComponent(".mcp.json"), harness: harness, origin: origin, &context)
             }
         }
+    }
+
+    private static func resolved(_ path: String) -> String? {
+        guard let real = realpath(path, nil) else { return nil }
+        defer { free(real) }
+        return String(cString: real)
     }
 
     private func modified(_ path: String) -> Date {
@@ -281,7 +308,7 @@ public struct BaselineCapture {
     }
 
     /// A settings file is never copied whole: only its hook and MCP entries, redacted.
-    private func settings(at path: String, harness: String, _ context: inout Context) {
+    private func settings(at path: String, harness: String, origin: ItemOrigin? = nil, _ context: inout Context) {
         var target = path
         guard let fileKind = kindOf(path) else { return }
         // A linked parent folder must not lead outside home; a link at the file itself is flagged by `follow`.
@@ -298,7 +325,7 @@ public struct BaselineCapture {
         guard let extracted else { return }
         let file = BaselineFile(relativePath: name, sha256: BaselineItem.digest(extracted), text: extracted)
         context.items.append(BaselineItem(harnessID: harness, kind: .settingsHooksAndMCP, name: name,
-                                          placeLabel: label(path), linkTargetLabel: target == path ? nil : label(target), files: [file]))
+                                          placeLabel: label(path), linkTargetLabel: target == path ? nil : label(target), files: [file], origin: origin))
     }
 }
 

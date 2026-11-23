@@ -78,7 +78,7 @@ final class ExtensionBaselineTests: XCTestCase {
         XCTAssertTrue(items.contains { $0.kind == .command && $0.name == "team/ship" })
     }
 
-    func testPluginContentsUseLatestVersionOnly() throws {
+    func testPluginContentsUseNewestVersionWithoutInstalledList() throws {
         try file(".claude/plugins/cache/market/tool/1.0.0/skills/plan/SKILL.md", "old\n")
         let newer = try file(".claude/plugins/cache/market/tool/2.0.0/skills/plan/SKILL.md", "new\n")
         try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: home.appendingPathComponent(".claude/plugins/cache/market/tool/1.0.0").path)
@@ -87,6 +87,80 @@ final class ExtensionBaselineTests: XCTestCase {
         let items = try capture().items.filter { $0.placeLabel.contains("plugins/cache") }
         XCTAssertEqual(items.filter { $0.kind == .skill }.map { $0.files[0].text }, ["new\n"])
         XCTAssertTrue(items.contains { $0.kind == .settingsHooksAndMCP })
+    }
+
+    private func touch(_ relative: String, _ seconds: TimeInterval) throws {
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: seconds)], ofItemAtPath: home.appendingPathComponent(relative).path)
+    }
+
+    func testPluginItemsCarryOriginFromInstalledList() throws {
+        try file(".claude/plugins/cache/market/tool/aaa/skills/plan/SKILL.md", "installed\n")
+        try file(".claude/plugins/cache/market/tool/bbb/skills/plan/SKILL.md", "newer folder\n")
+        try touch(".claude/plugins/cache/market/tool/aaa", 100)
+        try touch(".claude/plugins/cache/market/tool/bbb", 200)
+        try file(".claude/plugins/installed_plugins.json", """
+          {"version":2,"plugins":{"tool@market":[{"scope":"user","version":"1.2.0","installPath":"\(home.path)/.claude/plugins/cache/market/tool/aaa","gitCommitSha":"x"}]}}
+          """)
+        let item = try XCTUnwrap(try capture().items.first { $0.kind == .skill && $0.name == "tool/plan" })
+        XCTAssertEqual(item.files[0].text, "installed\n")
+        XCTAssertEqual(item.origin, ItemOrigin(marketplace: "market", plugin: "tool", version: "1.2.0"))
+        XCTAssertEqual(item.origin?.key, "tool@market")
+        XCTAssertEqual(item.moveKey, "claude-code|skill|tool@market|tool/plan")
+    }
+
+    func testPluginHooksAndMcpCarryOrigin() throws {
+        try file(".claude/plugins/cache/market/tool/1.0.0/hooks/hooks.json", #"{"hooks":{"PreToolUse":[{"command":"echo x"}]}}"#)
+        try file(".claude/plugins/cache/market/tool/1.0.0/.mcp.json", #"{"mcpServers":{"x":{"command":"npx"}}}"#)
+        try file(".claude/plugins/installed_plugins.json", """
+          {"version":2,"plugins":{"tool@market":[{"scope":"user","version":"1.0.0","installPath":"\(home.path)/.claude/plugins/cache/market/tool/1.0.0"}]}}
+          """)
+        let items = try capture().items.filter { $0.kind == .settingsHooksAndMCP && $0.placeLabel.contains("plugins/cache") }
+        XCTAssertEqual(items.count, 2)
+        for item in items { XCTAssertEqual(item.origin, ItemOrigin(marketplace: "market", plugin: "tool", version: "1.0.0")) }
+    }
+
+    func testMissingOrForeignInstallEntryFallsBackToNewestWithUnknownVersion() throws {
+        try file(".claude/plugins/cache/market/tool/aaa/skills/plan/SKILL.md", "old\n")
+        try file(".claude/plugins/cache/market/tool/bbb/skills/plan/SKILL.md", "new\n")
+        try touch(".claude/plugins/cache/market/tool/aaa", 100)
+        try touch(".claude/plugins/cache/market/tool/bbb", 200)
+        try file("outside-note.txt", "x", in: outside)
+        let listPath = ".claude/plugins/installed_plugins.json"
+        let cases: [String?] = [
+            nil,
+            #"{"plugins":{"tool@market":[{"scope":"project","version":"9","installPath":"\#(home.path)/.claude/plugins/cache/market/tool/aaa"}]}}"#,
+            #"{"plugins":{"tool@market":[{"scope":"user","version":"9","installPath":"\#(outside.path)"}]}}"#,
+            #"{"plugins":{"tool@market":[{"scope":"user","version":"9","installPath":"\#(home.path)/.claude/plugins/cache/market/tool/aaa/skills"}]}}"#,
+        ]
+        for json in cases {
+            try? fm.removeItem(at: home.appendingPathComponent(listPath))
+            if let json { try file(listPath, json) }
+            let result = try capture()
+            let item = try XCTUnwrap(result.items.first { $0.kind == .skill && $0.name == "tool/plan" })
+            XCTAssertEqual(item.files[0].text, "new\n", json ?? "no list")
+            XCTAssertEqual(item.origin, ItemOrigin(marketplace: "market", plugin: "tool", version: nil), json ?? "no list")
+            XCTAssertTrue(result.flags.isEmpty, json ?? "no list")
+        }
+    }
+
+    func testNonPluginItemsHaveNoOrigin() throws {
+        try file(".claude/skills/x/SKILL.md", "x\n")
+        let item = try XCTUnwrap(try capture().items.first { $0.name == "x" })
+        XCTAssertNil(item.origin)
+        XCTAssertNil(item.moveKey)
+    }
+
+    func testBuild16StoredItemsStillDecode() throws {
+        let json = #"{"id":"claude-code|skill|~/.claude/skills/x","harnessID":"claude-code","kind":"skill","name":"x","placeLabel":"~/.claude/skills/x","files":[],"sha256":"abc"}"#
+        let item = try JSONDecoder().decode(BaselineItem.self, from: Data(json.utf8))
+        XCTAssertNil(item.origin)
+        XCTAssertEqual(item.id, "claude-code|skill|~/.claude/skills/x")
+        XCTAssertEqual(item.sha256, "abc")
+        let withOrigin = BaselineItem(harnessID: "h", kind: .skill, name: "n", placeLabel: "p", linkTargetLabel: nil, files: [])
+        let tagged = BaselineItem(harnessID: "h", kind: .skill, name: "n", placeLabel: "p", linkTargetLabel: nil, files: [],
+                                  origin: ItemOrigin(marketplace: "m", plugin: "p", version: "1"))
+        XCTAssertEqual(withOrigin.id, tagged.id)
+        XCTAssertEqual(withOrigin.sha256, tagged.sha256)
     }
 
     func testFileOverLimitIsFlaggedNotCopied() throws {
