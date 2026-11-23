@@ -22,13 +22,15 @@ public struct HarnessCheckResult: Sendable {
     public let changedFrom: [String: BaselineItem]
     /// Plugins whose current version differs from the reviewed one, sorted by key.
     public let pluginUpdates: [PluginUpdate]
+    /// Which Claude Code plugins are turned on; `.unread` when settings could not be read.
+    public let enablement: PluginEnablement
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
                 peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:],
-                pluginUpdates: [PluginUpdate] = []) {
+                pluginUpdates: [PluginUpdate] = [], enablement: PluginEnablement = .unread) {
         self.verdicts = verdicts; self.baselineItems = baselineItems; self.baselineFindings = baselineFindings; self.flags = flags
         self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky; self.changedFrom = changedFrom
-        self.pluginUpdates = pluginUpdates
+        self.pluginUpdates = pluginUpdates; self.enablement = enablement
     }
 }
 
@@ -139,7 +141,8 @@ public actor HarnessService {
         return HarnessCheckResult(verdicts: judged.verdicts, baselineItems: items, baselineFindings: findings, flags: captured.flags,
                                   peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
                                   changedFrom: Self.changedFrom(findings: findings, reference: reference, previous: previous, current: items),
-                                  pluginUpdates: Self.pluginUpdates(reference: reference, current: items))
+                                  pluginUpdates: Self.pluginUpdates(reference: reference, current: items),
+                                  enablement: PluginEnablement.read(home: home))
     }
 
     /// For each changed item, the text it had when reviewed, when the stored history still holds it; else the last
