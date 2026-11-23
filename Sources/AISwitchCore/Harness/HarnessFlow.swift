@@ -285,7 +285,7 @@ public struct HarnessFlow: Sendable {
 
     // MARK: - Harness list
 
-    private static let catalogueOrder: [String] = (try? HarnessCatalogue.bundled())?.harnesses.map(\.id) ?? []
+    static let catalogueOrder: [String] = (try? HarnessCatalogue.bundled())?.harnesses.map(\.id) ?? []
 
     /// Harness ids that have captured items or removed items, in catalogue order; ids the catalogue doesn't list
     /// follow, sorted. An agent whose items were all removed stays reachable until the review.

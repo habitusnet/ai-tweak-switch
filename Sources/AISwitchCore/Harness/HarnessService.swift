@@ -37,6 +37,8 @@ public struct HarnessCheckResult: Sendable {
     public let itemDates: [String: ItemDates]
     /// Each item's flow entries, read once per check (`HarnessFlow.entriesByItem`) and shared by every view of it.
     public let flowEntries: [String: [FlowEntry]]
+    /// Each item's effects (`HarnessImpact.impacts`), computed once per check from the fields above. In memory only.
+    public let impacts: [String: ItemImpact]
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
                 peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:],
@@ -46,6 +48,8 @@ public struct HarnessCheckResult: Sendable {
         self.pluginUpdates = pluginUpdates; self.enablement = enablement
         self.itemDates = itemDates
         self.flowEntries = HarnessFlow.entriesByItem(baselineItems)
+        self.impacts = HarnessImpact.impacts(items: baselineItems, findings: baselineFindings, entries: flowEntries,
+                                             enablement: enablement, updates: pluginUpdates, dates: itemDates)
     }
 }
 

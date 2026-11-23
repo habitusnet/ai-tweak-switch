@@ -88,6 +88,17 @@ Display names for string values: none sourced yet. Every plan, billing and tier 
 | any other harness or kind | — | Unknown | No rule. |
 | any | an item of a Claude Code plugin that `enabledPlugins` turns off | "If turned on: …" with the rule above | The plugin's items load only when it is enabled (code.claude.com/docs/en/plugins); the trigger is kept with that condition. |
 
+### Loaded into context
+
+`HarnessImpact` estimates how much text each item adds (characters ÷ 4, shown with "≈") and when. Checked against the publisher's documentation on 2026-11-23; every kind and harness not listed here reads Unknown.
+
+| Harness | Item | Loaded | Source and what it says |
+| --- | --- | --- | --- |
+| claude-code, codex-cli, opencode | user instruction file (rows above) | Every session, whole text | The "Always in context" rows above. |
+| claude-code | skill (`SKILL.md`) and command file | Every session: `description` plus `when_to_use`, at most 1,536 characters; without a `description`, the body's first non-empty line. On use: the whole file. With `disable-model-invocation: true`, nothing every session. A value spanning several lines, an unclosed frontmatter block, or an Unknown activation (row above) reads Unknown. | code.claude.com/docs/en/skills: "In a regular session, skill descriptions are loaded into context so Claude knows what's available, but full skill content only loads when invoked."; "When you or Claude invoke a skill, the rendered `SKILL.md` content enters the conversation as a single message"; the invocation table: default and `user-invocable: false` → "Description in context, full skill loads when invoked", `disable-model-invocation: true` → "Description not in context, full skill loads when invoked"; `description`: "If omitted, uses the first non-empty line of the markdown content … the combined `description` and `when_to_use` text is truncated at 1,536 characters in the skill listing"; commands: "Custom commands have been merged into skills." Caveats: the cap is configurable (`skillListingMaxDescChars`), and when many skills overflow the listing budget ("1% of the model's context window") Claude Code "drops some descriptions", so the every-session figure is an upper estimate. The skill's name, always listed, is not counted. |
+| claude-code | MCP server (rows above) | At agent start; weight Unknown | The tool lists a server gives are never read. |
+| claude-code, codex-cli | hook (rows above) | On its events; weight Unknown | A hook runs a command; what it adds to context is not captured. |
+
 ## Not established
 
 - qoder's executable name, `qodercli`, is unconfirmed. It has no official source, so its copies stay Unverified.
