@@ -110,8 +110,9 @@ public struct HarnessFlow: Sendable {
         let removed = own.filter { $0.kind == .removed }
         let attention = touched.union(removed.flatMap(\.itemIDs).filter { $0.hasPrefix(prefix) })
         let risky = Set(own.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first)).intersection(currentIDs)
-        let changed = Set(own.filter { $0.kind == .changed }.compactMap(\.itemIDs.first))
-        let changedPlugins = Set(harnessItems.filter { changed.contains($0.id) }.compactMap { $0.origin?.key })
+        // "content unchanged" needs every current item of the plugin untouched. A plugin that only lost items
+        // can't be seen from current items, so a removal alone doesn't clear it.
+        let changedPlugins = Set(harnessItems.filter { touched.contains($0.id) }.compactMap { $0.origin?.key })
 
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = query.isEmpty ? harnessItems : harnessItems.filter { item in
@@ -194,8 +195,12 @@ public struct HarnessFlow: Sendable {
             }
             if !folded.isEmpty {
                 let word = filter == .worthReading ? "more" : "unchanged"
-                kept.append(FlowNode(id: "fold:\(column)", column: column, title: "\(folded.count) \(word)", detail: nil,
-                                     status: folded.map(\.status).min() ?? .noPatternMatched, entryIDs: [], foldedNodes: folded))
+                let status = folded.map(\.status).min() ?? .noPatternMatched
+                // Name how many folded nodes carry the pressing status, so "12 unchanged" doesn't read as 12 of them.
+                let detail = status < .noPatternMatched
+                    ? "\(folded.filter { $0.status == status }.count) \(status.word.lowercased())" : nil
+                kept.append(FlowNode(id: "fold:\(column)", column: column, title: "\(folded.count) \(word)", detail: detail,
+                                     status: status, entryIDs: [], foldedNodes: folded))
             }
             columns[column] = kept
         }

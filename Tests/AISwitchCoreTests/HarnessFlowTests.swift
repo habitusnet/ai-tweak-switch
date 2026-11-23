@@ -161,6 +161,35 @@ final class HarnessFlowTests: XCTestCase {
         XCTAssertEqual(changed.attentionCount, 1, "the reviewed id of a move is the same item")
     }
 
+    func testUpdateWithANewItemIsNotContentUnchanged() throws {
+        let kept = skill("plan", origin: origin("tool", "market", "2.0"))
+        let added = skill("extra", origin: origin("tool", "market", "2.0"))
+        let flow = build([kept, added], [finding(.new, [added.id])], updates: [PluginUpdate(key: "tool@market", from: "1.0", to: "2.0")])
+        let plugin = try node(flow, .plugin, "tool")
+        XCTAssertEqual(plugin.detail, "1.0 → 2.0")
+        XCTAssertEqual(plugin.status, .newOrChanged)
+    }
+
+    func testFoldDetailCountsOnlyThePressingNodes() throws {
+        let flagged = skill("flagged", body: risky)
+        let edited = skill("edit", origin: origin("tool"))
+        let off = PluginEnablement(readable: true, values: ["a@market": false, "b@market": false, "tool@market": true])
+        let items = [flagged, edited, skill("x", origin: origin("a")), skill("y", origin: origin("b"))]
+        let flow = build(items, [finding(.looksRisky, [flagged.id]), finding(.changed, [edited.id])], enablement: off, filter: .needsAttention)
+        let gives = try node(flow, .gives, "3 unchanged")
+        XCTAssertEqual(gives.status, .worthReading)
+        XCTAssertEqual(gives.detail, "1 worth reading")
+        XCTAssertEqual(gives.accessibilityLabel, "3 unchanged, Worth reading, 1 worth reading")
+        let plugins = try node(flow, .plugin, "3 unchanged")
+        XCTAssertEqual(plugins.detail, "1 worth reading", "No plugin holds the risky item")
+        let mine = skill("mine")
+        let quiet = build([mine, skill("b", origin: origin("tool"))], [finding(.changed, [mine.id])], enablement: off, filter: .needsAttention)
+        XCTAssertNil(try node(quiet, .plugin, "1 unchanged").detail, "no pressing status, no detail")
+        let turnedOff = build([edited, skill("x", origin: origin("a")), skill("y", origin: origin("b"))],
+                              [finding(.changed, [edited.id])], enablement: off, filter: .needsAttention)
+        XCTAssertEqual(try node(turnedOff, .plugin, "2 unchanged").detail, "2 turned off")
+    }
+
     func testPathLinksAcrossColumns() throws {
         let mine = skill("mine")
         let flow = build([skill("plan", origin: origin("tool")), mine, settings(#"{"hooks": {"Stop": []}}"#)])
