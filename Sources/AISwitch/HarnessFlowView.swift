@@ -13,6 +13,33 @@ struct HarnessFlowView: View {
     @State private var selection: String?
     @State private var expanded: Set<String> = []
     @State private var width: CGFloat = 809
+    @State private var cache = FlowCache()
+
+    /// The last built flow and context. A reference held in state, so filling it while drawing changes no state.
+    private final class FlowCache {
+        struct Key: Equatable { let checkedAt: Date; let harnessID: String; let filter: FlowFilter; let search: String }
+        var key: Key?
+        var flow: HarnessFlow?
+        var context: HarnessPresentation.FlowContext?
+        var contextKey: (Date, String)?
+    }
+
+    /// Rebuilt only when the check, the agent, the filter or the search changes.
+    private func flow(for id: String) -> HarnessFlow {
+        let key = FlowCache.Key(checkedAt: result.checkedAt, harnessID: id, filter: filter, search: search)
+        if cache.key == key, let flow = cache.flow { return flow }
+        let flow = HarnessFlow.build(harnessID: id, items: result.baselineItems, findings: result.baselineFindings,
+                                     enablement: result.enablement, updates: result.pluginUpdates, filter: filter, search: search)
+        cache.key = key; cache.flow = flow
+        return flow
+    }
+
+    private func context(for id: String) -> HarnessPresentation.FlowContext {
+        if let context = cache.context, let key = cache.contextKey, key == (result.checkedAt, id) { return context }
+        let context = HarnessPresentation.FlowContext(result, harnessID: id)
+        cache.context = context; cache.contextKey = (result.checkedAt, id)
+        return context
+    }
 
     private var harnesses: [String] { HarnessFlow.harnesses(in: result.baselineItems) }
     private var harnessID: String? { chosenHarness.flatMap { harnesses.contains($0) ? $0 : nil } ?? harnesses.first }
@@ -21,9 +48,8 @@ struct HarnessFlowView: View {
         VStack(alignment: .leading, spacing: 16) {
             summary
             if let id = harnessID {
-                let flow = HarnessFlow.build(harnessID: id, items: result.baselineItems, findings: result.baselineFindings,
-                                             enablement: result.enablement, updates: result.pluginUpdates, filter: filter, search: search)
-                let context = HarnessPresentation.FlowContext(result, harnessID: id)
+                let flow = flow(for: id)
+                let context = context(for: id)
                 let layout = HarnessPresentation.layout(forContentWidth: width)
                 controls(flow, layout: layout)
                 if !result.enablement.readable, result.baselineItems.contains(where: { $0.harnessID == id && $0.origin != nil }) {
@@ -43,26 +69,34 @@ struct HarnessFlowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // A selection or an open fold from another filter or search would point at nodes no longer drawn.
+        .onChange(of: filter) { clearSelection() }
+        .onChange(of: search) { clearSelection() }
     }
+
+    private func clearSelection() { selection = nil; expanded = [] }
 
     // MARK: Summary and controls
 
     private var summary: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(HarnessPresentation.summaryLine(result)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 12)
             if result.baselineFindings.contains(where: { [.new, .changed, .removed].contains($0.kind) }) {
-                Button("Mark as Reviewed") { Task { await model.markHarnessesReviewed() } }
-                    .disabled(because: model.canWrite ? (model.harnessChecking ? "A check is already running." : nil)
-                                                      : "Recovery storage isn't writable, so the review can't be saved.")
-                    .help("New, changed and removed items stay listed until you mark them as reviewed.")
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("New, changed and removed items stay listed until you mark them as reviewed.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    Button("Mark as Reviewed") { Task { await model.markHarnessesReviewed() } }
+                        .disabled(because: model.canWrite ? (model.harnessChecking ? "A check is already running." : nil)
+                                                          : "Recovery storage isn't writable, so the review can't be saved.")
+                }
             }
         }
     }
 
     private func controls(_ flow: HarnessFlow, layout: HarnessPresentation.FlowLayout) -> some View {
         let harnessPicker = Picker("Coding agent", selection: Binding(get: { harnessID ?? "" }, set: { id in
-            chosenHarness = id; selection = nil; expanded = []
+            chosenHarness = id; clearSelection()
         })) {
             ForEach(harnesses, id: \.self) { Text(label(of: $0)).tag($0) }
         }
@@ -209,9 +243,11 @@ struct HarnessFlowView: View {
             return
         }
         guard selection != node.id else { selection = nil; return }
-        selection = node.id
-        let path = HarnessPresentation.flowPath(in: flow, selected: node.id)
-        model.announce("\(path.linked) linked")
+        let id = node.id
+        selection = id
+        let path = HarnessPresentation.flowPath(in: flow, selected: id)
+        // Read only if the node is still selected when the pause ends, so a quick deselect says nothing.
+        model.announce("\(path.linked) linked") { selection == id }
     }
 
     private func showAllInList() {

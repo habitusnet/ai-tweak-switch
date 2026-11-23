@@ -42,11 +42,6 @@ final class HarnessViewTests: XCTestCase {
         XCTAssertTrue(HarnessPresentation.baselineSections([finding(.looksRisky, "r1")]).folded.isEmpty)
     }
 
-    func testCapturedCountIsPluralized() {
-        XCTAssertTrue(HarnessPresentation.capturedLine(1).hasPrefix("1 item captured."))
-        XCTAssertTrue(HarnessPresentation.capturedLine(437).hasPrefix("437 items captured."))
-    }
-
     func testPeerShownAsAlsoChecked() throws {
         let peer = HarnessReport.make(producer: "SonoYa 0.7", at: Date(), verdicts: [verdict("codex-cli", "~/a", rank: 0, level: .verifiedByPublisher)], items: [], findings: [])
         let groups = HarnessPresentation.groups([verdict("codex-cli", "~/a", rank: 0)], catalogue: try HarnessCatalogue.bundled(), peer: peer)

@@ -91,10 +91,6 @@ enum HarnessPresentation {
         return (lead, folded)
     }
 
-    static func capturedLine(_ count: Int) -> String {
-        "\(count) \(count == 1 ? "item" : "items") captured. AI Switch keeps a redacted copy as a baseline; each coding agent keeps using its own files."
-    }
-
     // MARK: Copies | Skills & agents
 
     /// Copies that need a look: failed, or shadowed by a less-proven copy.
@@ -220,7 +216,7 @@ struct HarnessesView: View {
     private var paneSwitch: some View {
         Picker("Harnesses pane", selection: $model.harnessPane) {
             ForEach(HarnessPane.allCases) { pane in
-                let n = pane == .copies ? HarnessPresentation.copiesAttention(model.harness) : HarnessPresentation.skillsAttention(model.harness)
+                let n = pane == .copies ? HarnessPresentation.copiesAttention(model.harness) : model.harnessSkillsAttention
                 Text(n > 0 ? "\(pane.rawValue) (\(n))" : pane.rawValue).tag(pane)
             }
         }
@@ -229,7 +225,7 @@ struct HarnessesView: View {
     }
 
     @ViewBuilder private var checkControls: some View {
-        Text("Last check " + (model.harness.map { $0.checkedAt.formatted(date: .abbreviated, time: .shortened) } ?? "not run yet"))
+        Text(model.harness.map { "Last check " + $0.checkedAt.formatted(date: .abbreviated, time: .shortened) } ?? "Not checked yet")
             .font(.caption).foregroundStyle(.secondary)
         Button(model.harnessChecking ? "Checking…" : "Check Now") { Task { await model.checkHarnesses() } }
             .disabled(because: model.harnessChecking ? "A check is already running." : nil)

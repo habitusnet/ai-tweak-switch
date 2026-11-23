@@ -126,6 +126,23 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertEqual(model.harnessPane, .skills, "nothing pending keeps the chosen pane")
     }
 
+    func testSkillsSegmentCountIsCachedPerResult() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertEqual(model.harnessSkillsAttention, 0)
+        let item = BaselineItem(harnessID: "claude-code", kind: .skill, name: "a", placeLabel: "~/.claude/skills/a", linkTargetLabel: nil,
+                                files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest("b"), text: "b")])
+        let changed = HarnessCheckResult(verdicts: [], baselineItems: [item],
+                                         baselineFindings: [BaselineFinding(kind: .changed, itemIDs: [item.id], rule: nil, line: nil, detail: "")],
+                                         flags: [], peer: nil, checkedAt: Date(), problems: [], newlyRisky: 0)
+        model.applyHarnessResult(changed)
+        XCTAssertEqual(model.harnessSkillsAttention, HarnessPresentation.skillsAttention(changed))
+        XCTAssertEqual(model.harnessSkillsAttention, 1)
+        model.applyHarnessResult(result([]))
+        XCTAssertEqual(model.harnessSkillsAttention, 0)
+    }
+
     func testSelectionAnnouncementIsCoalescedThroughTheSharedHelper() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

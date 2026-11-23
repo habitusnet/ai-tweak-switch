@@ -218,7 +218,11 @@ final class AppModel: ObservableObject {
     private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
     /// The last harness check. Skill text in it stays in memory and in the owner-only baseline folder only.
-    @Published private(set) var harness: HarnessCheckResult?
+    @Published private(set) var harness: HarnessCheckResult? {
+        didSet { harnessSkillsAttention = HarnessPresentation.skillsAttention(harness) }
+    }
+    /// The Skills & agents segment count, computed once per check result rather than on every redraw.
+    private(set) var harnessSkillsAttention = 0
     @Published private(set) var harnessChecking = false
     /// Which Harnesses pane shows; session only, never persisted.
     @Published var harnessPane: HarnessPane = .copies
