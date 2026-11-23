@@ -7,7 +7,7 @@ public enum InstallMethod: String, Codable, Sendable {
 
 public enum SourceKind: String, Codable, Sendable { case npm, homebrewCask, homebrewFormula, githubRelease, vendorDownload, pypi }
 
-public enum ExtensionKind: String, Codable, Sendable { case skill, agent, command, plugin, settingsHooksAndMCP }
+public enum ExtensionKind: String, Codable, Sendable { case skill, agent, command, plugin, settingsHooksAndMCP, instructions }
 
 /// A place prefix: `~/…` (home-relative), `/…` (absolute), or `*/…` (a run of path components anywhere,
 /// for prefixes such as npm's that vary with the Node installation).

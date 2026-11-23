@@ -54,7 +54,15 @@ public struct HarnessReport: Codable, Sendable, Equatable {
     }
 
     public static func make(producer: String, at date: Date, verdicts: [CopyVerdict], items: [BaselineItem], findings: [BaselineFinding]) -> HarnessReport {
-        HarnessReport(
+        // Instruction files are personal prose: they stay in the local baseline and never enter the shared report.
+        let instructionIDs = Set(items.filter { $0.kind == .instructions }.map(\.id))
+        let items = items.filter { $0.kind != .instructions }
+        let findings = findings.compactMap { finding -> BaselineFinding? in
+            let ids = finding.itemIDs.filter { !instructionIDs.contains($0) }
+            guard !ids.isEmpty else { return nil }
+            return BaselineFinding(kind: finding.kind, itemIDs: ids, rule: finding.rule, line: finding.line, detail: finding.detail)
+        }
+        return HarnessReport(
             contract: contractName, producer: producer, generatedAt: date,
             copies: verdicts.map { ReportCopy(harnessID: $0.copy.harnessID, placeLabel: $0.copy.placeLabel, method: $0.copy.method,
                                               version: $0.copy.version, level: $0.level, evidence: $0.evidence, findings: $0.findings.map(\.kind)) },

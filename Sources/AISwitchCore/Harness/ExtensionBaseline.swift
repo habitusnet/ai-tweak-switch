@@ -66,6 +66,7 @@ public struct BaselineCapture {
                 case .agent, .command: markdownFiles(in: path, harness: entry.id, kind: source.kind, prefix: nil, &context)
                 case .plugin: plugins(in: path, harness: entry.id, &context)
                 case .settingsHooksAndMCP: settings(at: path, harness: entry.id, &context)
+                case .instructions: instructionFile(at: path, harness: entry.id, &context)
                 }
             }
         }
@@ -264,6 +265,19 @@ public struct BaselineCapture {
 
     private func modified(_ path: String) -> Date {
         ((try? fileManager.attributesOfItem(atPath: path))?[.modificationDate] as? Date) ?? .distantPast
+    }
+
+    /// A coding agent's instruction file (CLAUDE.md, AGENTS.md) is one item holding its one text file.
+    private func instructionFile(at path: String, harness: String, _ context: inout Context) {
+        guard let fileKind = kindOf(path) else { return }
+        guard readableRoot((path as NSString).deletingLastPathComponent, &context) else { return }
+        var target = path
+        if fileKind == S_IFLNK { guard let resolved = follow(path, &context) else { return }; target = resolved }
+        guard kindOf(target) == S_IFREG else { return }
+        let name = (path as NSString).lastPathComponent
+        guard let file = readText(target, relative: name, flagAs: path, &context) else { return }
+        context.items.append(BaselineItem(harnessID: harness, kind: .instructions, name: name, placeLabel: label(path),
+                                          linkTargetLabel: target == path ? nil : label(target), files: [file]))
     }
 
     /// A settings file is never copied whole: only its hook and MCP entries, redacted.

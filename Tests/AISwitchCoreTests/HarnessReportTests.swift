@@ -103,4 +103,22 @@ final class HarnessReportTests: XCTestCase {
         XCTAssertNil(HarnessReport.readPeer(at: url))
         XCTAssertNil(HarnessReport.readPeer(at: dir.appendingPathComponent("missing.json")))
     }
+
+    func testInstructionItemsNeverReachTheReport() throws {
+        func instruction(_ place: String) -> BaselineItem {
+            BaselineItem(harnessID: "claude-code", kind: .instructions, name: "CLAUDE.md", placeLabel: place, linkTargetLabel: nil,
+                         files: [BaselineFile(relativePath: "CLAUDE.md", sha256: "ee", text: "SAME TEXT")])
+        }
+        let a = instruction("~/.claude/CLAUDE.md"), b = instruction("~/.claude/other/CLAUDE.md")
+        let skill = BaselineItem(harnessID: "claude-code", kind: .skill, name: "deploy", placeLabel: "~/.claude/skills/deploy", linkTargetLabel: nil,
+                                 files: [BaselineFile(relativePath: "SKILL.md", sha256: "cd", text: "x")])
+        let findings = BaselineFindings.compare(reference: nil, current: [a, b, skill], since: "now")
+            + [BaselineFinding(kind: .new, itemIDs: [a.id, skill.id], rule: nil, line: nil, detail: "mixed")]
+        XCTAssertTrue(findings.contains { $0.itemIDs.contains(a.id) })
+        let report = HarnessReport.make(producer: "AI Switch", at: Date(), verdicts: [], items: [a, b, skill], findings: findings)
+        XCTAssertEqual(report.baseline.items.map(\.id), [skill.id])
+        XCTAssertFalse(report.baseline.findings.contains { $0.itemIDs.isEmpty })
+        XCTAssertFalse(report.baseline.findings.flatMap(\.itemIDs).contains { $0.contains("|instructions|") })
+        XCTAssertTrue(report.baseline.findings.contains { $0.detail == "mixed" && $0.itemIDs == [skill.id] })
+    }
 }

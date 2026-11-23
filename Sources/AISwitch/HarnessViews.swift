@@ -102,6 +102,7 @@ enum HarnessPresentation {
         case .command: return "Command"
         case .plugin: return "Plugin"
         case .settingsHooksAndMCP: return "Hooks and MCP servers"
+        case .instructions: return "Instructions"
         }
     }
 }
