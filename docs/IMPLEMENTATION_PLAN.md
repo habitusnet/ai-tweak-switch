@@ -358,4 +358,7 @@ Open gates: the owner gates in the spec, and the "Harness accounts" row in secti
   - `.instructions` items are excluded from the same-name rule; the duplicate rule is unchanged.
   - Overview's line is unchanged and counts changed items only. The Skills & agents segment count also counts new and removed items (a moved item counts once).
   - The spec's single `HarnessFlowView.swift` became two files, `HarnessFlowView.swift` and `HarnessFlowDetail.swift`.
+- **Known limits:**
+  - A symlinked `~/.claude/settings.json` or `~/.claude/plugins/installed_plugins.json` is not followed (the new reads go through `BoundedFile`, which opens with `O_NOFOLLOW`): plugin enablement then reads Unknown, and plugin items fall back to the most recently modified cached version folder with their version unknown.
+  - A reviewed baseline written by build 16 has no plugin origins. Plugin updates ("*from* → *to*") are paired only after the next Mark as Reviewed writes origins into it.
 - **Open gates:** packaged-app checks (menu bar order with File between the app menu and Edit, File item states and disabled reasons, About panel and Licences link, both Harnesses panes at 1060 and 840 in light and dark, keyboard traversal of nodes and List, VoiceOver). Until they run, the File and About menu placement is unverified; the fallbacks named in the spec (`.saveItem`, then AppKit menu insertion) are not implemented.
