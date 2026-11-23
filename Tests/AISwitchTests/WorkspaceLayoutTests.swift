@@ -76,6 +76,16 @@ final class OverviewNextStepTests: XCTestCase {
         XCTAssertEqual(lines.first?.line, model.harnessImpactSummaries[HarnessFlow.harnesses(in: [item("claude-code")])[0]]?.line)
     }
 
+    /// The Coding agents block stays on Advanced Overview whatever the next step is, including pending exposure changes.
+    func testCodingAgentsBlockShowsWhateverTheNextStep() {
+        let steps: [NextStep] = [.reviewRecovery, .activeWork, .reviewChanges, .reviewHarnesses, .continueLocal, .nothingPending]
+        for step in steps {
+            let leads = step == .reviewRecovery || step == .activeWork
+            XCTAssertEqual(WorkspaceView.codingAgentsPlacement(nextStep: step, hasLines: true), leads ? .withLeadingNextStep : .belowMap, "\(step)")
+            XCTAssertNil(WorkspaceView.codingAgentsPlacement(nextStep: step, hasLines: false), "\(step)")
+        }
+    }
+
     func testIdleOverviewHasNothingPending() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

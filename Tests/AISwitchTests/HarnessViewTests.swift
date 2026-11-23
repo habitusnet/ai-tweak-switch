@@ -406,7 +406,54 @@ final class HarnessViewTests: XCTestCase {
         XCTAssertTrue(chips.allSatisfy { !$0.symbol.isEmpty && !$0.text.isEmpty })
         XCTAssertEqual(HarnessPresentation.harnessLabel("claude-code"), "Claude Code")
         XCTAssertEqual(HarnessPresentation.harnessLabel("nope"), "nope")
-        XCTAssertEqual(Set(ImpactEffect.allCases.map { "\(HarnessPresentation.impactColor($0))" }).count > 1, true)
         XCTAssertTrue(context.chips(forItem: "missing").isEmpty)
+    }
+    // MARK: Final-review fixes
+
+    private func flatten(_ rows: [HarnessPresentation.OutlineRow]) -> [HarnessPresentation.OutlineRow] {
+        rows.flatMap { [$0] + flatten($0.children ?? []) }
+    }
+
+    func testEntryRowsShowTheirOwnPowerAndReach() throws {
+        let text = "[mcp_servers.web]\nurl = \"https://h\"\n[mcp_servers.db]\ncommand = \"x\"\n[hooks.Stop]\n"
+        let config = BaselineItem(harnessID: "codex-cli", kind: .settingsHooksAndMCP, name: "config.toml", placeLabel: "~/.codex/config.toml",
+                                  linkTargetLabel: nil, files: [BaselineFile(relativePath: "config.toml", sha256: BaselineItem.digest(text), text: text)])
+        let result = checkResult([], items: [config], findings: [])
+        let context = HarnessPresentation.FlowContext(result, harnessID: "codex-cli")
+        let hook = try XCTUnwrap(context.entries.first { $0.role == .hook })
+        let web = try XCTUnwrap(context.entries.first { $0.label == "web" })
+        let db = try XCTUnwrap(context.entries.first { $0.label == "db" })
+        for sort in [ListSort.grouped, .by(.power, ascending: false)] {
+            let rows = flatten(HarnessPresentation.outline(result, harnessID: "codex-cli", filter: .all, search: "", sort: sort, context: context))
+            func power(_ entry: FlowEntry) -> String? { rows.first { $0.id == "entry:\(entry.id)" }?.impact[.power]?.text }
+            XCTAssertEqual(power(hook), "Runs commands", "\(sort)")
+            XCTAssertEqual(power(web), "Reaches the network", "\(sort)")
+            XCTAssertEqual(power(db), "Starts a program", "\(sort)")
+        }
+        let node = FlowNode(id: "gives:Settings files|hook", column: .gives, title: "Hooks", detail: nil, status: .noPatternMatched, entryIDs: [hook.id])
+        XCTAssertEqual(context.headline(forNode: node)?.text, "Runs commands")
+        XCTAssertEqual(context.chips(forItem: config.id, entries: [web]).first { $0.effect == .power }?.text, "Reaches the network")
+        XCTAssertEqual(context.chips(forItem: config.id).first { $0.effect == .power }?.text, "Reaches the network", "the whole file")
+    }
+
+    func testOnlyNotableValuesAreTinted() {
+        let plain = skillItem("plain"), c = scriptedSkill("c")
+        let result = checkResult([], items: [plain, c], findings: [finding(.looksRisky, c.id)])
+        let context = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+        for chip in context.chips(forItem: plain.id) {
+            XCTAssertEqual(HarnessPresentation.impactColor(chip), .secondary, chip.text)
+        }
+        let chips = context.chips(forItem: c.id)
+        XCTAssertEqual(chips.first { $0.effect == .findings }.map(HarnessPresentation.impactColor), .red)
+        XCTAssertEqual(chips.first { $0.effect == .power }.map(HarnessPresentation.impactColor), .orange)
+        XCTAssertEqual(chips.first { $0.effect == .origin }.map(HarnessPresentation.impactColor), .secondary)
+    }
+
+    func testOriginFirstPickStartsAToZ() {
+        let first = HarnessPresentation.sortAfterPicking(.origin, from: .grouped)
+        XCTAssertEqual(HarnessPresentation.sortLabel(first), "Sort: Origin, A to Z")
+        XCTAssertEqual(HarnessPresentation.sortLabel(HarnessPresentation.sortAfterPicking(.origin, from: first)), "Sort: Origin, Z to A")
+        XCTAssertEqual(HarnessPresentation.sortLabel(HarnessPresentation.sortAfterPicking(.origin, from: .by(.weight, ascending: false))),
+                       "Sort: Origin, A to Z")
     }
 }

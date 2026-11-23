@@ -54,18 +54,22 @@ extension HarnessPresentation {
             impacts = result.impacts
         }
 
-        /// One item's effects as chips, headline order. Empty when the item has no impact reading.
-        func chips(forItem itemID: String) -> [ImpactChip] {
-            impacts[itemID]?.chips(harnessLabel: HarnessPresentation.harnessLabel) ?? []
+        /// One item's effects as chips, headline order. Empty when the item has no impact reading. With `entries`
+        /// (the item's hooks or MCP servers being shown), Power and Reach are those entries' own.
+        func chips(forItem itemID: String, entries: [FlowEntry] = []) -> [ImpactChip] {
+            impacts[itemID]?.narrowed(to: entries).chips(harnessLabel: HarnessPresentation.harnessLabel) ?? []
         }
 
-        /// The one effect a node shows: its item's headline, or the summary's headline over a group's items.
-        /// A fold node shows none.
+        /// The one effect a node shows: its item's headline, or the summary's headline over a group's items, each
+        /// item narrowed to the entries the node covers. A fold node shows none.
         func headline(forNode node: FlowNode) -> ImpactChip? {
             guard node.foldedNodes.isEmpty else { return nil }
-            var ids: [String] = []
-            for entry in entries where node.entryIDs.contains(entry.id) && !ids.contains(entry.itemID) { ids.append(entry.itemID) }
-            let found = ids.compactMap { impacts[$0] }
+            var ids: [String] = [], seen = Set<String>(), covered: [String: [FlowEntry]] = [:]
+            for entry in entries where node.entryIDs.contains(entry.id) {
+                if seen.insert(entry.itemID).inserted { ids.append(entry.itemID) }
+                covered[entry.itemID, default: []].append(entry)
+            }
+            let found = ids.compactMap { id in impacts[id]?.narrowed(to: covered[id] ?? []) }
             if found.count == 1 { return found[0].headline(harnessLabel: HarnessPresentation.harnessLabel) }
             return ImpactSummary.make(found).headline
         }
@@ -174,10 +178,10 @@ extension HarnessPresentation {
         }
     }
 
-    /// Picking the sorted effect again flips it; a new effect starts highest first.
+    /// Picking the sorted effect again flips it; a new effect starts highest first, and Origin starts A to Z.
     static func sortAfterPicking(_ effect: ImpactEffect, from sort: ListSort) -> ListSort {
         if case let .by(current, ascending) = sort, current == effect { return .by(effect, ascending: !ascending) }
-        return .by(effect, ascending: false)
+        return .by(effect, ascending: effect == .origin)
     }
 
     /// The map as an outline, source › plugin › entry, under the same filter and search.
@@ -186,7 +190,7 @@ extension HarnessPresentation {
         let context = given ?? FlowContext(result, harnessID: harnessID)
         let shown = context.entries.filter { context.kept($0, filter: filter) && context.matches($0, search: search) }
         func cells(_ entry: FlowEntry) -> [ImpactEffect: ImpactChip] {
-            let chips = context.chips(forItem: entry.itemID)
+            let chips = context.chips(forItem: entry.itemID, entries: [entry])
             return Dictionary(uniqueKeysWithValues: effectOrder.map { effect in
                 (effect, chips.first { $0.effect == effect } ?? ImpactChip(effect: effect, symbol: ImpactChip.symbol(for: effect), text: "—"))
             })
@@ -260,7 +264,7 @@ struct HarnessFlowDetail: View {
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(itemIDs.prefix(Self.cap), id: \.self) { itemID in
                 VStack(alignment: .leading, spacing: 4) {
-                    HarnessImpactChips(chips: context.chips(forItem: itemID))
+                    HarnessImpactChips(chips: context.chips(forItem: itemID, entries: entries.filter { $0.itemID == itemID }))
                     ForEach(entries.filter { $0.itemID == itemID }) { entry in
                         Label("\(entry.label): \(context.whenText(entry)). \(context.sentence(for: itemID))",
                               systemImage: HarnessPresentation.iconForRole[entry.role] ?? "doc")
@@ -331,13 +335,16 @@ extension HarnessPresentation {
         catalogue.harnesses.first { $0.id == id }?.label ?? id
     }
 
-    /// One tint per effect, from system colours that adapt to light and dark. Always drawn beside the symbol and word.
-    static func impactColor(_ effect: ImpactEffect) -> Color {
-        switch effect {
-        case .findings: .red
-        case .power: .orange
-        case .change: .blue
-        case .weight, .reach, .origin: .secondary
+    /// A notable value takes its effect's tint, from system colours that adapt to light and dark; a neutral one
+    /// (Text only, Unchanged, Unknown, Your folder, nothing loaded every session) stays secondary. Always drawn
+    /// beside the symbol and word.
+    static func impactColor(_ chip: ImpactChip) -> Color {
+        guard chip.notable else { return .secondary }
+        switch chip.effect {
+        case .findings: return .red
+        case .power: return .orange
+        case .change: return .blue
+        case .weight, .reach, .origin: return .secondary
         }
     }
 }
@@ -351,7 +358,7 @@ struct HarnessImpactCells: View {
             ForEach(HarnessPresentation.effectOrder, id: \.self) { effect in
                 if let cell = cells[effect] {
                     Label(cell.text, systemImage: cell.symbol)
-                        .font(.caption2).foregroundStyle(cell.text == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(effect))
+                        .font(.caption2).foregroundStyle(cell.text == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(cell))
                         .help(HarnessPresentation.effectName(effect))
                 }
             }
@@ -367,7 +374,7 @@ struct HarnessImpactChips: View {
         if !chips.isEmpty {
             HarnessChipFlow(spacing: 6) {
                 ForEach(chips, id: \.self) { chip in
-                    let tint = HarnessPresentation.impactColor(chip.effect)
+                    let tint = HarnessPresentation.impactColor(chip)
                     Label(chip.text, systemImage: chip.symbol)
                         .font(.caption)
                         .foregroundStyle(.primary)

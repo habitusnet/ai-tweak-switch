@@ -163,6 +163,19 @@ struct WorkspaceView: View {
         }
     }
 
+    enum CodingAgentsPlacement: Equatable { case withLeadingNextStep, belowMap }
+
+    /// Where Advanced Overview draws the Coding agents block: beside a leading next step, otherwise below the map,
+    /// whatever the next step is (pending exposure changes included). nil when there are no lines.
+    static func codingAgentsPlacement(nextStep: NextStep, hasLines: Bool) -> CodingAgentsPlacement? {
+        guard hasLines else { return nil }
+        return nextStep == .reviewRecovery || nextStep == .activeWork ? .withLeadingNextStep : .belowMap
+    }
+
+    private func codingAgentsShown(_ placement: CodingAgentsPlacement) -> Bool {
+        Self.codingAgentsPlacement(nextStep: model.nextStep, hasLines: !model.overviewHarnessSummaryLines.isEmpty) == placement
+    }
+
     /// Advanced only: each coding agent's impact line. The lines are computed once per check, not here.
     @ViewBuilder private var codingAgentsBlock: some View {
         let lines = model.overviewHarnessSummaryLines
@@ -178,7 +191,8 @@ struct WorkspaceView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
-            if model.nextStepLeads { WorkloadNextStep(model: model); codingAgentsBlock }
+            if model.nextStepLeads { WorkloadNextStep(model: model) }
+            if codingAgentsShown(.withLeadingNextStep) { codingAgentsBlock }
             switch model.focusedTarget {
             case .memory?: MemoryMapView(model: model)
             case .processes?: block("AI processes") { processReadings }
@@ -196,7 +210,8 @@ struct WorkspaceView: View {
             ExposureMapView(model: model)
             if !lead { WhatChangedView(model: model) }
             // While changes are pending, What changed owns the next step.
-            if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model); codingAgentsBlock }
+            if !model.nextStepLeads, model.nextStep != .reviewChanges { WorkloadNextStep(model: model) }
+            if codingAgentsShown(.belowMap) { codingAgentsBlock }
             if model.perspective == .advanced { advancedOverview }
         }
         // The view remounts on every location change, including a perspective switch or Back, so keep the
