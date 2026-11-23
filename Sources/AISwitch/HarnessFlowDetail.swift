@@ -35,6 +35,7 @@ extension HarnessPresentation {
         let touched: Set<String>
         let risky: Set<String>
         let enablement: PluginEnablement
+        let impacts: [String: ItemImpact]
 
         init(_ result: HarnessCheckResult, harnessID: String) {
             let own = result.baselineItems.filter { $0.harnessID == harnessID }
@@ -50,6 +51,23 @@ extension HarnessPresentation {
             touched = BaselineFindings.touchedItemIDs(result.baselineFindings).intersection(current)
             risky = Set(result.baselineFindings.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first)).intersection(current)
             enablement = result.enablement
+            impacts = result.impacts
+        }
+
+        /// One item's effects as chips, headline order. Empty when the item has no impact reading.
+        func chips(forItem itemID: String) -> [ImpactChip] {
+            impacts[itemID]?.chips(harnessLabel: HarnessPresentation.harnessLabel) ?? []
+        }
+
+        /// The one effect a node shows: its item's headline, or the summary's headline over a group's items.
+        /// A fold node shows none.
+        func headline(forNode node: FlowNode) -> ImpactChip? {
+            guard node.foldedNodes.isEmpty else { return nil }
+            var ids: [String] = []
+            for entry in entries where node.entryIDs.contains(entry.id) && !ids.contains(entry.itemID) { ids.append(entry.itemID) }
+            let found = ids.compactMap { impacts[$0] }
+            if found.count == 1 { return found[0].headline(harnessLabel: HarnessPresentation.harnessLabel) }
+            return ImpactSummary.make(found).headline
         }
 
         /// Worth reading, then new or changed, then the plugin's turned-off or unknown state, then no pattern matched.
@@ -187,6 +205,7 @@ struct HarnessFlowDetail: View {
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(itemIDs.prefix(Self.cap), id: \.self) { itemID in
                 VStack(alignment: .leading, spacing: 4) {
+                    HarnessImpactChips(chips: context.chips(forItem: itemID))
                     ForEach(entries.filter { $0.itemID == itemID }) { entry in
                         Label("\(entry.label): \(context.whenText(entry)). \(context.sentence(for: itemID))",
                               systemImage: HarnessPresentation.iconForRole[entry.role] ?? "doc")
@@ -242,5 +261,72 @@ struct HarnessFlowList: View {
                 }
             }
         }
+    }
+}
+
+extension HarnessPresentation {
+    static func harnessLabel(_ id: String) -> String {
+        catalogue.harnesses.first { $0.id == id }?.label ?? id
+    }
+
+    /// One tint per effect, from system colours that adapt to light and dark. Always drawn beside the symbol and word.
+    static func impactColor(_ effect: ImpactEffect) -> Color {
+        switch effect {
+        case .findings: .red
+        case .power: .orange
+        case .change: .blue
+        case .weight, .reach, .origin: .secondary
+        }
+    }
+}
+
+/// An item's chips in a wrapping row. Each is a symbol and words on a tinted background.
+struct HarnessImpactChips: View {
+    let chips: [ImpactChip]
+
+    var body: some View {
+        if !chips.isEmpty {
+            HarnessChipFlow(spacing: 6) {
+                ForEach(chips, id: \.self) { chip in
+                    let tint = HarnessPresentation.impactColor(chip.effect)
+                    Label(chip.text, systemImage: chip.symbol)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(tint.opacity(0.15)))
+                        .overlay(Capsule().strokeBorder(tint.opacity(0.5), lineWidth: 1))
+                }
+            }
+        }
+    }
+}
+
+/// Lays children left to right, wrapping to the next line when a row is full.
+struct HarnessChipFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let laid = arrange(bounds.width, subviews)
+        for (subview, origin) in zip(subviews, laid.origins) {
+            subview.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += rowHeight + spacing; rowHeight = 0 }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (CGSize(width: widest, height: y + rowHeight), origins)
     }
 }

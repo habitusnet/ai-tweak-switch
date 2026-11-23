@@ -300,4 +300,39 @@ final class HarnessViewTests: XCTestCase {
         XCTAssertEqual(context.status(of: plan.id), .worthReading)
         XCTAssertEqual(context.status(of: off.id), .turnedOff)
     }
+
+    private func scriptedSkill(_ name: String) -> BaselineItem {
+        BaselineItem(harnessID: "claude-code", kind: .skill, name: name, placeLabel: "~/.claude/skills/\(name)", linkTargetLabel: nil,
+                     files: [BaselineFile(relativePath: "SKILL.md", sha256: BaselineItem.digest("b"), text: "b"),
+                             BaselineFile(relativePath: "run.sh", sha256: BaselineItem.digest("echo"), text: "echo")])
+    }
+
+    func testNodeHeadlineForItemAndGroupNodes() {
+        let a = skillItem("a"), b = skillItem("b"), c = scriptedSkill("c")
+        let result = checkResult([], items: [a, b, c], findings: [finding(.looksRisky, a.id)])
+        let context = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+        let node: (String, [String]) -> FlowNode = { id, items in
+            FlowNode(id: id, column: .gives, title: "t", detail: nil, status: .noPatternMatched,
+                     entryIDs: Set(context.entries.filter { items.contains($0.itemID) }.map(\.id)))
+        }
+        XCTAssertEqual(context.headline(forNode: node("gives:item:\(a.id)", [a.id]))?.effect, .findings)
+        XCTAssertEqual(context.headline(forNode: node("group", [b.id, c.id, skillItem("d").id]))?.text, "1 can run commands")
+        let fold = FlowNode(id: "fold", column: .gives, title: "1 unchanged", detail: nil, status: .noPatternMatched, entryIDs: [],
+                            foldedNodes: [node("gives:item:\(b.id)", [b.id])])
+        XCTAssertNil(context.headline(forNode: fold))
+    }
+
+    func testDetailChipsPerItem() {
+        let c = scriptedSkill("c")
+        let result = checkResult([], items: [c], findings: [finding(.looksRisky, c.id)])
+        let context = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+        let chips = context.chips(forItem: c.id)
+        XCTAssertEqual(chips.map(\.effect), result.impacts[c.id]!.chips(harnessLabel: HarnessPresentation.harnessLabel).map(\.effect))
+        XCTAssertEqual(chips.first?.effect, .findings)
+        XCTAssertTrue(chips.allSatisfy { !$0.symbol.isEmpty && !$0.text.isEmpty })
+        XCTAssertEqual(HarnessPresentation.harnessLabel("claude-code"), "Claude Code")
+        XCTAssertEqual(HarnessPresentation.harnessLabel("nope"), "nope")
+        XCTAssertEqual(Set(ImpactEffect.allCases.map { "\(HarnessPresentation.impactColor($0))" }).count > 1, true)
+        XCTAssertTrue(context.chips(forItem: "missing").isEmpty)
+    }
 }

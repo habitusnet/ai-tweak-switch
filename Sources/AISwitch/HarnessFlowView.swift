@@ -122,7 +122,7 @@ struct HarnessFlowView: View {
         let harnessPicker = Picker("Coding agent", selection: Binding(get: { harnessID ?? "" }, set: { id in
             chosenHarness = id; clearSelection()
         })) {
-            ForEach(harnesses, id: \.self) { Text(label(of: $0)).tag($0) }
+            ForEach(harnesses, id: \.self) { Text(HarnessPresentation.harnessLabel($0)).tag($0) }
         }
         .labelsHidden().fixedSize()
         let filterPicker = Picker("Show", selection: $filter) {
@@ -146,10 +146,6 @@ struct HarnessFlowView: View {
                 HStack(spacing: 12) { searchField; viewPicker }
             }
         }
-    }
-
-    private func label(of harnessID: String) -> String {
-        HarnessPresentation.catalogue.harnesses.first { $0.id == harnessID }?.label ?? harnessID
     }
 
     /// Search with no match, or a filter with nothing to keep. The second keeps the count nodes on the map.
@@ -182,7 +178,7 @@ struct HarnessFlowView: View {
         switch column {
         case .source: return "Source"
         case .plugin: return "Plugin"
-        case .gives: return "Gives \(label(of: harnessID))"
+        case .gives: return "Gives \(HarnessPresentation.harnessLabel(harnessID))"
         case .when: return "When it acts"
         }
     }
@@ -238,6 +234,7 @@ struct HarnessFlowView: View {
     }
 
     private func nodeButton(_ node: FlowNode, flow: HarnessFlow, path: HarnessPresentation.FlowPath?) -> some View {
+        let headline = context(for: flow.harnessID).headline(forNode: node)
         let isFold = !node.foldedNodes.isEmpty
         let onPath = path?.nodes.contains(node.id) ?? false
         let selected = selection == node.id
@@ -246,6 +243,9 @@ struct HarnessFlowView: View {
                 Label(node.title, systemImage: node.status.symbol).font(.callout)
                 Text(([node.status.word] + [node.detail].compactMap { $0 }).joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
+                if let headline {
+                    Label(headline.text, systemImage: headline.symbol).font(.caption).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -256,7 +256,7 @@ struct HarnessFlowView: View {
             .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(node.accessibilityLabel)
+        .accessibilityLabel(node.accessibilityLabel + (headline.map { ", \($0.text)" } ?? ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(isFold ? (expanded.contains(node.id) ? "Hides the folded items." : "Shows the folded items.") : "Shows what is linked to it.")
     }
