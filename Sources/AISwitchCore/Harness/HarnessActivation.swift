@@ -140,11 +140,18 @@ public enum HarnessActivation {
 
     // MARK: Settings, hook and MCP files
 
+    /// Which key a server was listed under. Each harness documents only its own keys.
+    enum ServerKey: Sendable { case mcpServers, mcpServersTable, mcpOlder, tomlTable }
+
     private struct Parsed {
         var hooks: Set<String> = []
-        var servers: [(name: String, disabled: Bool)] = []
-        var olderServers: [String] = []
+        var servers: [(name: String, key: ServerKey, disabled: Bool)] = []
         var projectServers: [(project: String, name: String)] = []
+    }
+
+    /// `:` and `%` escaped, so `project:name` ids can't collide (`/a:b` + `c` versus `/a` + `b:c`).
+    static func idPart(_ text: String) -> String {
+        text.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: ":", with: "%3A")
     }
 
     private static func settingsEntries(_ item: BaselineItem) -> [FlowEntry] {
@@ -156,38 +163,48 @@ public enum HarnessActivation {
         var entries: [FlowEntry] = parsed.hooks.sorted().map {
             FlowEntry(id: "\(item.id)#hook:\($0)", itemID: item.id, label: $0, role: .hook, activation: place.hooksAct ? .onEvents([$0]) : .unknown)
         }
-        entries += parsed.servers.sorted { $0.name < $1.name }.map {
-            FlowEntry(id: "\(item.id)#mcp:\($0.name)", itemID: item.id, label: $0.name, role: .mcpServer,
-                      activation: place.serversStart && !$0.disabled ? .atAgentStart : .unknown)
+        // One entry per server name: a name listed under two keys keeps the listing the harness documents.
+        var servers: [String: FlowEntry] = [:]
+        for server in parsed.servers {
+            let activation: Activation = place.startingKey == server.key && !server.disabled ? .atAgentStart : .unknown
+            let entry = FlowEntry(id: "\(item.id)#mcp:\(idPart(server.name))", itemID: item.id, label: server.name, role: .mcpServer, activation: activation)
+            if let existing = servers[server.name], existing.activation != .unknown { continue }
+            servers[server.name] = entry
         }
-        entries += parsed.olderServers.sorted().map {
-            FlowEntry(id: "\(item.id)#mcp:\($0)", itemID: item.id, label: $0, role: .mcpServer, activation: .unknown)
-        }
-        entries += parsed.projectServers.sorted { ($0.project, $0.name) < ($1.project, $1.name) }.map {
-            FlowEntry(id: "\(item.id)#mcp:\($0.project):\($0.name)", itemID: item.id, label: $0.name, role: .mcpServer,
-                      activation: place.projectServersStart ? .atAgentStartInProject : .unknown)
+        entries += servers.keys.sorted().compactMap { servers[$0] }
+        var seenProjects = Set<String>()
+        entries += parsed.projectServers.sorted { ($0.project, $0.name) < ($1.project, $1.name) }.compactMap {
+            let id = "\(item.id)#mcp:\(idPart($0.project)):\(idPart($0.name))"
+            guard seenProjects.insert(id).inserted else { return nil }
+            return FlowEntry(id: id, itemID: item.id, label: $0.name, role: .mcpServer,
+                             activation: place.projectServersStart ? .atAgentStartInProject : .unknown)
         }
         return entries.isEmpty ? [single(item, .settings, .unknown)] : entries
     }
 
     /// Which documented place a settings file is, and so which of its entries the harness acts on.
     private struct Place {
-        let hooksAct: Bool, serversStart: Bool, projectServersStart: Bool
+        let hooksAct: Bool, projectServersStart: Bool
+        /// The one server key this harness documents for this file; servers under any other key read Unknown.
+        let startingKey: ServerKey?
 
         init(harness: String, fileName: String, fromPlugin: Bool) {
             switch harness {
             case HarnessActivation.claudeCode where fromPlugin:
                 // A plugin's hooks/hooks.json and .mcp.json.
-                hooksAct = fileName == "hooks.json"; serversStart = fileName == ".mcp.json"; projectServersStart = false
+                hooksAct = fileName == "hooks.json"; projectServersStart = false
+                startingKey = fileName == ".mcp.json" ? .mcpServers : nil
             case HarnessActivation.claudeCode:
                 // Hooks live in settings.json; user and per-project (local scope) MCP servers in ~/.claude.json.
-                hooksAct = fileName == "settings.json"; serversStart = fileName == ".claude.json"; projectServersStart = fileName == ".claude.json"
+                hooksAct = fileName == "settings.json"; projectServersStart = fileName == ".claude.json"
+                startingKey = fileName == ".claude.json" ? .mcpServers : nil
             case HarnessActivation.codex:
-                hooksAct = fileName == "hooks.json" || fileName == "config.toml"; serversStart = fileName == "config.toml"; projectServersStart = false
+                hooksAct = fileName == "hooks.json" || fileName == "config.toml"; projectServersStart = false
+                startingKey = fileName == "config.toml" ? .tomlTable : nil
             case HarnessActivation.opencode:
-                hooksAct = false; serversStart = true; projectServersStart = false
+                hooksAct = false; projectServersStart = false; startingKey = .mcpServersTable
             default:
-                hooksAct = false; serversStart = false; projectServersStart = false
+                hooksAct = false; projectServersStart = false; startingKey = nil
             }
         }
     }
@@ -197,13 +214,13 @@ public enum HarnessActivation {
         var parsed = Parsed()
         if let hooks = root["hooks"] as? [String: Any] { parsed.hooks = Set(hooks.keys) }
         if let servers = root["mcpServers"] as? [String: Any] {
-            parsed.servers += servers.map { ($0.key, false) }
+            parsed.servers += servers.keys.map { ($0, .mcpServers, false) }
         }
         if let mcp = root["mcp"] as? [String: Any] {
             if let servers = mcp["servers"] as? [String: Any] {
-                parsed.servers += servers.map { ($0.key, ($0.value as? [String: Any])?["disabled"] as? Bool == true) }
+                parsed.servers += servers.map { ($0.key, .mcpServersTable, ($0.value as? [String: Any])?["disabled"] as? Bool == true) }
             } else {
-                parsed.olderServers = mcp.compactMap { $0.value is [String: Any] ? $0.key : nil }
+                parsed.servers += mcp.compactMap { $0.value is [String: Any] ? ($0.key, .mcpOlder, false) : nil }
             }
         }
         if let projects = root["projects"] as? [String: Any] {
@@ -242,7 +259,7 @@ public enum HarnessActivation {
             let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             if parts.count == 2, parts[0] == "enabled", parts[1].hasPrefix("false") { disabled.insert(server) }
         }
-        parsed.servers = servers.map { ($0, disabled.contains($0)) }
+        parsed.servers = servers.map { ($0, .tomlTable, disabled.contains($0)) }
         return parsed
     }
 }

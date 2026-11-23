@@ -160,6 +160,32 @@ final class HarnessActivationTests: XCTestCase {
         XCTAssertEqual(older.map(\.activation), [.unknown])
     }
 
+    func testEntryIdsAreUniqueWithinAFile() throws {
+        // The same name under two keys is one entry; the documented listing wins.
+        let both = try settings("opencode", "opencode.json", raw: #"{"mcpServers":{"a":{}},"mcp":{"servers":{"a":{}}}}"#)
+        let entries = HarnessActivation.entries(for: both)
+        XCTAssertEqual(entries.map(\.id), ["\(both.id)#mcp:a"])
+        XCTAssertEqual(entries.map(\.activation), [.atAgentStart])
+        // A ":" in a project path or a server name can't make two ids meet.
+        let raw = #"{"mcpServers":{"/a:b":{}},"projects":{"/a:b":{"mcpServers":{"c":{}}},"/a":{"mcpServers":{"b:c":{}}}}}"#
+        let claudeJSON = try settings("claude-code", ".claude.json", raw: raw)
+        let ids = HarnessActivation.entries(for: claudeJSON).map(\.id)
+        XCTAssertEqual(ids.count, 3)
+        XCTAssertEqual(Set(ids).count, 3)
+        XCTAssertEqual(ids, ["\(claudeJSON.id)#mcp:/a%3Ab", "\(claudeJSON.id)#mcp:/a:b%3Ac", "\(claudeJSON.id)#mcp:/a%3Ab:c"])
+    }
+
+    func testServerKeysCountOnlyForTheHarnessThatDocumentsThem() throws {
+        let opencodeClaudeKey = try settings("opencode", "opencode.json", raw: #"{"mcpServers":{"x":{}}}"#)
+        XCTAssertEqual(HarnessActivation.entries(for: opencodeClaudeKey).map(\.activation), [.unknown])
+        let claudeOpencodeKey = try settings("claude-code", ".claude.json", raw: #"{"mcp":{"servers":{"y":{}}}}"#)
+        XCTAssertEqual(HarnessActivation.entries(for: claudeOpencodeKey).map(\.activation), [.unknown])
+        let pluginOpencodeKey = try settings("claude-code", ".mcp.json", raw: #"{"mcp":{"servers":{"z":{}}}}"#, origin: pluginOrigin)
+        XCTAssertEqual(HarnessActivation.entries(for: pluginOpencodeKey).map(\.activation), [.unknown])
+        let codexJSON = try settings("codex-cli", "hooks.json", raw: #"{"hooks":{},"mcpServers":{"w":{}}}"#)
+        XCTAssertEqual(HarnessActivation.entries(for: codexJSON).map(\.activation), [.unknown])
+    }
+
     func testUnparsableSettingsIsOneUnknownEntry() {
         let broken = item("claude-code", .settingsHooksAndMCP, "settings.json", files: [("settings.json", "not json")])
         XCTAssertEqual(HarnessActivation.entries(for: broken),
