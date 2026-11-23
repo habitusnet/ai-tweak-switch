@@ -137,12 +137,20 @@ public actor HarnessService {
         }
 
         // The text a changed item had when reviewed, when the stored history still holds it; else the last capture.
-        // A moved item's finding lists its current id first and its reviewed id last; before the first save after
-        // the move, only the reviewed id is stored.
+        // A moved item's finding lists its current id first and its reviewed id last. Before the first save after
+        // the move, the store holds the reviewed id, or, after more than one move since the review, the id of the
+        // last check's version, found by move key; that stored item's history holds the reviewed copy.
+        let currentIDs = Set(items.map(\.id))
+        var storedByMoveKey: [String: StoredItem] = [:]
+        for (id, stored) in (previous?.items ?? [:]).sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
+            if let key = stored.current.moveKey, storedByMoveKey[key] == nil { storedByMoveKey[key] = stored }
+        }
+        let moveKeys = Dictionary(items.compactMap { item in item.moveKey.map { (item.id, $0) } }, uniquingKeysWith: { a, _ in a })
         var changedFrom: [String: BaselineItem] = [:]
         for finding in findings where finding.kind == .changed {
             guard let id = finding.itemIDs.first, let reviewedID = finding.itemIDs.last,
-                  let stored = previous?.items[id] ?? previous?.items[reviewedID] else { continue }
+                  let stored = previous?.items[id] ?? previous?.items[reviewedID]
+                    ?? moveKeys[id].flatMap({ storedByMoveKey[$0] }) else { continue }
             let copies = [stored.current] + stored.history
             changedFrom[id] = copies.first { $0.sha256 == reference?[reviewedID]?.sha256 } ?? stored.current
         }

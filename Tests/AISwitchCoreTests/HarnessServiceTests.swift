@@ -104,6 +104,19 @@ final class HarnessServiceTests: XCTestCase {
         XCTAssertTrue(reviewed.pluginUpdates.isEmpty)
     }
 
+    func testShowChangesKeepsTheReviewedCopyAcrossTwoUpdatesBetweenReviews() async throws {
+        try installPlugin(version: "1.0", skill: "reviewed text\n")
+        _ = await try service().check(online: nil, persist: true)
+        try installPlugin(version: "2.0", skill: "second text\n")
+        _ = await try service().check(online: nil, persist: true)
+        try installPlugin(version: "3.0", skill: "third text\n")
+        let result = await try service().check(online: nil, persist: true)
+        XCTAssertEqual(changes(result).map(\.itemIDs), [[pluginSkillID("3.0"), pluginSkillID("1.0")]])
+        XCTAssertEqual(result.changedFrom[pluginSkillID("3.0")]?.files[0].text, "reviewed text\n")
+        let again = await try service().check(online: nil, persist: true)
+        XCTAssertEqual(again.changedFrom[pluginSkillID("3.0")]?.files[0].text, "reviewed text\n")
+    }
+
     func testPluginUpdatesListVersionMoves() async throws {
         try installPlugin(version: "1.0", skill: "plan\n")
         let first = await try service().check(online: nil, persist: true)
