@@ -10,7 +10,8 @@ public struct ImpactChip: Hashable, Sendable {
     public let text: String
     public init(effect: ImpactEffect, symbol: String, text: String) { self.effect = effect; self.symbol = symbol; self.text = text }
 
-    static func symbol(for effect: ImpactEffect) -> String {
+    /// The symbol every surface uses for an effect.
+    public static func symbol(for effect: ImpactEffect) -> String {
         switch effect {
         case .findings: "exclamationmark.triangle"
         case .power: "bolt"

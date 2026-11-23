@@ -143,10 +143,10 @@ extension HarnessPresentation {
         var changesItemID: String? = nil
         var children: [OutlineRow]?
         /// Chip text per effect, all six on an entry row ("—" where the effect has no chip); empty on a group row.
-        var impact: [ImpactEffect: String] = [:]
+        var impact: [ImpactEffect: ImpactChip] = [:]
 
         var accessibilityLabel: String {
-            let cells = HarnessPresentation.effectOrder.compactMap { effect in impact[effect].map { "\(HarnessPresentation.effectName(effect)): \($0)" } }
+            let cells = HarnessPresentation.effectOrder.compactMap { effect in impact[effect].map { "\(HarnessPresentation.effectName(effect)): \($0.text)" } }
             return ([title, status.word] + [caption].compactMap { $0 } + cells).joined(separator: ", ")
         }
     }
@@ -185,9 +185,11 @@ extension HarnessPresentation {
                         sort: ListSort = .grouped, context given: FlowContext? = nil) -> [OutlineRow] {
         let context = given ?? FlowContext(result, harnessID: harnessID)
         let shown = context.entries.filter { context.kept($0, filter: filter) && context.matches($0, search: search) }
-        func cells(_ entry: FlowEntry) -> [ImpactEffect: String] {
+        func cells(_ entry: FlowEntry) -> [ImpactEffect: ImpactChip] {
             let chips = context.chips(forItem: entry.itemID)
-            return Dictionary(uniqueKeysWithValues: effectOrder.map { effect in (effect, chips.first { $0.effect == effect }?.text ?? "—") })
+            return Dictionary(uniqueKeysWithValues: effectOrder.map { effect in
+                (effect, chips.first { $0.effect == effect } ?? ImpactChip(effect: effect, symbol: ImpactChip.symbol(for: effect), text: "—"))
+            })
         }
         func row(_ entry: FlowEntry, caption: String, changes: Bool) -> OutlineRow {
             OutlineRow(id: "entry:\(entry.id)", title: entry.label, icon: iconForRole[entry.role], status: context.status(of: entry),
@@ -342,19 +344,16 @@ extension HarnessPresentation {
 
 /// The six effects of one row as symbol and short text, in headline order. Words as well as colour.
 struct HarnessImpactCells: View {
-    let cells: [ImpactEffect: String]
-
-    private static let symbols: [ImpactEffect: String] = [
-        .findings: "exclamationmark.circle", .power: "bolt", .change: "arrow.triangle.2.circlepath",
-        .weight: "scalemass", .reach: "person.2", .origin: "shippingbox",
-    ]
+    let cells: [ImpactEffect: ImpactChip]
 
     var body: some View {
         HarnessChipFlow(spacing: 10) {
             ForEach(HarnessPresentation.effectOrder, id: \.self) { effect in
-                Label(cells[effect] ?? "—", systemImage: Self.symbols[effect] ?? "circle")
-                    .font(.caption2).foregroundStyle(cells[effect] == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(effect))
-                    .help(HarnessPresentation.effectName(effect))
+                if let cell = cells[effect] {
+                    Label(cell.text, systemImage: cell.symbol)
+                        .font(.caption2).foregroundStyle(cell.text == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(effect))
+                        .help(HarnessPresentation.effectName(effect))
+                }
             }
         }
     }

@@ -295,6 +295,27 @@ final class HarnessViewTests: XCTestCase {
         }
     }
 
+    func testRowCellsMatchCoreChips() {
+        let plan = sizedSkill("plan", plugin: "tool", lines: 5), mine = sizedSkill("mine", plugin: nil, lines: 5)
+        let result = checkResult([], items: [plan, mine], findings: [finding(.looksRisky, plan.id)])
+        let context = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+        let rows = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "", sort: .by(.weight, ascending: false), context: context)
+        XCTAssertEqual(rows.count, 2)
+        for entry in context.entries {
+            let row = rows.first { $0.id == "entry:\(entry.id)" }!
+            let chips = context.chips(forItem: entry.itemID)
+            for effect in ImpactEffect.allCases {
+                let cell = row.impact[effect]
+                if let chip = chips.first(where: { $0.effect == effect }) {
+                    XCTAssertEqual(cell, chip, "\(effect) cell is the Core chip")
+                } else {
+                    XCTAssertEqual(cell, ImpactChip(effect: effect, symbol: ImpactChip.symbol(for: effect), text: "—"))
+                }
+            }
+        }
+        XCTAssertTrue(rows.contains { $0.impact[.findings]?.text == "—" }, "an item with no findings uses the placeholder")
+    }
+
     func testSortLabelsAndFlip() {
         XCTAssertEqual(HarnessPresentation.sortLabel(.grouped), "Sort: Grouped")
         let first = HarnessPresentation.sortAfterPicking(.weight, from: .grouped)
