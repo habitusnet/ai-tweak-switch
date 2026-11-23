@@ -26,7 +26,7 @@ Success means users understand an action's effects and limits, observe its resul
 
 ## Positioning
 
-A local, native tool that connects discovery and explanation to verified control. Each capability tells the user what is known, what is supported on this Mac, what can change, and how to recover. Temporary tuning follows an explicit observe → explain → preview → apply → verify → measure → restore workflow.
+Public line (see `BRAND.md`): "See which AI is switched on." A local, native tool that connects discovery and explanation to verified control. Each capability tells the user what is known, what is supported on this Mac, what can change, and how to recover. Temporary tuning follows an explicit observe → explain → preview → apply → verify → measure → restore workflow.
 
 The original AI utility is expanding into the accepted workbench. `IMPLEMENTATION_PLAN.md` records implemented work and validation gates; product scope alone is not evidence that a feature is qualified for public release.
 
@@ -67,7 +67,7 @@ The first expanded release includes complete Swift-native MLX text inference wit
 
 ## Brand Commitments
 
-The existing product name is AI Switch. Explain system state, actions, limitations, and results in direct, understandable language. The owner requests quality design; no specific palette, typography, or replacement visual identity has been selected.
+The brand brief, `BRAND.md`, sets the line, the line-up, voice rules and vocabulary; it supersedes this section where they differ. The existing product name is AI Switch. Explain system state, actions, limitations, and results in direct, understandable language. The owner requests quality design; no specific palette, typography, or replacement visual identity has been selected.
 
 Habitusnet is the preferred company publisher, with personal publication as a fallback. The requested repository is `habitusnet/ai-tweak-switch`; the repository name does not rename the app. Exact legal publisher and public signing/bundle identities remain release configuration gates.
 

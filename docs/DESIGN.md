@@ -26,6 +26,8 @@ components:
 
 # Design System: AI Switch
 
+Naming, voice and vocabulary follow `docs/BRAND.md`.
+
 ## Overview
 
 **Creative North Star: "Native Mac workbench"**

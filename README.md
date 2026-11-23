@@ -1,8 +1,8 @@
 # AI Switch
 
-A native macOS app that shows what Apple Intelligence, Siri, and other AI tools are doing on your Mac, records every change it makes so you can undo it, and runs language models locally with MLX.
+See which AI is switched on. AI Switch is a native macOS app that puts Apple Intelligence, Siri and outside AI providers on one map, shows what each can reach and what changed since you last looked, and, of your settings, changes only Siri, with a way to restore it. Advanced adds coding-agent checks, local MLX models, and asking AI helpers to quit (which can’t be undone). A toolman tool, published by Habitusnet Consulting AG.
 
-> **Status: technical preview, not yet released.** No signed download is published yet. You can build it from source today. Packaged builds will require a Mac with Apple silicon running macOS 27.0 or later.
+> **Status: Technical Preview, not yet released.** No signed download is published yet. You can build it from source today. Packaged builds will require a Mac with Apple silicon running macOS 27.0 or later.
 
 <!-- Screenshots: captured from a clean demo account, free of personal data. Added before the first release. -->
 

@@ -58,6 +58,7 @@ cat > "$STAGED/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>27.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Habitusnet Consulting AG. A toolman tool. Technical Preview.</string>
 </dict></plist>
 PLIST
 cp Package.resolved "$STAGED/Contents/Resources/Dependencies.resolved.json"

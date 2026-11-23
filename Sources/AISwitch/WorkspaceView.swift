@@ -32,7 +32,7 @@ struct WorkspaceView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .help("Standard shows what AI can reach and what changed. Advanced adds Discover, Local AI, process detail, and helper reclamation.")
+                .help("Standard shows what AI can reach and what changed. Advanced adds Discover, Local AI and Harnesses, plus AI process detail and asking helpers to quit.")
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
