@@ -1,0 +1,237 @@
+import AISwitchCore
+import SwiftUI
+
+/// What the Skills & agents map needs beyond `HarnessFlow`: the selected path with its folds, one harness's
+/// entries with a plain status sentence each, and the List outline. Kept apart from the views so it can be tested.
+extension HarnessPresentation {
+    struct FlowPath: Equatable {
+        /// Node ids on the path, including folded members and the fold nodes that hold a linked member.
+        let nodes: Set<String>
+        /// Linked nodes, not counting the selected one or any fold node.
+        let linked: Int
+    }
+
+    /// `HarnessFlow.path(of:)` covers drawn nodes only. This adds folded members, so a member chosen from an
+    /// expanded fold has a path, and draws a fold as on the path when any of its members is linked.
+    /// A fold node itself expands rather than selects, so it has no path.
+    static func flowPath(in flow: HarnessFlow, selected id: String) -> FlowPath {
+        let drawn = FlowColumn.allCases.flatMap { flow.columns[$0] ?? [] }
+        let members = drawn.flatMap(\.foldedNodes)
+        guard let node = (drawn + members).first(where: { $0.id == id }), node.foldedNodes.isEmpty else { return FlowPath(nodes: [], linked: 0) }
+        var ids: Set<String> = [id]
+        for other in drawn + members where other.foldedNodes.isEmpty && !other.entryIDs.isDisjoint(with: node.entryIDs) { ids.insert(other.id) }
+        let linked = ids.count - 1
+        for fold in drawn where fold.foldedNodes.contains(where: { ids.contains($0.id) }) { ids.insert(fold.id) }
+        return FlowPath(nodes: ids, linked: linked)
+    }
+
+    /// One harness's items and entries, with the same status rule `HarnessFlow` uses.
+    struct FlowContext {
+        let items: [String: BaselineItem]
+        /// Entries in item order, then entry order.
+        let entries: [FlowEntry]
+        let findings: [String: [BaselineFinding]]
+        let newIDs: Set<String>
+        let touched: Set<String>
+        let risky: Set<String>
+        let enablement: PluginEnablement
+
+        init(_ result: HarnessCheckResult, harnessID: String) {
+            let own = result.baselineItems.filter { $0.harnessID == harnessID }
+            let current = Set(own.map(\.id))
+            items = Dictionary(own.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            entries = own.flatMap(HarnessActivation.entries(for:))
+            var byItem: [String: [BaselineFinding]] = [:]
+            for finding in result.baselineFindings {
+                for id in Set(finding.itemIDs).intersection(current) { byItem[id, default: []].append(finding) }
+            }
+            findings = byItem
+            newIDs = Set(result.baselineFindings.filter { $0.kind == .new }.flatMap(\.itemIDs)).intersection(current)
+            touched = BaselineFindings.touchedItemIDs(result.baselineFindings).intersection(current)
+            risky = Set(result.baselineFindings.filter { $0.kind == .looksRisky }.compactMap(\.itemIDs.first)).intersection(current)
+            enablement = result.enablement
+        }
+
+        /// Worth reading, then new or changed, then the plugin's turned-off or unknown state, then no pattern matched.
+        func status(of itemID: String) -> FlowStatus {
+            if risky.contains(itemID) { return .worthReading }
+            if touched.contains(itemID) { return .newOrChanged }
+            guard let origin = items[itemID]?.origin else { return .noPatternMatched }
+            switch enablement.state(origin) {
+            case .off: return .turnedOff
+            case .unknown: return .unknown
+            case .on: return .noPatternMatched
+            }
+        }
+
+        /// An entry reads unknown when when-it-acts couldn't be read, as on the map.
+        func status(of entry: FlowEntry) -> FlowStatus {
+            entry.activation == .unknown ? min(status(of: entry.itemID), .unknown) : status(of: entry.itemID)
+        }
+
+        /// Plain sentences: what changed, whether a pattern matched, and the plugin's state. Never a verdict.
+        func sentence(for itemID: String) -> String {
+            var parts: [String] = []
+            if touched.contains(itemID) { parts.append(newIDs.contains(itemID) ? "New since your last review." : "Changed since your last review.") }
+            if risky.contains(itemID) { parts.append("A pattern matched, so it's worth reading.") }
+            if parts.isEmpty {
+                if let origin = items[itemID]?.origin {
+                    switch enablement.state(origin) {
+                    case .off: parts.append("Its plugin is turned off.")
+                    case .unknown: parts.append("Whether its plugin is turned on is unknown.")
+                    case .on: break
+                    }
+                }
+                parts.append("No pattern matched.")
+            }
+            return parts.joined(separator: " ")
+        }
+
+        func source(of entry: FlowEntry) -> String {
+            if let origin = items[entry.itemID]?.origin { return origin.marketplace }
+            switch entry.role {
+            case .instructions: return "Instruction files"
+            case .skill, .agent, .command: return "Your folders"
+            case .hook, .mcpServer, .settings: return "Settings files"
+            }
+        }
+
+        /// The same match `HarnessFlow` uses: item name, plugin or source.
+        func matches(_ entry: FlowEntry, search: String) -> Bool {
+            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty, let item = items[entry.itemID] else { return true }
+            return ([item.name] + [item.origin?.plugin, item.origin?.marketplace].compactMap { $0 })
+                .contains { $0.range(of: query, options: [.caseInsensitive]) != nil }
+        }
+
+        func kept(_ entry: FlowEntry, filter: FlowFilter) -> Bool {
+            switch filter {
+            case .all: return true
+            case .needsAttention: return touched.contains(entry.itemID)
+            case .worthReading: return risky.contains(entry.itemID)
+            }
+        }
+    }
+
+    static func activationText(_ activation: Activation) -> String {
+        if case .onEvents(let events) = activation, !events.isEmpty { return "\(activation.title) (\(events.joined(separator: ", ")))" }
+        return activation.title
+    }
+
+    struct OutlineRow: Identifiable {
+        let id: String
+        let title: String
+        let icon: String?
+        let status: FlowStatus
+        let caption: String?
+        let findings: [String]
+        var children: [OutlineRow]?
+
+        var accessibilityLabel: String { ([title, status.word] + [caption].compactMap { $0 }).joined(separator: ", ") }
+    }
+
+    /// The map as an outline, source › plugin › entry, under the same filter and search.
+    static func outline(_ result: HarnessCheckResult, harnessID: String, filter: FlowFilter, search: String) -> [OutlineRow] {
+        let context = FlowContext(result, harnessID: harnessID)
+        let shown = context.entries.filter { context.kept($0, filter: filter) && context.matches($0, search: search) }
+        let roleOrder: [EntryRole] = [.instructions, .skill, .agent, .command, .hook, .mcpServer, .settings]
+        func sourceRank(_ entry: FlowEntry) -> [String] {
+            if context.items[entry.itemID]?.origin != nil { return ["0", context.source(of: entry)] }
+            return ["1", ["Your folders": "0", "Settings files": "1"][context.source(of: entry)] ?? "2"]
+        }
+        let bySource = Dictionary(grouping: shown, by: context.source(of:))
+        let sources = bySource.keys.sorted { sourceRank(bySource[$0]![0]).lexicographicallyPrecedes(sourceRank(bySource[$1]![0])) }
+        return sources.map { source in
+            let byPlugin = Dictionary(grouping: bySource[source]!) { context.items[$0.itemID]?.origin?.plugin ?? "No plugin" }
+            let plugins: [OutlineRow] = byPlugin.keys.sorted().map { plugin in
+                let entries = byPlugin[plugin]!.sorted {
+                    ((roleOrder.firstIndex(of: $0.role) ?? 99), $0.label, $0.id) < ((roleOrder.firstIndex(of: $1.role) ?? 99), $1.label, $1.id)
+                }
+                let rows = entries.map { entry in
+                    OutlineRow(id: "entry:\(entry.id)", title: entry.label, icon: iconForRole[entry.role], status: context.status(of: entry),
+                               caption: activationText(entry.activation),
+                               findings: (context.findings[entry.itemID] ?? []).map(\.detail), children: nil)
+                }
+                return OutlineRow(id: "plugin:\(source)|\(plugin)", title: plugin, icon: nil, status: rows.map(\.status).min() ?? .noPatternMatched,
+                                  caption: nil, findings: [], children: rows)
+            }
+            return OutlineRow(id: "source:\(source)", title: source, icon: nil, status: plugins.map(\.status).min() ?? .noPatternMatched,
+                              caption: nil, findings: [], children: plugins)
+        }
+    }
+}
+
+/// The panel under the map: for the selected node, each item's entries with when they act and what was found,
+/// then the item's findings and "Show changes" for a changed item.
+struct HarnessFlowDetail: View {
+    let node: FlowNode
+    let context: HarnessPresentation.FlowContext
+    let result: HarnessCheckResult
+    /// Three-column layout drops the Source column, so the panel names it.
+    let sources: [String]?
+    let showAllInList: () -> Void
+
+    static let cap = 50
+
+    var body: some View {
+        let entries = context.entries.filter { node.entryIDs.contains($0.id) }
+        let itemIDs = entries.map(\.itemID).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        VStack(alignment: .leading, spacing: 10) {
+            if let sources, !sources.isEmpty {
+                Text("From: \(sources.joined(separator: ", "))").font(.callout).foregroundStyle(.secondary)
+            }
+            Label(node.title, systemImage: node.status.symbol).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(([node.status.word] + [node.detail].compactMap { $0 }).joined(separator: " · "))
+                .font(.callout).foregroundStyle(.secondary)
+            ForEach(itemIDs.prefix(Self.cap), id: \.self) { itemID in
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(entries.filter { $0.itemID == itemID }) { entry in
+                        Label("\(entry.label): \(HarnessPresentation.activationText(entry.activation)). \(context.sentence(for: itemID))",
+                              systemImage: HarnessPresentation.iconForRole[entry.role] ?? "doc")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(Array((context.findings[itemID] ?? []).enumerated()), id: \.offset) { _, finding in
+                        Text(finding.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let before = result.changedFrom[itemID], let after = context.items[itemID] {
+                        DisclosureGroup("Show changes") { HarnessDiffView(before: before, after: after) }
+                    }
+                }
+            }
+            if itemIDs.count > Self.cap {
+                HStack {
+                    Text("\(itemIDs.count - Self.cap) more").foregroundStyle(.secondary)
+                    Button("Show all in List", action: showAllInList)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The List: the map as an outline. It is the keyboard and VoiceOver path and the narrow layout.
+struct HarnessFlowList: View {
+    let rows: [HarnessPresentation.OutlineRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            OutlineGroup(rows, children: \.children) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        if let icon = row.icon { Image(systemName: icon).accessibilityHidden(true) }
+                        Text(row.title)
+                        Spacer(minLength: 12)
+                        Label(row.status.word, systemImage: row.status.symbol).font(.caption)
+                    }
+                    if let caption = row.caption { Text(caption).font(.caption).foregroundStyle(.secondary) }
+                    ForEach(Array(row.findings.enumerated()), id: \.offset) { _, finding in
+                        Text(finding).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.accessibilityLabel + (row.findings.isEmpty ? "" : ", " + row.findings.joined(separator: ", ")))
+            }
+        }
+    }
+}

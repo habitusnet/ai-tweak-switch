@@ -95,6 +95,55 @@ enum HarnessPresentation {
         "\(count) \(count == 1 ? "item" : "items") captured. AI Switch keeps a redacted copy as a baseline; each coding agent keeps using its own files."
     }
 
+    // MARK: Copies | Skills & agents
+
+    /// Copies that need a look: failed, or shadowed by a less-proven copy.
+    static func copiesAttention(_ result: HarnessCheckResult?) -> Int {
+        result?.verdicts.filter { $0.level == .failed || $0.findings.contains { $0.kind == .shadowing } }.count ?? 0
+    }
+
+    /// Items new, changed or removed since the last review, summed over the coding agents' flow maps.
+    static func skillsAttention(_ result: HarnessCheckResult?) -> Int {
+        guard let result else { return 0 }
+        return HarnessFlow.harnesses(in: result.baselineItems).reduce(0) { sum, id in
+            sum + HarnessFlow.build(harnessID: id, items: result.baselineItems, findings: result.baselineFindings,
+                                    enablement: result.enablement, updates: result.pluginUpdates, filter: .all, search: "").attentionCount
+        }
+    }
+
+    /// The counts behind `skillsAttention`: a moved item's reviewed id is the same item, so only current ids count
+    /// as new or changed; removed ids are counted as listed.
+    static func summaryLine(_ result: HarnessCheckResult) -> String {
+        let current = Set(result.baselineItems.map(\.id))
+        func ids(_ kind: BaselineFindingKind) -> Set<String> {
+            Set(result.baselineFindings.filter { $0.kind == kind }.flatMap(\.itemIDs))
+        }
+        let new = ids(.new).intersection(current)
+        let changed = ids(.changed).intersection(current).subtracting(new)
+        return summaryLine(items: result.baselineItems.count, harnesses: HarnessFlow.harnesses(in: result.baselineItems).count,
+                           new: new.count, changed: changed.count, removed: ids(.removed).count)
+    }
+
+    static func summaryLine(items: Int, harnesses: Int, new: Int, changed: Int, removed: Int) -> String {
+        let head = "\(items) \(items == 1 ? "item" : "items") in \(harnesses) coding \(harnesses == 1 ? "agent" : "agents")."
+        let n = new + changed + removed
+        guard n > 0 else { return head + " Nothing needs a look." }
+        let parts = [(new, "new"), (changed, "changed"), (removed, "removed")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+        return head + " \(n) \(n == 1 ? "needs" : "need") a look: \(parts.joined(separator: ", "))."
+    }
+
+    enum FlowLayout: Equatable { case fourColumns, threeColumns, list }
+
+    /// Four columns from 760 points of content, three (Source named in the panel) from 560, the List below.
+    static func layout(forContentWidth width: CGFloat) -> FlowLayout {
+        width >= 760 ? .fourColumns : width >= 560 ? .threeColumns : .list
+    }
+
+    static let iconForRole: [EntryRole: String] = [
+        .instructions: "doc.text", .skill: "sparkles", .agent: "person.crop.circle", .command: "command",
+        .hook: "bolt", .mcpServer: "server.rack", .settings: "gearshape",
+    ]
+
     static func kindLabel(_ kind: ExtensionKind) -> String {
         switch kind {
         case .skill: return "Skill"
@@ -107,31 +156,32 @@ enum HarnessPresentation {
     }
 }
 
-/// The Harnesses section (Advanced): the copies found, the skills and agents baseline, and when checks run.
+/// The Harnesses section (Advanced): a Copies | Skills & agents switch. Copies shows the copies found and when checks
+/// run; Skills & agents shows the flow map (`HarnessFlowView`).
 struct HarnessesView: View {
     @ObservedObject var model: AppModel
     @State private var confirmingReset = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            if let result = model.harness {
-                copies(result)
-                Divider()
-                baseline(result)
-                Divider()
-            } else {
-                ContentUnavailableView {
-                    Label(model.harnessChecking ? "Checking coding agents…" : "Not checked yet", systemImage: "checkmark.shield")
-                } description: {
-                    Text("A check looks for coding agents on this Mac and compares each with its publisher's proof. Nothing is run or changed.")
-                }
-                // Readings show from the on-appear snapshot before the first full check (DR10, J1).
-                if !groups(nil).isEmpty {
-                    copies(nil)
+            top
+            switch model.harnessPane {
+            case .copies:
+                if let result = model.harness {
+                    copies(result)
                     Divider()
+                } else {
+                    notChecked
+                    // Readings show from the on-appear snapshot before the first full check (DR10, J1).
+                    if !groups(nil).isEmpty {
+                        copies(nil)
+                        Divider()
+                    }
                 }
+                status
+            case .skills:
+                if let result = model.harness { HarnessFlowView(model: model, result: result) } else { notChecked }
             }
-            status
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { model.sectionAppeared(.harnesses) }
@@ -140,6 +190,50 @@ struct HarnessesView: View {
         } message: {
             Text("Copies without publisher proof read as Unverified again until the next check records them. Nothing else changes.")
         }
+    }
+
+    private var notChecked: some View {
+        ContentUnavailableView {
+            Label(model.harnessChecking ? "Checking coding agents…" : "Not checked yet", systemImage: "checkmark.shield")
+        } description: {
+            Text("A check looks for coding agents on this Mac and compares each with its publisher's proof. Nothing is run or changed.")
+        }
+    }
+
+    // MARK: Top
+
+    /// The pane switch, with the last check and Check Now on the same line; they stack when the line is too narrow.
+    private var top: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                paneSwitch.fixedSize()
+                Spacer(minLength: 12)
+                checkControls
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                paneSwitch.fixedSize()
+                HStack(spacing: 12) { checkControls }
+            }
+        }
+    }
+
+    private var paneSwitch: some View {
+        Picker("Harnesses pane", selection: $model.harnessPane) {
+            ForEach(HarnessPane.allCases) { pane in
+                let n = pane == .copies ? HarnessPresentation.copiesAttention(model.harness) : HarnessPresentation.skillsAttention(model.harness)
+                Text(n > 0 ? "\(pane.rawValue) (\(n))" : pane.rawValue).tag(pane)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    @ViewBuilder private var checkControls: some View {
+        Text("Last check " + (model.harness.map { $0.checkedAt.formatted(date: .abbreviated, time: .shortened) } ?? "not run yet"))
+            .font(.caption).foregroundStyle(.secondary)
+        Button(model.harnessChecking ? "Checking…" : "Check Now") { Task { await model.checkHarnesses() } }
+            .disabled(because: model.harnessChecking ? "A check is already running." : nil)
+            .help(model.harnessChecking ? "A check is already running." : ReadingPresentation.checkNowHelp)
     }
 
     // MARK: Copies
@@ -216,67 +310,50 @@ struct HarnessesView: View {
         .accessibilityElement(children: .contain)
     }
 
-    // MARK: Skills & agents
+    // MARK: Status
 
-    @ViewBuilder private func baseline(_ result: HarnessCheckResult) -> some View {
-        let items = Dictionary(result.baselineItems.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Skills & agents").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            Text(HarnessPresentation.capturedLine(result.baselineItems.count))
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if result.baselineFindings.isEmpty {
-                Text("Nothing changed, nothing is duplicated, and no pattern rule matched.").foregroundStyle(.secondary)
-            }
-            if result.baselineFindings.contains(where: { [.new, .changed, .removed].contains($0.kind) }) {
-                HStack {
-                    Text("New, changed and removed items stay listed until you mark them as reviewed.")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Mark as Reviewed") { Task { await model.markHarnessesReviewed() } }
-                        .disabled(because: model.canWrite ? (model.harnessChecking ? "A check is already running." : nil)
-                                                          : "Recovery storage isn't writable, so the review can't be saved.")
-                }
-            }
-            let sections = HarnessPresentation.baselineSections(result.baselineFindings)
-            ForEach(Array(sections.lead.enumerated()), id: \.offset) { _, finding in findingRow(finding, items: items, result: result) }
-            ForEach(sections.folded, id: \.title) { group in
-                DisclosureGroup(group.title) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(group.findings.enumerated()), id: \.offset) { _, finding in findingRow(finding, items: items, result: result) }
-                    }
-                }
-            }
-            if !result.flags.isEmpty {
-                DisclosureGroup("Not read (\(result.flags.count))") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(result.flags.enumerated()), id: \.offset) { _, flag in
-                            Text("\(flag.placeLabel): \(flag.reason)").font(.caption).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-            Text("A \"worth reading\" flag means a pattern matched, not that the item is harmful. AI Switch never edits, disables or removes a skill or agent.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Status").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            EvidenceValue(label: "Online checks", value: model.harnessOnlineChecks ? "On" : "Off (change in Settings)")
+            Text("Checks run when AI Switch opens and every six hours while it stays open. A copy that runs once between checks can go unseen.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(model.harness?.problems ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.circle").font(.callout) }
+            Button("Clear Records…") { confirmingReset = true }
+                .disabled(because: model.canWrite ? nil : "Recovery storage isn't writable, so records can't be changed.")
         }
     }
+}
 
-    @ViewBuilder private func findingRow(_ finding: BaselineFinding, items: [String: BaselineItem], result: HarnessCheckResult) -> some View {
+/// One baseline finding with its kind and place, and "Show changes" for a changed item.
+struct HarnessFindingRow: View {
+    let finding: BaselineFinding
+    let items: [String: BaselineItem]
+    let result: HarnessCheckResult
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(finding.detail, systemImage: finding.kind == .looksRisky ? "exclamationmark.triangle" : "doc.text.magnifyingglass")
+            Label(finding.detail, systemImage: finding.kind == .looksRisky ? FlowStatus.worthReading.symbol : FlowStatus.newOrChanged.symbol)
                 .fixedSize(horizontal: false, vertical: true)
             if let item = finding.itemIDs.first.flatMap({ items[$0] }) {
                 Text("\(HarnessPresentation.kindLabel(item.kind)) · \(item.placeLabel)\(item.linkTargetLabel.map { " → \($0)" } ?? "")")
                     .font(.caption).foregroundStyle(.secondary)
                 if finding.kind == .changed, let before = result.changedFrom[item.id] {
-                    DisclosureGroup("Show changes") { diffView(before: before, after: item) }
+                    DisclosureGroup("Show changes") { HarnessDiffView(before: before, after: item) }
                 }
             }
         }
     }
+}
 
-    private func diffView(before: BaselineItem, after: BaselineItem) -> some View {
+/// A line diff of an item against the copy it changed from.
+struct HarnessDiffView: View {
+    let before: BaselineItem
+    let after: BaselineItem
+
+    var body: some View {
         let paths = Set(before.files.map(\.relativePath) + after.files.map(\.relativePath)).sorted()
-        return VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(paths, id: \.self) { path in
                 let old = before.files.first { $0.relativePath == path }?.text ?? ""
                 let new = after.files.first { $0.relativePath == path }?.text ?? ""
@@ -295,27 +372,6 @@ struct HarnessesView: View {
                 }
             }
         }.padding(.top, 4)
-    }
-
-    // MARK: Status
-
-    private var status: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Status").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            EvidenceValue(label: "Last check", value: model.harness.map { $0.checkedAt.formatted(date: .abbreviated, time: .shortened) } ?? "Not yet")
-            EvidenceValue(label: "Online checks", value: model.harnessOnlineChecks ? "On" : "Off (change in Settings)")
-            Text("Checks run when AI Switch opens and every six hours while it stays open. A copy that runs once between checks can go unseen.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            ForEach(model.harness?.problems ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.circle").font(.callout) }
-            SplitActions {
-                Button(model.harnessChecking ? "Checking…" : "Check Now") { Task { await model.checkHarnesses() } }
-                    .disabled(because: model.harnessChecking ? "A check is already running." : nil)
-                    .help(model.harnessChecking ? "A check is already running." : ReadingPresentation.checkNowHelp)
-            } trailing: {
-                Button("Clear Records…") { confirmingReset = true }
-                    .disabled(because: model.canWrite ? nil : "Recovery storage isn't writable, so records can't be changed.")
-            }
-        }
     }
 }
 

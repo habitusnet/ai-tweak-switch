@@ -106,6 +106,39 @@ final class HarnessModelTests: XCTestCase {
         XCTAssertNil(AppModel.harnessAttention(model.harness))
     }
 
+    func testReviewCodingAgentsLandsOnOwningPane() {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        XCTAssertEqual(model.harnessPane, .copies)
+        model.showHarnesses(for: .baselineChanged(count: 1))
+        XCTAssertEqual(model.harnessPane, .skills)
+        XCTAssertEqual(model.section, .harnesses)
+        XCTAssertEqual(model.perspective, .advanced)
+        model.showHarnesses(for: .failed(count: 1))
+        XCTAssertEqual(model.harnessPane, .copies)
+        model.showHarnesses(for: .looksRisky(count: 1))
+        XCTAssertEqual(model.harnessPane, .skills)
+        model.showHarnesses(for: .shadowed(count: 1))
+        XCTAssertEqual(model.harnessPane, .copies)
+        model.harnessPane = .skills
+        model.showHarnesses(for: nil)
+        XCTAssertEqual(model.harnessPane, .skills, "nothing pending keeps the chosen pane")
+    }
+
+    func testSelectionAnnouncementIsCoalescedThroughTheSharedHelper() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var announcements: [String] = []
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             announcementSink: { text, _ in announcements.append(text) })
+        model.announce("2 linked")
+        model.announce("5 linked")
+        try await wait { !announcements.isEmpty }
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(announcements, ["5 linked"], "quick selections are read once, the last one")
+    }
+
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
     }

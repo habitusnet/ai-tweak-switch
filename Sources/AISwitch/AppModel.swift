@@ -49,6 +49,12 @@ enum HarnessAttention: Equatable {
     case failed(count: Int), shadowed(count: Int), looksRisky(count: Int), baselineChanged(count: Int)
 }
 
+/// The two panes of Harnesses. Remembered for the session only.
+enum HarnessPane: String, CaseIterable, Identifiable {
+    case copies = "Copies", skills = "Skills & agents"
+    var id: String { rawValue }
+}
+
 /// History rows: single records, or a run of consecutive resolved local generations shown together.
 enum HistoryEntry: Identifiable {
     case record(OperationRecord)
@@ -214,6 +220,8 @@ final class AppModel: ObservableObject {
     /// The last harness check. Skill text in it stays in memory and in the owner-only baseline folder only.
     @Published private(set) var harness: HarnessCheckResult?
     @Published private(set) var harnessChecking = false
+    /// Which Harnesses pane shows; session only, never persisted.
+    @Published var harnessPane: HarnessPane = .copies
     /// Where each harness's settings point and which local model servers listen (routing spec). Ephemeral.
     @Published private(set) var routing: RoutingSnapshot = .empty
     /// Each harness's cached plan and usage (accounts spec). Ephemeral; identifiers never leave the reader.
@@ -439,14 +447,22 @@ final class AppModel: ObservableObject {
 
     private func announceStatus() {
         announcementTask?.cancel()
-        guard !message.isEmpty, automaticMonitoring || announcementSink != nil else { return }
+        guard !message.isEmpty else { return }
         let announcement = message
+        announce(announcement, severity: messageSeverity) { [weak self] in self?.message == announcement }
+    }
+
+    /// Posts one VoiceOver announcement after a short pause. A newer announcement, a status message or a
+    /// selection, replaces one still waiting, so quick changes are read once.
+    func announce(_ text: String, severity: MessageSeverity = .info, stillCurrent: @escaping @MainActor () -> Bool = { true }) {
+        announcementTask?.cancel()
+        guard !text.isEmpty, automaticMonitoring || announcementSink != nil else { return }
         announcementTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            guard let self, self.message == announcement else { return }
-            if let sink = self.announcementSink { sink(announcement, self.messageSeverity) } else {
+            guard let self, stillCurrent() else { return }
+            if let sink = self.announcementSink { sink(text, severity) } else {
                 NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
-                    userInfo: [.announcement: announcement, .priority: (self.messageSeverity == .failure || self.messageSeverity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
+                    userInfo: [.announcement: text, .priority: (severity == .failure || severity == .warning ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
             }
         }
     }
@@ -1534,6 +1550,17 @@ final class AppModel: ObservableObject {
     // MARK: - Harnesses
 
     var harnessAttention: HarnessAttention? { Self.harnessAttention(harness) }
+
+    /// Opens Harnesses on the pane that owns the finding: copies for failed or shadowed, skills for the rest.
+    /// With nothing pending the pane chosen earlier in the session stays.
+    func showHarnesses(for attention: HarnessAttention?) {
+        switch attention {
+        case .failed?, .shadowed?: harnessPane = .copies
+        case .looksRisky?, .baselineChanged?: harnessPane = .skills
+        case nil: break
+        }
+        show(.harnesses)
+    }
 
     /// The menu shows a harness line only for a failed publisher check.
     var harnessFailureLine: String? {
