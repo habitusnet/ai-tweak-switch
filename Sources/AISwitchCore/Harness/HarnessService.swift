@@ -10,6 +10,13 @@ public struct PluginUpdate: Sendable, Hashable {
     public init(key: String, from: String?, to: String?, removed: Int = 0) { self.key = key; self.from = from; self.to = to; self.removed = removed }
 }
 
+/// When a baseline item was first seen and when its text last changed.
+public struct ItemDates: Sendable, Hashable {
+    public let firstSeen: Date
+    public let lastChanged: Date
+    public init(firstSeen: Date, lastChanged: Date) { self.firstSeen = firstSeen; self.lastChanged = lastChanged }
+}
+
 public struct HarnessCheckResult: Sendable {
     public let verdicts: [CopyVerdict]
     public let baselineItems: [BaselineItem]
@@ -26,15 +33,18 @@ public struct HarnessCheckResult: Sendable {
     public let pluginUpdates: [PluginUpdate]
     /// Which Claude Code plugins are turned on; `.unread` when settings could not be read.
     public let enablement: PluginEnablement
+    /// First-seen and last-changed dates per item id, from the stored baseline plus this check. In memory only.
+    public let itemDates: [String: ItemDates]
     /// Each item's flow entries, read once per check (`HarnessFlow.entriesByItem`) and shared by every view of it.
     public let flowEntries: [String: [FlowEntry]]
 
     public init(verdicts: [CopyVerdict], baselineItems: [BaselineItem], baselineFindings: [BaselineFinding], flags: [BaselineFlag],
                 peer: HarnessReport?, checkedAt: Date, problems: [String], newlyRisky: Int, changedFrom: [String: BaselineItem] = [:],
-                pluginUpdates: [PluginUpdate] = [], enablement: PluginEnablement = .unread) {
+                pluginUpdates: [PluginUpdate] = [], enablement: PluginEnablement = .unread, itemDates: [String: ItemDates] = [:]) {
         self.verdicts = verdicts; self.baselineItems = baselineItems; self.baselineFindings = baselineFindings; self.flags = flags
         self.peer = peer; self.checkedAt = checkedAt; self.problems = problems; self.newlyRisky = newlyRisky; self.changedFrom = changedFrom
         self.pluginUpdates = pluginUpdates; self.enablement = enablement
+        self.itemDates = itemDates
         self.flowEntries = HarnessFlow.entriesByItem(baselineItems)
     }
 }
@@ -133,8 +143,16 @@ public actor HarnessService {
         }
         let findings = BaselineFindings.compare(reference: reference, current: items, since: since)
         let risky = BaselineFindings.newlyRiskyItemIDs(findings).count
+        var itemDates = Self.itemDates(previous: previous, current: items, now: now)
         if persist, baselineUsable {
-            do { try store.save(items, at: now) } catch { problems.append("The skills baseline could not be saved.") }
+            do {
+                try store.save(items, at: now)
+                if let saved = try? store.load() {
+                    itemDates = Dictionary(uniqueKeysWithValues: items.compactMap { item in
+                        saved.items[item.id].map { (item.id, ItemDates(firstSeen: $0.firstSeen, lastChanged: $0.lastChanged)) }
+                    })
+                }
+            } catch { problems.append("The skills baseline could not be saved.") }
         }
 
         if persist {
@@ -146,7 +164,33 @@ public actor HarnessService {
                                   peer: HarnessReport.readPeer(at: peerURL), checkedAt: now, problems: problems, newlyRisky: risky,
                                   changedFrom: Self.changedFrom(findings: findings, reference: reference, previous: previous, current: items),
                                   pluginUpdates: Self.pluginUpdates(reference: reference, current: items, findings: findings),
-                                  enablement: PluginEnablement.read(home: home))
+                                  enablement: PluginEnablement.read(home: home), itemDates: itemDates)
+    }
+
+    /// Dates as `BaselineStore.save` would set them, without saving: an item keeps the first-seen date of the stored
+    /// item with its id, or of the one it moved from (move keys claimed one to one in sorted id order); its last-changed
+    /// date becomes `now` when its text differs from the stored copy.
+    static func itemDates(previous: StoredBaseline?, current items: [BaselineItem], now: Date) -> [String: ItemDates] {
+        let stored = previous?.items ?? [:]
+        let currentIDs = Set(items.map(\.id))
+        var movedFrom: [String: [String]] = [:]
+        for (id, old) in stored.sorted(by: { $0.key < $1.key }) where !currentIDs.contains(id) {
+            if let key = old.current.moveKey { movedFrom[key, default: []].append(id) }
+        }
+        var dates: [String: ItemDates] = [:]
+        for item in items.sorted(by: { $0.id < $1.id }) {
+            var match = stored[item.id]
+            if match == nil, let key = item.moveKey, let oldID = movedFrom[key]?.first, let old = stored[oldID] {
+                movedFrom[key]?.removeFirst()
+                match = old
+            }
+            if let match {
+                dates[item.id] = ItemDates(firstSeen: match.firstSeen, lastChanged: match.current.sha256 == item.sha256 ? match.lastChanged : now)
+            } else {
+                dates[item.id] = ItemDates(firstSeen: now, lastChanged: now)
+            }
+        }
+        return dates
     }
 
     /// For each changed item, the text it had when reviewed, when the stored history still holds it; else the last

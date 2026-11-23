@@ -257,4 +257,18 @@ final class HarnessServiceTests: XCTestCase {
         let result = await try service().check(online: nil, persist: false)
         XCTAssertEqual(result.peer?.producer, "SonoYa 0.7")
     }
+
+    func testCheckReportsFirstSeenAndLastChanged() async throws {
+        try installPlugin(version: "1.0", skill: "one\n")
+        let first = await try service().check(online: nil, persist: true, now: Date(timeIntervalSince1970: 1_000))
+        let id = pluginSkillID("1.0")
+        XCTAssertEqual(first.itemDates[id], ItemDates(firstSeen: Date(timeIntervalSince1970: 1_000), lastChanged: Date(timeIntervalSince1970: 1_000)))
+        try installPlugin(version: "1.0", skill: "two\n")
+        let second = await try service().check(online: nil, persist: true, now: Date(timeIntervalSince1970: 2_000))
+        XCTAssertEqual(second.itemDates[id]?.firstSeen, Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(second.itemDates[id]?.lastChanged, Date(timeIntervalSince1970: 2_000))
+        // A check that doesn't persist still reports dates, from the stored baseline plus this check.
+        let dry = await try service().check(online: nil, persist: false, now: Date(timeIntervalSince1970: 3_000))
+        XCTAssertEqual(dry.itemDates[id]?.firstSeen, Date(timeIntervalSince1970: 1_000))
+    }
 }
