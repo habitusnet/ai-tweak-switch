@@ -344,7 +344,7 @@ final class HarnessImpactTests: XCTestCase {
 
     func testSummaryTotalsSkipTurnedOffAndSayAtLeast() {
         let on = make("a", every: 1_000), off = make("b", every: 5_000, origin: origin("p"), state: .off)
-        XCTAssertEqual(ImpactSummary.make([on, off]).line, "≈ 1.0k tok every session · 1 plugins")
+        XCTAssertEqual(ImpactSummary.make([on, off]).line, "≈ 1.0k tok every session · 1 plugin")
         XCTAssertEqual(ImpactSummary.make([on, make("c")]).line, "at least ≈ 1.0k tok every session")
         XCTAssertEqual(ImpactSummary.make([make("c")]).line, "No pattern matched, nothing changed.")
         XCTAssertNil(ImpactSummary.make([make("c")]).headline)
@@ -352,6 +352,11 @@ final class HarnessImpactTests: XCTestCase {
 
     func testSummaryLineExactCopy() {
         var items: [ItemImpact] = []
+        // Every item has a known (zero) every-session weight so the total is exact, not "at least".
+        func make(_ id: String, reach: [String]? = nil, power: Set<PowerSignal>? = [], every: Int? = 0, origin: ItemOrigin? = nil,
+                  change: [ChangeSignal] = [], findings: [String] = []) -> ItemImpact {
+            self.make(id, reach: reach, power: power, every: every, origin: origin, change: change, findings: findings)
+        }
         for i in 0..<2 { items.append(make("w\(i)", findings: ["x"])) }
         for i in 0..<4 { items.append(make("r\(i)", power: [.runsCommands])) }
         items.append(make("m0", power: [.startsProgram])); items.append(make("m1", power: [.reachesNetwork])); items.append(make("m2", power: [.startsProgram, .reachesNetwork]))
@@ -360,6 +365,7 @@ final class HarnessImpactTests: XCTestCase {
         for i in 0..<4 { items.append(make("c\(i)", change: [.changedSinceReview, .changedWithoutPluginUpdate])) }
         let summary = ImpactSummary.make(items + [make("p1", origin: origin("a")), make("p2", origin: origin("b")), make("p3", origin: origin("c"))])
         XCTAssertEqual(summary.line, "2 worth reading · 7 can run commands · 3 MCP servers · ≈ 9.8k tok every session · 12 shared with other agents · 4 changed without a plugin update · 3 plugins")
+        XCTAssertEqual(ImpactSummary.make([make("a", power: [.startsProgram], origin: origin("a"))]).line, "1 can run commands · 1 MCP server · 1 plugin")
         XCTAssertEqual(summary.headline, ImpactChip(effect: .findings, symbol: "exclamationmark.triangle", text: "2 worth reading"))
         let power = ImpactSummary.make([make("a", power: [.runsCommands]), make("b", power: [.runsCommands])])
         XCTAssertEqual(power.headline, ImpactChip(effect: .power, symbol: "bolt", text: "2 can run commands"))

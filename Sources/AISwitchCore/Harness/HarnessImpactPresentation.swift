@@ -172,7 +172,7 @@ public struct ImpactSummary: Hashable, Sendable {
 
         add(.findings, impacts.filter { !$0.findings.isEmpty }.count) { "\($0) worth reading" }
         add(.power, impacts.filter { !($0.power ?? []).isEmpty }.count) { "\($0) can run commands" }
-        add(.power, impacts.filter { !($0.power ?? []).isDisjoint(with: [.startsProgram, .reachesNetwork]) }.count) { "\($0) MCP servers" }
+        add(.power, impacts.filter { !($0.power ?? []).isDisjoint(with: [.startsProgram, .reachesNetwork]) }.count) { "\($0) MCP \($0 == 1 ? "server" : "servers")" }
         let counted = impacts.filter { $0.pluginState != .off }
         let total = counted.reduce(0) { $0 + ($1.everySessionTokens ?? 0) }
         if total > 0 {
@@ -181,7 +181,7 @@ public struct ImpactSummary: Hashable, Sendable {
         }
         add(.reach, impacts.filter { $0.reach.count > 1 }.count) { "\($0) shared with other agents" }
         add(.change, impacts.filter { $0.change.contains(.changedWithoutPluginUpdate) }.count) { "\($0) changed without a plugin update" }
-        add(.origin, Set(impacts.compactMap { $0.origin?.key }).count) { "\($0) plugins" }
+        add(.origin, Set(impacts.compactMap { $0.origin?.key }).count) { "\($0) \($0 == 1 ? "plugin" : "plugins")" }
 
         let line = parts.isEmpty ? "No pattern matched, nothing changed." : parts.map(\.text).joined(separator: " · ")
         let notable = parts.filter { $0.effect != .origin }.min { $0.effect.rawValue < $1.effect.rawValue }
