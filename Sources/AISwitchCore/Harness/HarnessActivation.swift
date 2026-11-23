@@ -1,0 +1,248 @@
+import Foundation
+
+/// When a coding agent can use an item, as read from the item's own captured text. Each rule is checked
+/// against the publisher's documentation (`docs/THIRD_PARTY_FACTS.md`, "When harness items act"); anything
+/// no rule covers is `.unknown`, never a guess.
+public enum Activation: Hashable, Sendable {
+    case alwaysInContext, onEvents([String]), atAgentStart, atAgentStartInProject, modelPicks, youCall, youOrModelCall, modelStarts, unknown
+
+    public var title: String {
+        switch self {
+        case .alwaysInContext: "Always in context"
+        case .onEvents: "On events, without asking"
+        case .atAgentStart: "When the agent starts"
+        case .atAgentStartInProject: "When the agent starts in that project"
+        case .modelPicks: "When the model picks it"
+        case .youCall: "When you call it"
+        case .youOrModelCall: "When you or the model call it"
+        case .modelStarts: "When the model starts it"
+        case .unknown: "Unknown"
+        }
+    }
+}
+
+public enum EntryRole: String, Sendable { case instructions, skill, agent, command, hook, mcpServer, settings }
+
+/// One thing an item gives the agent. A settings file splits into one entry per hook event and MCP server,
+/// each pointing back to its file item for status, findings and diff; every other item is one entry.
+public struct FlowEntry: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let itemID: String
+    public let label: String
+    public let role: EntryRole
+    public let activation: Activation
+
+    public init(id: String, itemID: String, label: String, role: EntryRole, activation: Activation) {
+        self.id = id; self.itemID = itemID; self.label = label; self.role = role; self.activation = activation
+    }
+}
+
+public enum HarnessActivation {
+    static let claudeCode = "claude-code", codex = "codex-cli", opencode = "opencode"
+    /// Harnesses whose documentation says their user instruction file is read at the start of every session.
+    static let instructionHarnesses: Set<String> = [claudeCode, codex, opencode]
+
+    /// Pure: reads only the captured text already on the item.
+    public static func entries(for item: BaselineItem) -> [FlowEntry] {
+        switch item.kind {
+        case .settingsHooksAndMCP: return settingsEntries(item)
+        case .instructions: return [single(item, .instructions, instructionHarnesses.contains(item.harnessID) ? .alwaysInContext : .unknown)]
+        case .skill: return [single(item, .skill, skillActivation(item))]
+        case .command: return [single(item, .command, commandActivation(item))]
+        case .agent: return [single(item, .agent, agentActivation(item))]
+        case .plugin: return [single(item, .settings, .unknown)]
+        }
+    }
+
+    private static func single(_ item: BaselineItem, _ role: EntryRole, _ activation: Activation) -> FlowEntry {
+        FlowEntry(id: item.id, itemID: item.id, label: item.name, role: role, activation: activation)
+    }
+
+    // MARK: Skills, commands, agents
+
+    private static func file(_ item: BaselineItem, named name: String) -> BaselineFile? {
+        item.files.first { $0.relativePath.lowercased() == name.lowercased() }
+    }
+
+    private static func skillActivation(_ item: BaselineItem) -> Activation {
+        guard let skillFile = file(item, named: "SKILL.md") else { return .unknown }
+        switch item.harnessID {
+        case claudeCode: return claudeInvocation(frontmatter(skillFile.text))
+        case codex:
+            // `policy.allow_implicit_invocation: false` in agents/openai.yaml leaves only explicit `$skill` calls.
+            let policy = file(item, named: "agents/openai.yaml")?.text ?? ""
+            return implicitInvocationOff(policy) ? .youCall : .youOrModelCall
+        default: return .unknown
+        }
+    }
+
+    private static func commandActivation(_ item: BaselineItem) -> Activation {
+        switch item.harnessID {
+        case claudeCode:
+            guard let text = item.files.first?.text else { return .unknown }
+            return claudeInvocation(frontmatter(text))
+        case codex, opencode: return .youCall
+        default: return .unknown
+        }
+    }
+
+    private static func agentActivation(_ item: BaselineItem) -> Activation {
+        switch item.harnessID {
+        case claudeCode: return .modelStarts
+        case opencode:
+            // Only a subagent is started by the model; a primary agent (the default) is one the person runs.
+            guard let text = item.files.first?.text else { return .unknown }
+            return frontmatter(text)["mode"]?.lowercased() == "subagent" ? .modelStarts : .unknown
+        default: return .unknown
+        }
+    }
+
+    /// Claude Code skills and command files share these two fields; both set leaves no one who can call it.
+    private static func claudeInvocation(_ fields: [String: String]) -> Activation {
+        let modelOff = fields["disable-model-invocation"]?.lowercased() == "true"
+        let userOff = fields["user-invocable"]?.lowercased() == "false"
+        switch (modelOff, userOff) {
+        case (true, true): return .unknown
+        case (true, false): return .youCall
+        case (false, true): return .modelPicks
+        case (false, false): return .youOrModelCall
+        }
+    }
+
+    private static func implicitInvocationOff(_ yaml: String) -> Bool {
+        yaml.components(separatedBy: .newlines).contains { line in
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            return parts.count == 2 && parts[0] == "allow_implicit_invocation" && unquote(parts[1]).lowercased() == "false"
+        }
+    }
+
+    /// The leading `---` block, `key: value` lines only; indented, list and unterminated content is ignored.
+    static func frontmatter(_ text: String) -> [String: String] {
+        let body = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let lines = body.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return [:] }
+        var fields: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if line.trimmingCharacters(in: .whitespaces) == "---" { return fields }
+            guard let first = line.first, !first.isWhitespace, first != "#", first != "-",
+                  let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty else { continue }
+            fields[key] = unquote(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+        }
+        return [:]
+    }
+
+    private static func unquote(_ value: String) -> String {
+        guard value.count >= 2, let first = value.first, first == value.last, first == "\"" || first == "'" else { return value }
+        return String(value.dropFirst().dropLast())
+    }
+
+    // MARK: Settings, hook and MCP files
+
+    private struct Parsed {
+        var hooks: Set<String> = []
+        var servers: [(name: String, disabled: Bool)] = []
+        var olderServers: [String] = []
+        var projectServers: [(project: String, name: String)] = []
+    }
+
+    private static func settingsEntries(_ item: BaselineItem) -> [FlowEntry] {
+        guard let captured = item.files.first else { return [single(item, .settings, .unknown)] }
+        let fileName = captured.relativePath
+        let parsed = fileName.hasSuffix(".toml") ? parseTOML(captured.text) : parseJSON(captured.text)
+        guard let parsed else { return [single(item, .settings, .unknown)] }
+        let place = Place(harness: item.harnessID, fileName: fileName, fromPlugin: item.origin != nil)
+        var entries: [FlowEntry] = parsed.hooks.sorted().map {
+            FlowEntry(id: "\(item.id)#hook:\($0)", itemID: item.id, label: $0, role: .hook, activation: place.hooksAct ? .onEvents([$0]) : .unknown)
+        }
+        entries += parsed.servers.sorted { $0.name < $1.name }.map {
+            FlowEntry(id: "\(item.id)#mcp:\($0.name)", itemID: item.id, label: $0.name, role: .mcpServer,
+                      activation: place.serversStart && !$0.disabled ? .atAgentStart : .unknown)
+        }
+        entries += parsed.olderServers.sorted().map {
+            FlowEntry(id: "\(item.id)#mcp:\($0)", itemID: item.id, label: $0, role: .mcpServer, activation: .unknown)
+        }
+        entries += parsed.projectServers.sorted { ($0.project, $0.name) < ($1.project, $1.name) }.map {
+            FlowEntry(id: "\(item.id)#mcp:\($0.project):\($0.name)", itemID: item.id, label: $0.name, role: .mcpServer,
+                      activation: place.projectServersStart ? .atAgentStartInProject : .unknown)
+        }
+        return entries.isEmpty ? [single(item, .settings, .unknown)] : entries
+    }
+
+    /// Which documented place a settings file is, and so which of its entries the harness acts on.
+    private struct Place {
+        let hooksAct: Bool, serversStart: Bool, projectServersStart: Bool
+
+        init(harness: String, fileName: String, fromPlugin: Bool) {
+            switch harness {
+            case HarnessActivation.claudeCode where fromPlugin:
+                // A plugin's hooks/hooks.json and .mcp.json.
+                hooksAct = fileName == "hooks.json"; serversStart = fileName == ".mcp.json"; projectServersStart = false
+            case HarnessActivation.claudeCode:
+                // Hooks live in settings.json; user and per-project (local scope) MCP servers in ~/.claude.json.
+                hooksAct = fileName == "settings.json"; serversStart = fileName == ".claude.json"; projectServersStart = fileName == ".claude.json"
+            case HarnessActivation.codex:
+                hooksAct = fileName == "hooks.json" || fileName == "config.toml"; serversStart = fileName == "config.toml"; projectServersStart = false
+            case HarnessActivation.opencode:
+                hooksAct = false; serversStart = true; projectServersStart = false
+            default:
+                hooksAct = false; serversStart = false; projectServersStart = false
+            }
+        }
+    }
+
+    private static func parseJSON(_ text: String) -> Parsed? {
+        guard let root = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
+        var parsed = Parsed()
+        if let hooks = root["hooks"] as? [String: Any] { parsed.hooks = Set(hooks.keys) }
+        if let servers = root["mcpServers"] as? [String: Any] {
+            parsed.servers += servers.map { ($0.key, false) }
+        }
+        if let mcp = root["mcp"] as? [String: Any] {
+            if let servers = mcp["servers"] as? [String: Any] {
+                parsed.servers += servers.map { ($0.key, ($0.value as? [String: Any])?["disabled"] as? Bool == true) }
+            } else {
+                parsed.olderServers = mcp.compactMap { $0.value is [String: Any] ? $0.key : nil }
+            }
+        }
+        if let projects = root["projects"] as? [String: Any] {
+            for (project, value) in projects {
+                guard let servers = (value as? [String: Any])?["mcpServers"] as? [String: Any] else { continue }
+                parsed.projectServers += servers.keys.map { (project, $0) }
+            }
+        }
+        return parsed
+    }
+
+    /// The table headers `SettingsExtractor.extractTOML` keeps: `[mcp_servers.<name>…]` and `[hooks.<event>…]`
+    /// (or `[[…]]`), plus a server's own `enabled = false` line.
+    private static func parseTOML(_ text: String) -> Parsed? {
+        let header = try! NSRegularExpression(pattern: #"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$"#)
+        var parsed = Parsed()
+        var servers: [String] = []
+        var disabled: Set<String> = []
+        var currentServer: String?
+        for line in text.components(separatedBy: .newlines) {
+            if let match = header.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let range = Range(match.range(at: 1), in: line) {
+                let components = String(line[range]).replacingOccurrences(of: "\"", with: "").split(separator: ".").map(String.init)
+                currentServer = nil
+                guard components.count >= 2 else { continue }
+                switch components[0] {
+                case "mcp_servers":
+                    if !servers.contains(components[1]) { servers.append(components[1]) }
+                    if components.count == 2 { currentServer = components[1] }
+                case "hooks": parsed.hooks.insert(components[1])
+                default: continue
+                }
+                continue
+            }
+            guard let server = currentServer else { continue }
+            let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, parts[0] == "enabled", parts[1].hasPrefix("false") { disabled.insert(server) }
+        }
+        parsed.servers = servers.map { ($0, disabled.contains($0)) }
+        return parsed
+    }
+}

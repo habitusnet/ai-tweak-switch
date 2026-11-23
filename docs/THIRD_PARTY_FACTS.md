@@ -59,7 +59,36 @@ Claude Code's cache format is internal and undocumented, so the source is an obs
 
 Display names for string values: none sourced yet. Every plan, billing and tier string reads "Unrecognized value" until a value's meaning has a source here (accounts spec D9, owner gate 4). Codex is believed to keep its plan in `~/.codex/auth.json`, a credential file, and reads "not readable"; no other Codex file has been checked (owner gate 2).
 
+## When harness items act
+
+`HarnessActivation` gives each item one activation from its own captured text. Each rule below was checked against the publisher's documentation on 2026-11-23; a place or shape the documentation doesn't describe reads Unknown. URLs that redirected are given at the address that served the page.
+
+| Harness | Item | Activation | Source and what it says |
+| --- | --- | --- | --- |
+| claude-code | `~/.claude/CLAUDE.md` | Always in context | code.claude.com/docs/en/memory: CLAUDE.md files are "loaded at launch"; the user file applies to all projects. |
+| codex-cli | `~/.codex/AGENTS.md` | Always in context | learn.chatgpt.com/docs/agent-configuration/agents-md: "Codex builds an instruction chain when it starts (once per run…)", global file included. |
+| opencode | `~/.config/opencode/AGENTS.md` | Always in context | opencode.ai/docs/rules: initial instructions include "Global and project AGENTS.md files". |
+| claude-code | hook event in `~/.claude/settings.json` or a plugin's `hooks/hooks.json` | On events (that event) | code.claude.com/docs/en/hooks: hooks "execute automatically at specific points in Claude Code's lifecycle", keyed by event under `hooks`; code.claude.com/docs/en/plugins/components, "When plugin hooks fire": registered when the session loads the plugin, they "fire on their events from then on". A `hooks.json` without the top-level `hooks` wrapper "fails to load" (plugins manifest reference), so it gives no entries. |
+| claude-code | hooks in `~/.claude.json` | Unknown | Not a documented hooks location. |
+| codex-cli | hook event in `~/.codex/hooks.json` or `[hooks.<event>]` / `[[hooks.<event>]]` in `config.toml` | On events (that event) | learn.chatgpt.com/docs/hooks: both places; hooks "enabled by default". Caveat: "Non-managed hooks must be reviewed and trusted before they run" (one trust per hook hash in `/hooks`), which the captured text doesn't show. |
+| opencode | hooks | Unknown | opencode.ai/docs/mcp-servers and /config describe no `hooks` key; opencode's plugins are code, not captured. |
+| claude-code | MCP server in `~/.claude.json` `mcpServers` (user scope) | When the agent starts | code.claude.com/docs/en/mcp: user scope "available across all projects", stored in `~/.claude.json`; servers have a startup timeout (`MCP_TIMEOUT`). Caveat: a remote server with a cached tool list "connects the first time Claude calls one of the server's tools". |
+| claude-code | MCP server in `~/.claude.json` `projects.<path>.mcpServers` (local scope) | When the agent starts in that project | Same page: "A local-scoped server loads only in the project where you added it", stored "under that project's path". |
+| claude-code | MCP server in a plugin's `.mcp.json` `mcpServers` | When the agent starts | Same page: "At session startup, Claude Code connects the servers for enabled plugins automatically." The plugins components page allows omitting the `mcpServers` wrapper; such a file is not captured today (see Not established). |
+| claude-code | `mcpServers` in `~/.claude/settings.json` | Unknown | code.claude.com/docs/en/settings: MCP configurations live in `~/.claude.json`; settings files are not listed as an MCP place. |
+| codex-cli | `[mcp_servers.<name>]` in `config.toml` | When the agent starts; Unknown with `enabled = false` | learn.chatgpt.com/docs/extend/mcp.md and the config reference: one table per server; `startup_timeout_sec`, and "required = true" makes "startup fail" if the server can't initialize. |
+| opencode | `mcp.servers.<name>` | When the agent starts; Unknown with `disabled: true` | opencode.ai/docs/mcp-servers: "Servers connect automatically"; "Use `disabled` … to keep one configured without connecting it". Names directly under `mcp` ("V2 does not place server names directly under `mcp`") read Unknown. |
+| claude-code | skill (`SKILL.md`) and command file | `disable-model-invocation: true` → When you call it; `user-invocable: false` → When the model picks it; neither → When you or the model call it; both → Unknown | code.claude.com/docs/en/skills: "By default, both you and Claude can invoke any skill"; the two fields as quoted; a command file "accepts the same fields except `name` and `paths`". |
+| claude-code | agent | When the model starts it | code.claude.com/docs/en/sub-agents: "Claude automatically delegates tasks based on … the `description` field". Naming or @-mentioning one still goes through Claude, "which writes the subagent's task prompt". Running one as the whole session (`claude --agent`) is not shown. |
+| opencode | agent | `mode: subagent` → When the model starts it; otherwise Unknown | opencode.ai/docs/agents: a subagent "Runs only in a child session through the `subagent` tool", the description shown "to the model choosing which agent to launch"; `mode` defaults to `primary` ("Runs as the main agent for a session"). |
+| codex-cli | skill | When you or the model call it; When you call it with `allow_implicit_invocation: false` in `agents/openai.yaml` | learn.chatgpt.com/docs/build-skills: run `/skills` or type `$` to mention one, and Codex "can choose a skill when your task matches the skill `description`"; `policy.allow_implicit_invocation` (default `true`). **Corrects the plan's "When the model picks it".** |
+| codex-cli | prompt in `~/.codex/prompts` | When you call it | learn.chatgpt.com/docs/custom-prompts: "Custom prompts require explicit invocation" (`/prompts:<name>`); the page marks them deprecated. A Codex maintainer wrote they "have been removed completely starting in 0.117.0" (github.com/openai/codex/issues/15941). |
+| opencode | command | When you call it | opencode.ai/docs/commands: run from the TUI as `/<name>`; the page describes no way for the model to run one. |
+| any other harness or kind | — | Unknown | No rule. |
+
 ## Not established
 
 - qoder's executable name, `qodercli`, is unconfirmed. It has no official source, so its copies stay Unverified.
 - The redirect hosts follow each service's documented download behaviour. If a host is wrong, the online check stops, and the copy keeps its offline level.
+- A plugin `.mcp.json` that lists its servers at the top level, without the `mcpServers` wrapper, is valid for Claude Code (code.claude.com/docs/en/plugins/components, checked 2026-11-23) but the capture keeps only the `mcpServers`, `hooks` and `mcp` keys, so such a file is not captured and has no entries.
+- Codex's skills page places user skills in `$HOME/.agents/skills`; the catalogue reads `~/.codex/skills`. Whether current Codex still reads that folder is not checked.
