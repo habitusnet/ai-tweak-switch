@@ -1,6 +1,6 @@
 # Harness impact: what each item does to an agent, at a glance
 
-Status: approved 23 Nov 2026; phase 1 plan next. Builds on the Skills & agents flow map (`2026-11-23-harness-flow-map-design.md`, branch `feature/harness-flow-map`).
+Status: approved 23 Nov 2026. Phase 1 built 2026-11-23; packaged-app checks pending. Builds on the Skills & agents flow map (`2026-11-23-harness-flow-map-design.md`, branch `feature/harness-flow-map`).
 
 ## Intent
 

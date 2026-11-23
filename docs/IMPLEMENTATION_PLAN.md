@@ -347,6 +347,15 @@ Open gates: the owner gates in the spec (acceptance, R3, the loaded-model runner
 
 Open gates: the owner gates in the spec, and the "Harness accounts" row in section 7.
 
+### Harness impact, phase 1 — built 2026-11-23
+
+[docs/superpowers/specs/2026-11-23-harness-impact-design.md](superpowers/specs/2026-11-23-harness-impact-design.md) is the design.
+
+- **Built:** `Harness/HarnessImpact.swift` (`ItemImpact`: reach, loading, power, estimated weight, origin, change, findings; computed once per check by `HarnessService` and kept in memory only), `Harness/HarnessImpactPresentation.swift` (`ImpactChip`, headline, sort keys, `ImpactSort`, `ImpactSummary`), per-item first-seen and last-changed dates (`BaselineStore.pairMoves` shared with baseline save and `changedFrom`), MCP server keys on `FlowEntry`. App: chips and a headline in the map and detail panel, impact columns and a flattening sort in the List, a summary line per agent in Harnesses with a "Skills & agents" link, and a "Coding agents" block on Advanced Overview.
+- **Decisions:** weight follows the Claude Code skills documentation (sources in `docs/THIRD_PARTY_FACTS.md`, "Loaded into context"); multi-line descriptions, hooks, MCP servers and other agents' items read Unknown. Power is structural and counts a turned-off server or a hook in a place that doesn't run. `ItemImpact` never enters `harness-report.json`; no persisted format changed.
+- **Not seen:** publisher signatures (for example NVIDIA's `skill.oms.sig`), because the baseline capture reads text files only. No signature chip exists.
+- **Open:** phases 2 and 3 of the impact design; the packaged-app checks listed in `docs/VALIDATION.md` (light and dark, 840 and 1060 points wide, keyboard and VoiceOver on the List sort and chips, the copies "Skills & agents" link, Overview in Advanced against Standard).
+
 ### Harness flow map, File menu and About — built 2026-11-23 (build 17)
 
 [docs/superpowers/specs/2026-11-23-harness-flow-map-design.md](superpowers/specs/2026-11-23-harness-flow-map-design.md) is the design.
