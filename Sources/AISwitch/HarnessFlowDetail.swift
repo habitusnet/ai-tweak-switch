@@ -350,19 +350,22 @@ extension HarnessPresentation {
 }
 
 /// The six effects of one row as symbol and short text, in headline order. Words as well as colour.
+/// One wrapping Text: each cell's spaces don't break, so a line breaks only between cells. (A custom wrapping
+/// layout here widened the whole window when the List was sorted.)
 struct HarnessImpactCells: View {
     let cells: [ImpactEffect: ImpactChip]
 
     var body: some View {
-        HarnessChipFlow(spacing: 10) {
-            ForEach(HarnessPresentation.effectOrder, id: \.self) { effect in
-                if let cell = cells[effect] {
-                    Label(cell.text, systemImage: cell.symbol)
-                        .font(.caption2).foregroundStyle(cell.text == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(cell))
-                        .help(HarnessPresentation.effectName(effect))
-                }
-            }
+        HarnessPresentation.effectOrder.compactMap { effect in cells[effect] }.enumerated().reduce(Text("")) { line, entry in
+            let (index, cell) = entry
+            let color = cell.text == "—" ? Color.secondary.opacity(0.6) : HarnessPresentation.impactColor(cell)
+            let word = cell.text.replacingOccurrences(of: " ", with: "\u{00A0}").replacingOccurrences(of: "-", with: "\u{2011}")
+            let piece = Text("\(Image(systemName: cell.symbol))\u{00A0}\(word)").foregroundStyle(color)
+            return index == 0 ? piece : line + Text("    ") + piece
         }
+        .font(.caption2)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
