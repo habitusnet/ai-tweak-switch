@@ -514,7 +514,7 @@ final class AppModel: ObservableObject {
     var canRelease: Bool { availability.canRelease }
     var launchAtLogin: Bool { loginItemState.isRegistered }
     var notificationStatus: String {
-        notificationPermission.canDeliver && !notificationsEnabled ? "Allowed; delivery is disabled" : notificationPermission.label
+        notificationPermission.status(deliveryEnabled: notificationsEnabled)
     }
     var canGenerate: Bool { canAct && inferencePhase == .ready && loadedName != nil && NativeRuntime.readiness == nil }
     /// Where a reason is shown, so it can point to Data and recovery from where the user is (design D11).

@@ -40,4 +40,12 @@ public enum NotificationPermission: Sendable, Equatable {
         }
     }
     public var canDeliver: Bool { [.allowed, .quiet, .temporary].contains(self) }
+    /// What Settings shows. A reading is attributed to macOS rather than stated as fact: macOS 27.2.1 reported
+    /// authorized and enabled while System Settings showed Allow notifications turned off.
+    public func status(deliveryEnabled: Bool) -> String {
+        switch self {
+        case .checking, .unknown: return label
+        default: return "macOS reports: " + label + (canDeliver && !deliveryEnabled ? "; delivery is disabled" : "")
+        }
+    }
 }

@@ -63,7 +63,7 @@ struct WarningPreferences: View {
             Toggle("Warn me when preferences read as On", isOn: Binding(get: { model.keepOff }, set: model.enableWarnings))
                 .disabled(because: model.permissionDisabledReason)
             EvidenceValue(label: "Notification delivery", value: model.notificationStatus)
-            Text("In-app warnings follow this preference. Notification delivery also depends on macOS permission, alert settings, and Focus. Denial does not disable in-app warnings.")
+            Text("In-app warnings follow this preference. Notification delivery also depends on macOS permission, alert settings, and Focus. Denial does not disable in-app warnings. What macOS reports to AI Switch can differ from System Settings; check there to be sure.")
                 .font(.callout).foregroundStyle(.secondary)
             AdaptiveActions {
                 Button("Open Notification Settings…") { model.openNotificationSettings() }
