@@ -38,7 +38,12 @@ Check the file before opening it:
 shasum -a 256 ~/Downloads/$ASSET
 \`\`\`
 
-Or install with Homebrew: \`brew install --cask habitusnet/tap/ai-switch\`
+Or install with Homebrew (Homebrew 7 and later ask you to trust the cask first):
+
+\`\`\`sh
+brew trust --cask habitusnet/tap/ai-switch
+brew install --cask habitusnet/tap/ai-switch
+\`\`\`
 
 AI Switch doesn't update itself. To update, quit it and replace the app in Applications; your history, answers and models are kept. See the [website](https://aiswitch.toolman.ch/support) for recovery and removal.
 
