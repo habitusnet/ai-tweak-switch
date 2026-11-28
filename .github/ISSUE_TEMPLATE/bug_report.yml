@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in AI Switch didn't work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't paste prompts, conversations, model output, personal paths or account details. A security problem goes to the Security tab instead.
+  - type: input
+    id: version
+    attributes:
+      label: AI Switch version and build
+      description: Select the app in Finder and choose Get Info, or use About AI Switch.
+      placeholder: 0.7.0 (20)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 27.2.1 (26B131), MacBook Pro M4
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it was installed
+      options:
+        - Downloaded DMG
+        - Homebrew cask
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Overview or Privacy map
+        - Siri change or History
+        - AI helper processes
+        - Local AI (MLX models)
+        - Harnesses (coding agents)
+        - Settings, menu bar, or launch at login
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what AI Switch showed instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic export (optional)
+      description: In AI Switch, use the diagnostic export and review it before pasting. It never includes prompts or conversations.
+      render: text

@@ -1,0 +1,19 @@
+name: Suggestion
+description: Suggest a change or a new reading.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        AI Switch only reads what it can document, changes only the Siri preference, and never asks for administrator rights. Suggestions outside those limits may be declined; see "What it won't do" in the README.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to see or do
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Where the information comes from (if you know)
+      description: For a new reading, the documented source or file it would come from.

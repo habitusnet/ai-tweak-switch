@@ -18,6 +18,7 @@ Requires Swift 6.3+ with Swift 5 language mode and the Metal toolchain (`xcodebu
 - `./scripts/smoke.sh [--quality] [--download]` — opt-in real-model lifecycle check (prepare/load/generate/clear/cancel/unload/reload) using the `AISwitchSmoke` executable and models under `.build/smoke-models`. Needs `./build.sh --no-install` first. `--download` fetches ~148 MB (~880 MB with `--quality`).
 - `SIGNING_IDENTITY=… ./build.sh --no-install` and `NOTARY_PROFILE=… ./scripts/notarize.sh` — Developer ID signing / notarization (release gates only).
 - `SIGNING_IDENTITY='Developer ID Application: …' NOTARY_PROFILE=… ./scripts/make-dmg.sh` — package the already stapled app as `build/AI Switch-<CFBundleShortVersionString>.dmg`, with an `/Applications` symlink, UDZO compression, timestamped signing, waited notarization, ticket stapling/validation, and a final SHA-256 (release gates only).
+- `scripts/release-notes.sh "build/AI Switch-<version>.dmg"` — prints the GitHub Release notes (requirements, SHA-256, install, that version's CHANGELOG section); `scripts/make-cask.sh` then writes the Homebrew cask. The full release runbook is `docs/RELEASING.md`.
 
 `make-dmg.sh` checks that the app exists, runs `xcrun stapler validate`, and checks both credentials in that order before any staging, `hdiutil`, signing, or network operation. Credential-free checks are:
 

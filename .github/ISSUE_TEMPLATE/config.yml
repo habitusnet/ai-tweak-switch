@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/habitusnet/ai-tweak-switch/security/advisories/new
+    about: Please report privately, not in a public issue. See SECURITY.md.
+  - name: Help, recovery and uninstalling
+    url: https://aiswitch.toolman.ch/support
+    about: Restoring Siri, updating, and removing AI Switch and its data.
