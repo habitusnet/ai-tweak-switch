@@ -531,6 +531,8 @@ final class AppModelTests: XCTestCase {
         model.keepCurrent(pending)
         try await wait { !model.busy }
         XCTAssertEqual(model.records.first { $0.id == pending.id }?.state, .completed)
+        XCTAssertEqual(model.message, "Kept the current Siri preference. No setting was changed.",
+                       "The message bar replaces earlier readback text")
         XCTAssertEqual(spy.writeAttempts, 0, "Keeping the current value writes no preference")
         XCTAssertTrue(model.recoveryRecords.isEmpty)
         let persisted = try OperationJournal(directory: directory)

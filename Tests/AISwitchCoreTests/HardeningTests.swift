@@ -21,6 +21,19 @@ final class HardeningTests: XCTestCase {
         XCTAssertTrue(NotificationPermission.quiet.canDeliver)
     }
 
+    /// macOS 27.2.1 reported authorized and enabled with Allow notifications turned off in System Settings
+    /// (qualification 2026-11-27), so the status names macOS as its source instead of stating it as fact.
+    func testNotificationStatusIsAttributedToMacOS() {
+        XCTAssertEqual(NotificationPermission.allowed.status(deliveryEnabled: true), "macOS reports: Allowed")
+        XCTAssertEqual(NotificationPermission.allowed.status(deliveryEnabled: false), "macOS reports: Allowed; delivery is disabled")
+        XCTAssertEqual(NotificationPermission.quiet.status(deliveryEnabled: false), "macOS reports: Quiet delivery; delivery is disabled")
+        XCTAssertEqual(NotificationPermission.denied.status(deliveryEnabled: false), "macOS reports: Blocked in System Settings")
+        XCTAssertEqual(NotificationPermission.notRequested.status(deliveryEnabled: false), "macOS reports: Not requested")
+        // No reading yet, or one AI Switch doesn't recognize: nothing to attribute.
+        XCTAssertEqual(NotificationPermission.checking.status(deliveryEnabled: false), "Checking…")
+        XCTAssertEqual(NotificationPermission.unknown.status(deliveryEnabled: true), "Unknown")
+    }
+
     func testDownloadErrorsExplainDifferentRecoveryPaths() {
         XCTAssertTrue(ModelLibrary.downloadFailure(401).contains("public models only"))
         XCTAssertTrue(ModelLibrary.downloadFailure(404).contains("pinned model file is unavailable"))

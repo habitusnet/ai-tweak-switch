@@ -141,10 +141,12 @@ public enum ModelValidation {
         }
         let handle = try FileHandle(forReadingFrom: file); defer { try? handle.close() }
         try Task.checkCancellation()
-        while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty {
+        // A pool per chunk, so each read's buffer is released before the next instead of when verification ends.
+        while try autoreleasepool(invoking: {
+            guard let data = try handle.read(upToCount: 1_048_576), !data.isEmpty else { return false }
             try Task.checkCancellation()
-            digest.update(data)
-        }
+            digest.update(data); return true
+        }) {}
         try Task.checkCancellation()
         guard digest.hex() == artifact.digest else {
             throw ControlError.message("Integrity check failed for \(artifact.name). The file was not accepted.")

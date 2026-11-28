@@ -243,7 +243,12 @@ public enum HarnessEvidence {
               let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let chunk = try? handle.read(upToCount: 1_048_576), !chunk.isEmpty { hasher.update(data: chunk) }
+        // A pool per chunk: on a background thread each read's buffer otherwise stays allocated until the check
+        // ends, which held every hashed byte of every coding agent in memory at once (about 2.3 GB at launch).
+        while autoreleasepool(invoking: {
+            guard let chunk = try? handle.read(upToCount: 1_048_576), !chunk.isEmpty else { return false }
+            hasher.update(data: chunk); return true
+        }) {}
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 

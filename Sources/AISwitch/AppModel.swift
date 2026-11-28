@@ -514,7 +514,7 @@ final class AppModel: ObservableObject {
     var canRelease: Bool { availability.canRelease }
     var launchAtLogin: Bool { loginItemState.isRegistered }
     var notificationStatus: String {
-        notificationPermission.canDeliver && !notificationsEnabled ? "Allowed; delivery is disabled" : notificationPermission.label
+        notificationPermission.status(deliveryEnabled: notificationsEnabled)
     }
     var canGenerate: Bool { canAct && inferencePhase == .ready && loadedName != nil && NativeRuntime.readiness == nil }
     /// Where a reason is shown, so it can point to Data and recovery from where the user is (design D11).
@@ -562,6 +562,12 @@ final class AppModel: ObservableObject {
     static func siriChanges(_ count: Int) -> String { "\(count) Siri \(count == 1 ? "change" : "changes")" }
     /// "1 Siri change can be restored" / "2 Siri changes can be restored".
     static func recoveryLine(_ count: Int) -> String { "\(siriChanges(count)) can be restored" }
+    /// The quit confirmation; the recovery sentence appears only when a Siri change is still recorded.
+    static func quitAlertText(recoveryCount count: Int) -> String {
+        let base = "Active work will stop and the model will unload. Unsaved conversations will be lost."
+        guard count > 0 else { return base }
+        return base + " \(siriChanges(count)) \(count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
+    }
 
     /// Why Stop is unavailable; nil when it can stop the current work.
     var stopDisabledReason: String? {
@@ -1077,26 +1083,38 @@ final class AppModel: ObservableObject {
     }
 
     private func updateLoginStatus() {
+        let state: LoginItemState
         switch SMAppService.mainApp.status {
-        case .enabled: loginItemState = .enabled
-        case .requiresApproval: loginItemState = .approvalNeeded
-        case .notRegistered: loginItemState = .notRegistered
-        case .notFound: loginItemState = .unavailable
-        @unknown default: loginItemState = .unknown
+        case .enabled: state = .enabled
+        case .requiresApproval: state = .approvalNeeded
+        case .notRegistered: state = .notRegistered
+        case .notFound: state = .unavailable
+        @unknown default: state = .unknown
         }
+        applyPermissionReading(login: state)
     }
 
     private func readNotificationPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
+        let permission: NotificationPermission
         switch settings.authorizationStatus {
-        case .notDetermined: notificationPermission = .notRequested
-        case .denied: notificationPermission = .denied
-        case .authorized: notificationPermission = .allowed
-        case .provisional: notificationPermission = .quiet
-        case .ephemeral: notificationPermission = .temporary
-        @unknown default: notificationPermission = .unknown
+        case .notDetermined: permission = .notRequested
+        case .denied: permission = .denied
+        case .authorized: permission = .allowed
+        case .provisional: permission = .quiet
+        case .ephemeral: permission = .temporary
+        @unknown default: permission = .unknown
         }
-        notificationsEnabled = settings.alertSetting == .enabled || settings.notificationCenterSetting == .enabled
+        applyPermissionReading(notification: permission,
+                               deliveryEnabled: settings.alertSetting == .enabled || settings.notificationCenterSetting == .enabled)
+    }
+
+    /// Assigns only values that changed: the permission check runs every 30 seconds, and each publish re-lays out
+    /// the window (qualification 2026-11-27: Standard idle CPU).
+    func applyPermissionReading(login: LoginItemState? = nil, notification: NotificationPermission? = nil, deliveryEnabled: Bool? = nil) {
+        if let login, login != loginItemState { loginItemState = login }
+        if let notification, notification != notificationPermission { notificationPermission = notification }
+        if let deliveryEnabled, deliveryEnabled != notificationsEnabled { notificationsEnabled = deliveryEnabled }
     }
 
     func enableWarnings(_ enabled: Bool) {
@@ -1224,7 +1242,9 @@ final class AppModel: ObservableObject {
         guard canAct, recoveryRecords.contains(where: { $0.id == record.id }) else { return }
         busy = true
         task = Task {
-            await finish(record, state: .completed, detail: "User kept the current preference and dismissed restoration. No setting was changed.")
+            let detail = "User kept the current preference and dismissed restoration. No setting was changed."
+            pendingSeverity = .success; message = "Kept the current Siri preference. No setting was changed."
+            await finish(record, state: .completed, detail: detail)
             busy = false
         }
     }
@@ -1792,7 +1812,7 @@ final class AppModel: ObservableObject {
         if busy || loadedName != nil || !recoveryRecords.isEmpty || !transcript.isEmpty || !prompt.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Quit AI Switch?"
-            alert.informativeText = "Active work will stop and the model will unload. Unsaved conversations will be lost. \(Self.siriChanges(recoveryRecords.count)) \(recoveryRecords.count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
+            alert.informativeText = Self.quitAlertText(recoveryCount: recoveryRecords.count)
             alert.addButton(withTitle: "Stop Work and Quit"); alert.addButton(withTitle: "Keep Open")
             if !recoveryRecords.isEmpty { alert.addButton(withTitle: "Review Changes") }
             let answer = alert.runModal()
