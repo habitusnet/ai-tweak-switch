@@ -37,6 +37,23 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertEqual(published, 1, "only the new snapshot should publish")
     }
 
+    /// The 30-second permission check reassigned three published values even when unchanged, adding six
+    /// window layouts a minute (qualification 2026-11-27: Standard idle 1.12% against <1%).
+    func testUnchangedPermissionReadingDoesNotPublish() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false)
+        model.applyPermissionReading(login: .notRegistered, notification: .allowed, deliveryEnabled: true)
+        var published = 0
+        let observation = model.objectWillChange.sink { published += 1 }
+        defer { observation.cancel() }
+        model.applyPermissionReading(login: .notRegistered, notification: .allowed, deliveryEnabled: true)
+        XCTAssertEqual(published, 0, "an unchanged reading must not re-lay out the window")
+        model.applyPermissionReading(login: .notRegistered, notification: .denied, deliveryEnabled: true)
+        XCTAssertEqual(published, 1, "a changed reading still publishes")
+        XCTAssertEqual(model.notificationPermission, .denied)
+    }
+
     /// top(1) costs ~0.8 s of CPU per run, so helper memory is sampled on demand (qualification B12.2b).
     func testHelperMemoryIsSampledOnlyOnDemand() {
         XCTAssertFalse(AppModel.samplesHelperMemory(measuring: false, wasMeasuring: false, userInitiated: true, hasHelperSample: false))

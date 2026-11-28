@@ -1077,26 +1077,38 @@ final class AppModel: ObservableObject {
     }
 
     private func updateLoginStatus() {
+        let state: LoginItemState
         switch SMAppService.mainApp.status {
-        case .enabled: loginItemState = .enabled
-        case .requiresApproval: loginItemState = .approvalNeeded
-        case .notRegistered: loginItemState = .notRegistered
-        case .notFound: loginItemState = .unavailable
-        @unknown default: loginItemState = .unknown
+        case .enabled: state = .enabled
+        case .requiresApproval: state = .approvalNeeded
+        case .notRegistered: state = .notRegistered
+        case .notFound: state = .unavailable
+        @unknown default: state = .unknown
         }
+        applyPermissionReading(login: state)
     }
 
     private func readNotificationPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
+        let permission: NotificationPermission
         switch settings.authorizationStatus {
-        case .notDetermined: notificationPermission = .notRequested
-        case .denied: notificationPermission = .denied
-        case .authorized: notificationPermission = .allowed
-        case .provisional: notificationPermission = .quiet
-        case .ephemeral: notificationPermission = .temporary
-        @unknown default: notificationPermission = .unknown
+        case .notDetermined: permission = .notRequested
+        case .denied: permission = .denied
+        case .authorized: permission = .allowed
+        case .provisional: permission = .quiet
+        case .ephemeral: permission = .temporary
+        @unknown default: permission = .unknown
         }
-        notificationsEnabled = settings.alertSetting == .enabled || settings.notificationCenterSetting == .enabled
+        applyPermissionReading(notification: permission,
+                               deliveryEnabled: settings.alertSetting == .enabled || settings.notificationCenterSetting == .enabled)
+    }
+
+    /// Assigns only values that changed: the permission check runs every 30 seconds, and each publish re-lays out
+    /// the window (qualification 2026-11-27: Standard idle CPU).
+    func applyPermissionReading(login: LoginItemState? = nil, notification: NotificationPermission? = nil, deliveryEnabled: Bool? = nil) {
+        if let login, login != loginItemState { loginItemState = login }
+        if let notification, notification != notificationPermission { notificationPermission = notification }
+        if let deliveryEnabled, deliveryEnabled != notificationsEnabled { notificationsEnabled = deliveryEnabled }
     }
 
     func enableWarnings(_ enabled: Bool) {
