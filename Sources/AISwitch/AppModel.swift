@@ -562,6 +562,12 @@ final class AppModel: ObservableObject {
     static func siriChanges(_ count: Int) -> String { "\(count) Siri \(count == 1 ? "change" : "changes")" }
     /// "1 Siri change can be restored" / "2 Siri changes can be restored".
     static func recoveryLine(_ count: Int) -> String { "\(siriChanges(count)) can be restored" }
+    /// The quit confirmation; the recovery sentence appears only when a Siri change is still recorded.
+    static func quitAlertText(recoveryCount count: Int) -> String {
+        let base = "Active work will stop and the model will unload. Unsaved conversations will be lost."
+        guard count > 0 else { return base }
+        return base + " \(siriChanges(count)) \(count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
+    }
 
     /// Why Stop is unavailable; nil when it can stop the current work.
     var stopDisabledReason: String? {
@@ -1236,7 +1242,9 @@ final class AppModel: ObservableObject {
         guard canAct, recoveryRecords.contains(where: { $0.id == record.id }) else { return }
         busy = true
         task = Task {
-            await finish(record, state: .completed, detail: "User kept the current preference and dismissed restoration. No setting was changed.")
+            let detail = "User kept the current preference and dismissed restoration. No setting was changed."
+            pendingSeverity = .success; message = "Kept the current Siri preference. No setting was changed."
+            await finish(record, state: .completed, detail: detail)
             busy = false
         }
     }
@@ -1804,7 +1812,7 @@ final class AppModel: ObservableObject {
         if busy || loadedName != nil || !recoveryRecords.isEmpty || !transcript.isEmpty || !prompt.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Quit AI Switch?"
-            alert.informativeText = "Active work will stop and the model will unload. Unsaved conversations will be lost. \(Self.siriChanges(recoveryRecords.count)) \(recoveryRecords.count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
+            alert.informativeText = Self.quitAlertText(recoveryCount: recoveryRecords.count)
             alert.addButton(withTitle: "Stop Work and Quit"); alert.addButton(withTitle: "Keep Open")
             if !recoveryRecords.isEmpty { alert.addButton(withTitle: "Review Changes") }
             let answer = alert.runModal()

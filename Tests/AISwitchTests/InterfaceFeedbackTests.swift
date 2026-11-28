@@ -160,6 +160,12 @@ final class DisabledReasonTests: XCTestCase {
         XCTAssertFalse(AppModel.recoveryLine(3).contains("(s)"))
     }
 
+    func testQuitAlertMentionsRecoveryOnlyWhenRecordsRemain() {
+        XCTAssertFalse(AppModel.quitAlertText(recoveryCount: 0).contains("Siri"))
+        XCTAssertTrue(AppModel.quitAlertText(recoveryCount: 1).hasSuffix("1 Siri change remains recorded for recovery; quitting does not restore them."))
+        XCTAssertTrue(AppModel.quitAlertText(recoveryCount: 2).contains("2 Siri changes remain recorded"))
+    }
+
     func testIdleControlsSayWhyTheyAreUnavailable() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
