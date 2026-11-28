@@ -4,7 +4,7 @@ AI Switch reads system state, writes one macOS preference (Siri), can send SIGTE
 
 ## Reporting a vulnerability
 
-Please report privately through GitHub: open the **Security** tab of this repository and choose **Report a vulnerability**. Do not open a public issue for a security problem.
+Please report privately through GitHub: open the **Security** tab of this repository and choose **Report a vulnerability**. If you can't use GitHub, write to **security@toolman.ch** instead. Do not open a public issue for a security problem.
 
 Include what you ran, what happened, and the macOS version and AI Switch version and build (select the app in Finder and choose Get Info). We'll acknowledge the report and keep you informed while we look into it.
 

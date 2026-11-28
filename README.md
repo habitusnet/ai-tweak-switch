@@ -108,7 +108,7 @@ How official builds are signed, notarized, packaged as a DMG and Homebrew cask, 
 
 - Questions and bug reports: [open an issue](https://github.com/habitusnet/ai-tweak-switch/issues/new/choose) or write to support@toolman.ch.
 - Security problems: report privately, as described in [SECURITY.md](SECURITY.md).
-- Contributor guide: [AGENTS.md](AGENTS.md). Pull requests run `swift test` on GitHub Actions.
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Pull requests run `swift test` on GitHub Actions.
 
 ## Documentation
 

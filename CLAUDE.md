@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelligence background activity, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha (version in `build.sh` Info.plist). Development and CI compile with a macOS 14 floor; packaged preview artifacts require macOS 27.0 or later on Apple silicon. Local inference requires Apple silicon and Metal; the runtime keeps monitoring available on other architectures, but broader hardware/OS support remains unqualified.
+AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelligence background activity, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is a Technical Preview (0.7.0 build 20 released 2026-11-28; version in `build.sh` Info.plist). Development and CI compile with a macOS 14 floor; packaged preview artifacts require macOS 27.0 or later on Apple silicon. Local inference requires Apple silicon and Metal; the runtime keeps monitoring available on other architectures, but broader hardware/OS support remains unqualified.
 
 Read `AGENTS.md` for repository guidelines, coding style, testing, and system boundaries. Both files describe the current working-tree implementation; check `git status` before assuming it is all committed, and keep shared facts consistent. The AGENTS hash in earlier `docs/VALIDATION.md` entries identifies the version preserved during those runs, not a permanent prohibition on updating it.
 

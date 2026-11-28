@@ -2,6 +2,10 @@
 
 User-facing changes by version. Evidence for each build is in [VALIDATION.md](docs/VALIDATION.md); accepted product decisions are in [DECISIONS.md](docs/DECISIONS.md).
 
+## Unreleased
+
+Nothing yet.
+
 ## 0.7.0 build 20 — 2026-11-28 (Technical Preview, notarized)
 
 ### Installing and updating

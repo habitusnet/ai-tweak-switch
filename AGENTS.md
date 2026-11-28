@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-AI Switch is a native SwiftUI/AppKit macOS workbench for observing Siri and Apple Intelligence activity, inspecting AI-related exposure settings, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha, not a qualified public release. There is no application server or always-on privileged helper.
+AI Switch is a native SwiftUI/AppKit macOS workbench for observing Siri and Apple Intelligence activity, inspecting AI-related exposure settings, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is a Technical Preview: 0.7.0 build 20 was released on 2026-11-28, qualified only on macOS 27.2.1 on Apple silicon (see `docs/VALIDATION.md`). There is no application server or always-on privileged helper.
 
 The package compiles with a macOS 14 floor for development and CI; packaged preview artifacts require macOS 27.0 or later on Apple silicon, set by `LSMinimumSystemVersion` in `build.sh`. The package uses Swift tools 6.3 with Swift 5 language mode. Current qualification evidence is for Xcode 27 / Swift 6.4 on Apple silicon; older macOS versions and Intel monitoring builds remain unqualified. Local MLX inference requires Apple silicon and a Metal device. The app bundle identifier is `ch.habitusnet.aiswitch`; `build.sh` is the source of truth for the generated version and build number.
 
