@@ -1,0 +1,9 @@
+# Swift packages are pinned in Package.resolved and their licenses are reviewed by build.sh,
+# so only the workflow actions are updated automatically.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [packaging, skip-changelog]

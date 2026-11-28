@@ -4,6 +4,10 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.7.0 build 20 — 2026-11-28 (Technical Preview, notarized)
+
 ### Installing and updating
 
 - AI Switch can also be installed with Homebrew, `brew install --cask habitusnet/tap/ai-switch`, and updated with `brew upgrade --cask ai-switch`. It's the same signed, notarized DMG as the download. `brew uninstall --zap --cask ai-switch` moves AI Switch's data folder to the Trash; it never deletes it outright.

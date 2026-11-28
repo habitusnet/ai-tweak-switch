@@ -2,9 +2,37 @@
 
 See which AI is switched on. AI Switch is a native macOS app that puts Apple Intelligence, Siri and outside AI providers on one map, shows what each can reach and what changed since you last looked, and, of your settings, changes only Siri, with a way to restore it. Advanced adds coding-agent checks, local MLX models, and asking AI helpers to quit (which can’t be undone). A toolman tool, published by Habitusnet Consulting AG.
 
-> **Status: Technical Preview, not yet released.** No signed download is published yet. You can build it from source today. Packaged builds will require a Mac with Apple silicon running macOS 27.0 or later.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shots/hero-dark.png">
+  <img src="site/shots/hero-light.png" alt="AI Switch showing the Overview: which Apple AI features and outside providers are on, and what changed since the last review">
+</picture>
 
-<!-- Screenshots: captured from a clean demo account, free of personal data. Added before the first release. -->
+> **Technical Preview 0.7.0 (build 20), 28 November 2026.** Needs a Mac with Apple silicon running macOS 27.0 or later. Tested only on macOS 27.2.1 on Apple silicon; see [what was tested](docs/VALIDATION.md).
+
+**[Website](https://aiswitch.toolman.ch)** · **[Download](https://github.com/habitusnet/ai-tweak-switch/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Support](https://aiswitch.toolman.ch/support)**
+
+## Install
+
+**Download.** Get `AI.Switch-0.7.0.dmg` from the [latest release](https://github.com/habitusnet/ai-tweak-switch/releases/latest). It is signed with a Developer ID (Habitusnet Consulting AG, team B5A5D69S46) and notarized by Apple. Check the file before you open it:
+
+```sh
+shasum -a 256 ~/Downloads/AI.Switch-0.7.0.dmg
+# e293adc76e4e780aae0fd2288ac753adcbdc3b8a00b700a082810b30fd9662b4
+```
+
+Open the DMG, drag **AI Switch** to Applications, and open it. The first time, macOS asks you to confirm opening an app downloaded from the internet.
+
+**Homebrew.**
+
+```sh
+brew install --cask habitusnet/tap/ai-switch
+```
+
+It installs the same signed, notarized DMG and checks the same SHA-256.
+
+**Update.** AI Switch doesn’t update itself. Stop any generation in Local AI, open History and decide any pending Siri change, quit, then replace the app (or run `brew upgrade --cask ai-switch`). Keep the data folder; your history, answers and models carry over.
+
+**Remove.** Decide any pending Siri change in History first, because deleting the app doesn’t restore preferences. Turn off Launch at login if you turned it on, quit, and move the app to the Trash (or run `brew uninstall --cask ai-switch`). To remove its data too, delete `~/Library/Application Support/AI Switch/`, or use `brew uninstall --zap --cask ai-switch`, which moves that folder to the Trash.
 
 ## What it does
 
@@ -23,6 +51,11 @@ See which AI is switched on. AI Switch is a native macOS app that puts Apple Int
 
 A menu-bar companion and native Settings (`⌘,`) are always available.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shots/harnesses-dark.png">
+  <img src="site/shots/harnesses-light.png" alt="The Harnesses section listing installed coding agents with the evidence for each copy">
+</picture>
+
 ## What it won't do
 
 AI Switch is built to stay honest about what it can and can't know:
@@ -32,6 +65,22 @@ AI Switch is built to stay honest about what it can and can't know:
 - **No admin rights.** It has no administrator path, runs no arbitrary commands, and never deletes Apple's protected model files or a model you imported.
 - **Nothing leaves the Mac.** There are no analytics and no automatic uploads. Network access happens only when you download a model, or turn on the optional online checks for harnesses, which name every host they contact before you do.
 - **Your conversations stay yours.** Prompts and conversations stay in memory and are never written to History or diagnostic exports. They are saved only when you choose **Save Conversation**.
+
+## Your data
+
+- History, the reviewed baseline, and your answers live in `~/Library/Application Support/AI Switch/`, readable only by you. Resolved history is removed after 30 days. Changes that still need a decision are kept.
+- A pending Siri change is **not** undone automatically when you quit. Open History to restore it or keep it.
+- A history file that is incompatible or damaged is refused, never overwritten.
+- Downloaded models are pinned to exact revisions and checked by hash. Imported model folders are never removed by the app.
+
+## Known limitations
+
+- Most readings come from undocumented, read-only macOS sources and can change with a macOS update. The readings haven't been rechecked on macOS 27.2, and the app says so.
+- On macOS 27.2.1, macOS can report notifications as allowed while System Settings shows them off, so Settings labels the status "macOS reports".
+- Some settings can't be read by apps at all; the guided review asks you, and an answer applies only to the macOS build you gave it on.
+- Coding-agent checks run only while AI Switch is open.
+
+More are listed on the [support page](https://aiswitch.toolman.ch/support) and in [VALIDATION.md](docs/VALIDATION.md).
 
 ## Build from source
 
@@ -44,9 +93,7 @@ swift test
 open "build/AI Switch.app"
 ```
 
-`./build.sh` without `--no-install` also copies the app into `~/Applications`. It refuses to do this while AI Switch is running, so quit the app first. Local builds are ad-hoc signed.
-
-### Optional model check
+`./build.sh` without `--no-install` also copies the app into `~/Applications`. It refuses to do this while AI Switch is running, so quit the app first. Local builds are ad-hoc signed; only official builds carry the Developer ID signature.
 
 `scripts/smoke.sh` runs a real model through load, generate, cancel, and unload, using a separate test library. It never touches system settings or your history.
 
@@ -55,26 +102,19 @@ open "build/AI Switch.app"
 ./scripts/smoke.sh --quality --download   # about 880 MB
 ```
 
-## Your data
+How official builds are signed, notarized, packaged as a DMG and Homebrew cask, and published is in [docs/RELEASING.md](docs/RELEASING.md).
 
-- History, the reviewed baseline, and your answers live in `~/Library/Application Support/AI Switch/`, readable only by you. Resolved history is removed after 30 days. Changes that still need a decision are kept.
-- A pending Siri change is **not** undone automatically when you quit. Open History to restore it or keep it. Deleting the app doesn't restore preferences or remove model files.
-- Before updating, stop any generation, check History, and quit. Keep the data folder when you replace the app. A history file that is incompatible or damaged is refused, never overwritten.
-- Downloaded models are pinned to exact revisions and checked by hash. Imported model folders are never removed by the app.
+## Support and contributing
+
+- Questions and bug reports: [open an issue](https://github.com/habitusnet/ai-tweak-switch/issues/new/choose) or write to support@toolman.ch.
+- Security problems: report privately, as described in [SECURITY.md](SECURITY.md).
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Pull requests run `swift test` on GitHub Actions.
 
 ## Documentation
 
 - [Changelog](CHANGELOG.md)
-- [Security](SECURITY.md)
-- Project documents in [`docs/`](docs):
-  - [accepted decisions](docs/DECISIONS.md)
-  - [requirements](docs/PRD.md)
-  - [design system](docs/DESIGN.md)
-  - [exposure map](docs/EXPOSURE_MAP.md)
-  - [implementation status](docs/IMPLEMENTATION_PLAN.md)
-  - [validation evidence](docs/VALIDATION.md)
-  - [release process](docs/RELEASING.md)
-- Contributor guide: [`AGENTS.md`](AGENTS.md)
+- [Release process](docs/RELEASING.md)
+- Project documents in [`docs/`](docs): [accepted decisions](docs/DECISIONS.md), [requirements](docs/PRD.md), [design system](docs/DESIGN.md), [exposure map](docs/EXPOSURE_MAP.md), [implementation status](docs/IMPLEMENTATION_PLAN.md), [validation evidence](docs/VALIDATION.md)
 
 ## License
 

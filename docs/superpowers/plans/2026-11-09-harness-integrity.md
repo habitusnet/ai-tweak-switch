@@ -14,7 +14,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-09-harness-integrity-design.md`
 
-**Branch:** `harness-integrity`, in the worktree `/Users/groot/tools/ai-switch-harness`. It stays off `main` until the owner merges it after build 14, because of the preview feature freeze.
+**Branch:** `harness-integrity`, in the worktree `~/tools/ai-switch-harness`. It stays off `main` until the owner merges it after build 14, because of the preview feature freeze.
 
 ## Global Constraints
 

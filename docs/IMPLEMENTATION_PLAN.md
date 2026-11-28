@@ -1,5 +1,7 @@
 # Mac Control Platform — Implementation Plan
 
+Release 2026-11-28: 0.7.0 build 20 is published as the Technical Preview (signed, notarized DMG; record in `VALIDATION.md`). Upgrade from builds 11 and 18, energy impact and accent variants remain Not established.
+
 Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates. Scope update 2026-10-30: the owner accepted the Evidence-Bound Technical Preview (`DECISIONS.md` amendment of the same date); section 7 classifies the remaining gates as preview or post-preview.
 
 Baseline: source at `fbec305`, inspected on 2026-10-13. `swift test` built the app and passed all six XCTest cases, including the live snapshot check, with no skips. The first sandboxed attempt failed on compiler-cache permissions; the permitted rerun passed. These tests establish the existing baseline, not expanded-platform readiness.

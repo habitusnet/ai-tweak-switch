@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelligence background activity, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is an owner alpha (version in `build.sh` Info.plist). Development and CI compile with a macOS 14 floor; packaged preview artifacts require macOS 27.0 or later on Apple silicon. Local inference requires Apple silicon and Metal; the runtime keeps monitoring available on other architectures, but broader hardware/OS support remains unqualified.
+AI Switch is a native SwiftUI macOS workbench for observing Siri / Apple Intelligence background activity, making recorded and recoverable Siri preference changes, and running local MLX text inference. It is a Technical Preview (0.7.0 build 20 released 2026-11-28; version in `build.sh` Info.plist). Development and CI compile with a macOS 14 floor; packaged preview artifacts require macOS 27.0 or later on Apple silicon. Local inference requires Apple silicon and Metal; the runtime keeps monitoring available on other architectures, but broader hardware/OS support remains unqualified.
 
 Read `AGENTS.md` for repository guidelines, coding style, testing, and system boundaries. Both files describe the current working-tree implementation; check `git status` before assuming it is all committed, and keep shared facts consistent. The AGENTS hash in earlier `docs/VALIDATION.md` entries identifies the version preserved during those runs, not a permanent prohibition on updating it.
 
@@ -18,6 +18,7 @@ Requires Swift 6.3+ with Swift 5 language mode and the Metal toolchain (`xcodebu
 - `./scripts/smoke.sh [--quality] [--download]` — opt-in real-model lifecycle check (prepare/load/generate/clear/cancel/unload/reload) using the `AISwitchSmoke` executable and models under `.build/smoke-models`. Needs `./build.sh --no-install` first. `--download` fetches ~148 MB (~880 MB with `--quality`).
 - `SIGNING_IDENTITY=… ./build.sh --no-install` and `NOTARY_PROFILE=… ./scripts/notarize.sh` — Developer ID signing / notarization (release gates only).
 - `SIGNING_IDENTITY='Developer ID Application: …' NOTARY_PROFILE=… ./scripts/make-dmg.sh` — package the already stapled app as `build/AI Switch-<CFBundleShortVersionString>.dmg`, with an `/Applications` symlink, UDZO compression, timestamped signing, waited notarization, ticket stapling/validation, and a final SHA-256 (release gates only).
+- `scripts/release-notes.sh "build/AI Switch-<version>.dmg"` — prints the GitHub Release notes (requirements, SHA-256, install, that version's CHANGELOG section); `scripts/make-cask.sh` then writes the Homebrew cask. The full release runbook is `docs/RELEASING.md`.
 
 `make-dmg.sh` checks that the app exists, runs `xcrun stapler validate`, and checks both credentials in that order before any staging, `hdiutil`, signing, or network operation. Credential-free checks are:
 
