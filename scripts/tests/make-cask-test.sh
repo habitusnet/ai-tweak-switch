@@ -73,14 +73,14 @@ expect_refusal refuses_missing_dmg 1 "$TMP/AI Switch-9.9.9.dmg" 'https://example
 # github_asset_name: GitHub stores "AI Switch-0.7.0.dmg" as "AI.Switch-0.7.0.dmg", under a v0.7.0 tag
 OUT4="$TMP/d.rb"
 if "$SCRIPT" "$TMP/AI Switch-0.7.0.dmg" 'https://github.com/habitusnet/ai-tweak-switch/releases/download/v0.7.0/AI.Switch-0.7.0.dmg' --out "$OUT4" >/dev/null 2>&1 \
-   && grep -qF 'url "https://github.com/habitusnet/ai-tweak-switch/releases/download/v#{version}/AI.Switch-#{version}.dmg",' "$OUT4" \
-   && grep -qF '      verified: "github.com/habitusnet/ai-tweak-switch/"' "$OUT4"; then
+   && grep -qxF '  url "https://github.com/habitusnet/ai-tweak-switch/releases/download/v#{version}/AI.Switch-#{version}.dmg"' "$OUT4" \
+   && ! grep -q 'verified:' "$OUT4"; then
   pass github_asset_name
 else
   fail github_asset_name
 fi
 
-# no_verified_on_homepage_domain
+# no_verified_on_homepage_domain (Homebrew 7 deprecates `verified:` everywhere)
 OUT5="$TMP/e.rb"
 if "$SCRIPT" "$TMP/AI Switch-0.7.0.dmg" 'https://aiswitch.toolman.ch/releases/AI%20Switch-0.7.0.dmg' --out "$OUT5" >/dev/null 2>&1 \
    && ! grep -q 'verified:' "$OUT5"; then

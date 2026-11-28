@@ -46,22 +46,8 @@ SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 # perl, not ${URL//…}: bash 3.2 (/bin/bash on macOS) keeps the backslashes that bash 5 drops.
 CASK_URL="$(V="$VERSION" U="$URL" perl -e '$u = $ENV{U}; $v = quotemeta $ENV{V}; $u =~ s/(?<![0-9])(?<![0-9]\.)$v(?![0-9])(?!\.[0-9])/#{version}/g; print $u')"
 
-# Homebrew asks casks to name the download's source when it isn't the homepage's domain.
-HOST="$(printf '%s' "$URL" | sed -E 's|^https://([^/:]+).*|\1|')"
-VERIFIED=""
-if [ "$HOST" != "aiswitch.toolman.ch" ]; then
-  if [ "$HOST" = "github.com" ]; then
-    VERIFIED="$(printf '%s' "$URL" | sed -E 's|^https://(github\.com/[^/]+/[^/]+/).*|\1|')"
-  else
-    VERIFIED="$HOST/"
-  fi
-fi
-if [ -n "$VERIFIED" ]; then
-  URL_STANZA="  url \"$CASK_URL\",
-      verified: \"$VERIFIED\""
-else
-  URL_STANZA="  url \"$CASK_URL\""
-fi
+# No `verified:` parameter: Homebrew 7 deprecates it and warns on every install.
+URL_STANZA="  url \"$CASK_URL\""
 
 mkdir -p "$(dirname "$OUT")"
 TMP="$(mktemp "$(dirname "$OUT")/.ai-switch.rb.XXXXXX")"

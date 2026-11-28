@@ -25,6 +25,7 @@ Open the DMG, drag **AI Switch** to Applications, and open it. The first time, m
 **Homebrew.**
 
 ```sh
+brew trust --cask habitusnet/tap/ai-switch   # Homebrew 7 and later ask you to trust a cask from a third-party tap first
 brew install --cask habitusnet/tap/ai-switch
 ```
 
