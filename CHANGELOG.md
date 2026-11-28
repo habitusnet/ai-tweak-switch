@@ -61,6 +61,7 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 - Settings now says where its notification status comes from: "macOS reports: Allowed", with a note that System Settings can differ. On macOS 27.2.1, macOS told AI Switch notifications were allowed while Allow notifications was turned off in System Settings.
 - The quit confirmation mentions Siri changes kept for recovery only when there are some; it used to say "0 Siri changes remain recorded".
 - Keep Current now confirms in the message bar that the current Siri preference was kept, replacing the earlier readback message.
+- Checking the coding agents no longer holds every file it hashes in memory until the check ends. At launch this peaked at about 2.3 GB on the qualification Mac. Verifying a downloaded model's files had the same pattern and is fixed too.
 - Recovery history, the reviewed exposure baseline, and your confirmed answers are now written to a new file that is flushed all the way to the disk before it replaces the old one, so a sudden power loss is less likely to lose a just-recorded change. Nothing about what is stored changes.
 - History now keeps a resolved entry for 30 days after its outcome was recorded, instead of 30 days after the change began, so a long-pending Siri change resolved today no longer disappears within the hour.
 - On the reach map, a source AI Switch can't read is drawn with a dotted outline and a small question mark, and so is what it reaches. Before, Unknown reach looked exactly like Off.
