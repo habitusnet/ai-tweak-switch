@@ -256,6 +256,12 @@ struct ProfileRestrictions: View {
             ExposureRow(label: "RemoveMacAI marker", value: found ? "Found" : "Unknown", changed: changed.contains("RemoveMacAI marker"),
                         provenance: found ? .profile : .unknown)
         }
+        // Privacy keys a profile forces (0.8): shown when found or Unknown; None stays in Privacy.
+        if showsRows, exposure.privacyRestrictions != [] {
+            let label = "Privacy restrictions set by a profile"
+            ExposureRow(label: label, value: exposure.privacyRestrictions?.joined(separator: ", ") ?? "Unknown",
+                        changed: changed.contains(label), provenance: exposure.privacyRestrictions == nil ? .unknown : .profile)
+        }
     }
 }
 
@@ -285,7 +291,7 @@ enum Provenance: Equatable {
     static func of(_ row: ExposureState.Section.Row) -> Provenance {
         if row.readerID.needsUserCheck { return .needsChecking }
         if row.isUnknown { return .unknown }
-        let profile: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker]
+        let profile: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker, .privacyRestrictions]
         return profile.contains(row.readerID) && row.value != "None" ? .profile : .observed
     }
 }
@@ -1019,6 +1025,10 @@ struct SettingsMapView: View {
                 // An Unknown reading (folders not listable) is shown with the other rows above.
                 if exposure.downloadOverrides?.isEmpty == true {
                     let label = "Download server set by a profile"
+                    SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
+                }
+                if exposure.privacyRestrictions?.isEmpty == true {
+                    let label = "Privacy restrictions set by a profile"
                     SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
                 }
                 if exposure.removeMacAIMarker == false {

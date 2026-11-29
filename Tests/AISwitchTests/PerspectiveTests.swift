@@ -104,7 +104,7 @@ final class PerspectiveTests: XCTestCase {
         try await wait { enrolling.canWrite }
         await enrolling.observeExposure(Self.snapshot)
         XCTAssertEqual(enrolling.exposureChanges, [], "The upgrade reports no changes")
-        XCTAssertEqual(enrolling.uncomparedLabels, ["Download server set by a profile", "RemoveMacAI marker", "Dictation",
+        XCTAssertEqual(enrolling.uncomparedLabels, ["Download server set by a profile", "RemoveMacAI marker", "Privacy restrictions set by a profile", "Dictation",
                                                     "Improve Siri & Dictation"], "Named in map order, unreadable rows excluded")
         XCTAssertTrue(enrolling.exposureReviewPending)
         XCTAssertEqual(enrolling.nextStep, .reviewChanges)
@@ -112,7 +112,7 @@ final class PerspectiveTests: XCTestCase {
         try await wait { enrolling.exposureBaseline?.version == 2 }
         XCTAssertTrue(enrolling.uncomparedReaders.isEmpty)
         XCTAssertFalse(enrolling.exposureReviewPending)
-        XCTAssertEqual(enrolling.enrolledThisSession, 4)
+        XCTAssertEqual(enrolling.enrolledThisSession, 5)
     }
 
     func testSettingRowsNameWhereEachReadingComesFrom() {
@@ -140,6 +140,10 @@ final class PerspectiveTests: XCTestCase {
         XCTAssertEqual(profileProvenance { $0.removeMacAIMarker = true }["RemoveMacAI marker"], .profile)
         XCTAssertEqual(profileProvenance { $0.removeMacAIMarker = false }["RemoveMacAI marker"], .observed)
         XCTAssertEqual(profileProvenance { $0.removeMacAIMarker = nil }["RemoveMacAI marker"], .unknown)
+        let privacy = "Privacy restrictions set by a profile"
+        XCTAssertEqual(profileProvenance { $0.privacyRestrictions = ["Dictation"] }[privacy], .profile)
+        XCTAssertEqual(profileProvenance { $0.privacyRestrictions = [] }[privacy], .observed)
+        XCTAssertEqual(profileProvenance { $0.privacyRestrictions = nil }[privacy], .unknown)
     }
 
     func testNotificationClickBeforeTheWindowExistsLeadsWithChangesAndReviewsNothing() async throws {
