@@ -2,7 +2,12 @@
   "version": 1,
   "oneOffRunnerRoots": ["~/.npm/_npx", "~/.bun/install/cache", "~/.cache/uv/archive-v0"],
   "localServers": [
-    {"id": "ollama", "label": "Ollama", "processNames": ["ollama"], "defaultPort": 11434, "modelFolder": "~/.ollama/models"}],
+    {"id": "ollama", "label": "Ollama", "processNames": ["ollama"], "defaultPort": 11434, "modelFolder": "~/.ollama/models",
+     "apis": ["anthropic", "openai"]},
+    {"id": "lmstudio", "label": "LM Studio", "processNames": ["LM Studio"], "defaultPort": 1234, "modelFolder": null,
+     "apis": ["openai", "anthropic"], "documentationOnly": true, "documentedModelFolder": "~/.lmstudio/models"},
+    {"id": "mlx-lm-server", "label": "mlx_lm.server", "processNames": [], "defaultPort": 8080, "modelFolder": null,
+     "apis": ["openai"], "documentationOnly": true}],
   "harnesses": [
     {"id": "claude-code", "label": "Claude Code", "executables": ["claude"], "teamID": "Q6L2SF6YDW",
      "installPlaces": [
@@ -27,7 +32,7 @@
      "publisher": "Anthropic",
      "routeSettings": [
        {"scope": "managed", "path": "/Library/Application Support/ClaudeCode/managed-settings.json", "keyPath": "env.ANTHROPIC_BASE_URL"},
-       {"scope": "user", "path": "~/.claude/settings.json", "keyPath": "env.ANTHROPIC_BASE_URL"}],
+       {"scope": "user", "path": "~/.claude/settings.json", "keyPath": "env.ANTHROPIC_BASE_URL", "api": "anthropic"}],
      "accountState": {
        "path": "~/.claude.json",
        "profile": [

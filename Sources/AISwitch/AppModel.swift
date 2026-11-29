@@ -213,7 +213,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var messageSeverity: MessageSeverity = .info
-    private var pendingSeverity: MessageSeverity?
+    var pendingSeverity: MessageSeverity?
     /// Set when identical message text must still announce again, such as consecutive saved answers.
     private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
@@ -319,6 +319,8 @@ final class AppModel: ObservableObject {
     private let runtime: any InferenceRuntime
     private let assertion = WorkloadAssertion()
     private var task: Task<Void, Never>?
+    /// Where routing control (R3) reads and writes; nil in an isolated model unless a test sets it (AppModel+RouteControl).
+    lazy var routeControl: RouteControlEnvironment? = automaticMonitoring ? .live : nil
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var lastPrompt = ""
@@ -1170,18 +1172,24 @@ final class AppModel: ObservableObject {
         } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
 
-    private func begin(_ record: OperationRecord) async throws {
+    func begin(_ record: OperationRecord) async throws {
         guard canWrite else { throw ControlError.message("New changes require writable recovery history. Monitoring and resource cleanup remain available.") }
         do { applyJournal(try await journal.append(record)) }
         catch { applyJournal(await journal.snapshot()); throw error }
     }
-    private func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
+    func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
         do { applyJournal(try await journal.update(record.id, state: state, detail: detail)) }
         catch {
             applyJournal(await journal.snapshot())
             recoveryStatus = "Recovery history could not record the result. New changes are disabled; Unload and Clear remain available when work settles. \(error.localizedDescription)"
             pendingSeverity = .warning; message = recoveryStatus
         }
+    }
+
+    /// Runs one mutation defined in an extension file: busy while it runs, then a refresh, like `setSiri`.
+    func runMutation(_ work: @escaping @MainActor () async -> Void) {
+        busy = true
+        task = Task { await work(); busy = false; refresh() }
     }
 
     func setSiri(_ value: Bool) {

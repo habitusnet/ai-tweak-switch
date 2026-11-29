@@ -48,7 +48,13 @@ Codex is not catalogued for routing: its provider URL sits in a named provider's
 
 ## Local model servers
 
-Ollama, from its FAQ (docs.ollama.com/faq, read 2026-11-22): "Ollama binds 127.0.0.1 port 11434 by default", changed with `OLLAMA_HOST`; models are stored in `~/.ollama/models` on macOS, moved with `OLLAMA_MODELS` (a moved folder is not detected). The manifest and config-blob layout and the `remote_host` field of cloud models were observed on the owner's Mac on 2026-11-21 (Ollama 0.40.16; `kimi-k2.6:cloud`). The process name `ollama` and the runner layout come from the live probe in `docs/VALIDATION.md` (2026-11-22). LM Studio and `mlx_lm.server` are not recognized until evidence from a Mac running them exists.
+Ollama, from its FAQ (docs.ollama.com/faq, read 2026-11-22): "Ollama binds 127.0.0.1 port 11434 by default", changed with `OLLAMA_HOST`; models are stored in `~/.ollama/models` on macOS, moved with `OLLAMA_MODELS` (a moved folder is not detected). The manifest and config-blob layout and the `remote_host` field of cloud models were observed on the owner's Mac on 2026-11-21 (Ollama 0.40.16; `kimi-k2.6:cloud`). The process name `ollama` and the runner layout come from the live probe in `docs/VALIDATION.md` (2026-11-22).
+
+Server APIs (`apis` in `Harnesses.json`, used only by routing control to match a harness's `api`): Ollama's Anthropic base URL is in its API introduction (above); its OpenAI compatibility is documented at docs.ollama.com/api/openai-compatibility (cited, not re-read on 2026-11-29).
+
+LM Studio and `mlx_lm.server` are catalogued with `"documentationOnly": true` (owner decision 2026-11-29, item 8) and every place that names them says "from documentation, not yet checked on this Mac". **These pages were cited from the builder's knowledge on 2026-11-29 without being fetched (the build run allowed no network); re-read them and record the date before 0.8.0 ships.**
+- LM Studio: the local server listens on port 1234 by default and serves OpenAI-compatible endpoints under `/v1` (lmstudio.ai/docs/developer/core/server, lmstudio.ai/docs/cli/server-start, lmstudio.ai/docs/developer/openai-compat); Anthropic-compatible `/v1/messages` (lmstudio.ai/docs/developer/anthropic-compat); downloaded models live in `~/.lmstudio/models` (lmstudio.ai/docs/app/advanced/import-model), shown as text and not read. The process name `LM Studio` is the app bundle's executable name; which LM Studio process holds the listening socket (the app, a helper, or a headless daemon) is **not established**.
+- `mlx_lm.server`: default port 8080 and an OpenAI-like chat API (github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md). It runs inside the Python interpreter, so its executable name is the interpreter's; AI Switch never reads process arguments, so it is catalogued with no process names and is never listed as listening.
 
 ## Account cache (harness accounts)
 

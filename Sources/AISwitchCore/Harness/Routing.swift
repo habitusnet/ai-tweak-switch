@@ -293,7 +293,9 @@ enum RouteReader {
         if let serving {
             return .localServer(serverID: serving.serverID, name: serving.name, port: port, running: true)
         }
-        if let server = servers.first(where: { $0.defaultPort == port }) {
+        // A server with no process names (mlx_lm.server runs inside Python) can never be seen listening, so its
+        // default port can't support "(not running)"; it reads as unrecognized.
+        if let server = servers.first(where: { $0.defaultPort == port && !$0.processNames.isEmpty }) {
             return .localServer(serverID: server.id, name: server.label, port: port, running: false)
         }
         return .localUnrecognized(port: port)
