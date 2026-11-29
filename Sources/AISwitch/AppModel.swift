@@ -333,7 +333,8 @@ final class AppModel: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var lastPrompt = ""
     private var notificationPending = false
-    private var quitting = false
+    /// Set only by `requestQuit()`. Internal so tests can check that nothing new starts after Stop Work and Quit.
+    var quitting = false
     private var harnessServiceOverride: HarnessService?
     /// Per-agent oversight for the Apps pane (`AgentAppsModel.swift`).
     let oversight: OversightController
