@@ -1028,6 +1028,7 @@ struct SettingsMapView: View {
                     Text("The marker names RemoveMacAI's own profile; it doesn't show who installed it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                ProfileNamesPanel(model: model)
             } else {
                 ForEach(rows, id: \.label) { row in
                     Self.settingRow(for: row, in: model, changed: changed.contains(row.label),

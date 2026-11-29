@@ -264,7 +264,7 @@ struct WorkspaceView: View {
 
     private var reclamation: some View {
         block("Request helper reclamation") {
-            Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
+            Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Helpers owned by macOS need the administrator password, one helper per request.")
             let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
             if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
             ForEach(targets) { target in
@@ -274,6 +274,7 @@ struct WorkspaceView: View {
             ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
                 Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }
+            AdminQuitRows(model: model).padding(.top, 6)
             Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
                 .font(.caption).foregroundStyle(.secondary)
         }

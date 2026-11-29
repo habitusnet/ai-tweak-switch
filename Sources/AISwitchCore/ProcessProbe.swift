@@ -146,7 +146,7 @@ public struct ReclaimResult: Sendable {
             case .requested: return "Termination requested"
             case .stale: return "Skipped: identity changed or unavailable"
             case .gone: return "Already exited"
-            case .permissionDenied: return "Skipped: requires elevated access (unavailable)"
+            case .permissionDenied: return "Skipped: owned by another account. Ask to Quit (needs admin) is offered only for approved helpers."
             case .failed(let code): return "Signal failed (errno \(code))"
             }
         }

@@ -56,6 +56,11 @@ public enum Catalog {
         "SiriTTSTrainingAgent",
     ]
 
+    /// Helpers owned by a system account that AI Switch may ask macOS to quit with the administrator password,
+    /// one PID per action. Must stay a subset of `reclaimable`. Empty until quitting each candidate is observed
+    /// safe on a recorded Mac (candidates and evidence: docs/superpowers/specs/2026-11-29-admin-quit-and-profile-names.md).
+    public static let adminReclaimable: Set<String> = []
+
     public static func feature(of name: String) -> Feature? {
         if intelligence.contains(name) { return .intelligence }
         if siri.contains(name) { return .siri }
