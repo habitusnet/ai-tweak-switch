@@ -213,7 +213,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var messageSeverity: MessageSeverity = .info
-    private var pendingSeverity: MessageSeverity?
+    var pendingSeverity: MessageSeverity?
     /// Set when identical message text must still announce again, such as consecutive saved answers.
     private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
@@ -288,14 +288,14 @@ final class AppModel: ObservableObject {
     private let registerLoginItem: @Sendable (Bool) async throws -> Void
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
-    private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
+    let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
     private let osBuild: @Sendable () -> String?
     /// Writes confirmed answers off the main actor; tests gate the write or fail it after the content stage.
     private let saveConfirmedSettings: @Sendable (ConfirmedSettings, URL) throws -> Void
     /// When set, status announcements go here even with monitoring off (tests); otherwise VoiceOver posts.
     private let announcementSink: ((String, MessageSeverity) -> Void)?
-    private let readSiriPreference: @Sendable () -> Bool?
-    private let writeSiriPreference: @Sendable (Bool) throws -> Void
+    let readSiriPreference: @Sendable () -> Bool?
+    let writeSiriPreference: @Sendable (Bool) throws -> Void
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -1170,12 +1170,12 @@ final class AppModel: ObservableObject {
         } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
 
-    private func begin(_ record: OperationRecord) async throws {
+    func begin(_ record: OperationRecord) async throws {
         guard canWrite else { throw ControlError.message("New changes require writable recovery history. Monitoring and resource cleanup remain available.") }
         do { applyJournal(try await journal.append(record)) }
         catch { applyJournal(await journal.snapshot()); throw error }
     }
-    private func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
+    func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
         do { applyJournal(try await journal.update(record.id, state: state, detail: detail)) }
         catch {
             applyJournal(await journal.snapshot())
@@ -1438,6 +1438,17 @@ final class AppModel: ObservableObject {
         guard busy, inferencePhase.canStop else { return }
         task?.cancel(); inferencePhase = .stopping; message = "Stop requested. Waiting for active work to settle…"
     }
+
+    // MARK: Several actions together (AppModel+ActionPlan.swift). The plan is ephemeral; only step records persist.
+    @Published var actionPlan: ActionPlanSession?
+    /// Tests replace the signal so no real process is ever signalled; the app uses the one reclamation path.
+    var planReclaimSignal: @Sendable ([ProcInfo]) -> [ReclaimResult] = { ProcessProbe.reclaim($0) }
+    /// Runs plan work on the shared task with `busy` held, so quitting cancels and awaits it like other work.
+    func runPlanWork(_ work: @escaping @MainActor () async -> Void) {
+        busy = true
+        task = Task { await work(); busy = false; refresh() }
+    }
+    func cancelPlanWork() { if busy, actionPlan?.isWorking == true { task?.cancel() } }
 
     private func receiveProgress(_ value: Double, detail: String) { progress = value; progressDetail = detail }
     private func receive(_ event: InferenceEvent) {
