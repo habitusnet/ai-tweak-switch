@@ -8,9 +8,12 @@ final class ExposureReportTests: XCTestCase {
     private let utc = TimeZone(identifier: "UTC")!
 
     private func unreadable() -> ExposureState {
-        ExposureState(appleIntelligence: nil, siri: nil, siriAIBeta: nil, siriAIAppInstalled: false, providers: nil,
-                      siriDataReach: [], hiddenFromSiriSuggestions: nil, blockedByProfile: nil, dictation: nil,
-                      siriDataSharing: nil, assetFolders: nil, downloadOverrides: nil, removeMacAIMarker: nil)
+        var state = ExposureState(appleIntelligence: nil, siri: nil, siriAIBeta: nil, siriAIAppInstalled: false, providers: nil,
+                                  siriDataReach: [], hiddenFromSiriSuggestions: nil, blockedByProfile: nil, dictation: nil,
+                                  siriDataSharing: nil, assetFolders: nil, downloadOverrides: nil, removeMacAIMarker: nil)
+        // Every reader unreadable, including ones added after this fixture (their stored defaults read as None).
+        state.privacyRestrictions = nil
+        return state
     }
 
     private func observed() -> ExposureState {
