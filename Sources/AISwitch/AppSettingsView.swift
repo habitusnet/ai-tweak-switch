@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppSettingsView: View {
     @ObservedObject var model: AppModel
+    var updater: SoftwareUpdater?
     var body: some View {
         Form {
             // One line for what blocks every change here; each control's tooltip repeats it (design D10).
@@ -20,6 +21,7 @@ struct AppSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Coding agents") { HarnessOnlinePreferences(model: model) }
+            if let updater { Section("Updates") { UpdatePreferencesView(updater: updater, model: model) } }
             Section("Data and recovery") {
                 Text("Conversations stay in memory unless you explicitly save them. Older resolved history is removed on launch and checked hourly while the app runs with writable recovery storage. Unresolved recovery records are retained.")
                 RecoveryStorageNotice(model: model)
