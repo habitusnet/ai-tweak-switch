@@ -90,6 +90,8 @@ mkdir -p "$TMP/bin"
 cat > "$FAKE" <<FAKE
 #!/bin/bash
 echo "\$*" >> "$LOG"
+[ "\$1" = "--account" ] && [ "\$2" = "ch.habitusnet.aiswitch" ] || exit 8
+shift 2
 if [ "\$1" = "-p" ]; then echo "$SIG"; exit 0; fi
 case "\$1" in *.xml) printf '<!-- sparkle-signatures:\nedSignature: FAKE\nlength: 1\n-->\n' >> "\$1" ;; *) exit 9 ;; esac
 FAKE
@@ -97,7 +99,7 @@ chmod +x "$FAKE"
 OUT_C="$TMP/c/appcast.xml"
 if "$SCRIPT" "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --sign-update "$FAKE" --date "$DATE" --out "$OUT_C" >/dev/null 2>&1 \
    && grep -qF "sparkle:edSignature=\"$SIG\"" "$OUT_C" && grep -qF 'edSignature: FAKE' "$OUT_C" \
-   && grep -q '^-p .*AI Switch-0.8.0.dmg$' "$LOG" && grep -q 'appcast.xml$' "$LOG"; then
+   && grep -q '^--account ch.habitusnet.aiswitch -p .*AI Switch-0.8.0.dmg$' "$LOG" && grep -q 'appcast.xml$' "$LOG"; then
   pass fake_sign_update
 else
   fail fake_sign_update

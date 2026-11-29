@@ -7,17 +7,17 @@ See which AI is switched on. AI Switch is a native macOS app that puts Apple Int
   <img src="site/shots/hero-light.png" alt="AI Switch showing the Overview: which Apple AI features and outside providers are on, and what changed since the last review">
 </picture>
 
-> **Technical Preview 0.7.0 (build 20), 28 November 2026.** Needs a Mac with Apple silicon running macOS 27.0 or later. Tested only on macOS 27.2.1 on Apple silicon; see [what was tested](docs/VALIDATION.md).
+> **Technical Preview 0.8.0 (build 21), 29 November 2026.** Needs a Mac with Apple silicon running macOS 27.0 or later. Tested only on macOS 27.2.1 on Apple silicon; see [what was tested](docs/VALIDATION.md).
 
 **[Website](https://aiswitch.toolman.ch)** · **[Download](https://github.com/habitusnet/ai-tweak-switch/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Support](https://aiswitch.toolman.ch/support)**
 
 ## Install
 
-**Download.** Get `AI.Switch-0.7.0.dmg` from the [latest release](https://github.com/habitusnet/ai-tweak-switch/releases/latest). It is signed with a Developer ID (Habitusnet Consulting AG, team B5A5D69S46) and notarized by Apple. Check the file before you open it:
+**Download.** Get `AI.Switch-0.8.0.dmg` from the [latest release](https://github.com/habitusnet/ai-tweak-switch/releases/latest). It is signed with a Developer ID (Habitusnet Consulting AG, team B5A5D69S46) and notarized by Apple. Check the file before you open it:
 
 ```sh
-shasum -a 256 ~/Downloads/AI.Switch-0.7.0.dmg
-# e293adc76e4e780aae0fd2288ac753adcbdc3b8a00b700a082810b30fd9662b4
+shasum -a 256 ~/Downloads/AI.Switch-0.8.0.dmg
+# c53c4acbab4247f8dc5449383c8f332548fe12b225271a764b0e43038d13711f
 ```
 
 Open the DMG, drag **AI Switch** to Applications, and open it. The first time, macOS asks you to confirm opening an app downloaded from the internet.
@@ -31,7 +31,7 @@ brew install --cask habitusnet/tap/ai-switch
 
 It installs the same signed, notarized DMG and checks the same SHA-256.
 
-**Update.** AI Switch doesn’t update itself. Stop any generation in Local AI, open History and decide any pending Siri change, quit, then replace the app (or run `brew upgrade --cask ai-switch`). Keep the data folder; your history, answers and models carry over.
+**Update.** From 0.8.0, AI Switch can update itself once you allow update checks in Settings › Updates; it asks before every install and waits while a change, download or generation is running. To update by hand instead (and from 0.7.0, which can't update itself): stop any generation in Local AI, open History and decide any pending change, quit, then replace the app (or run `brew upgrade --cask ai-switch`). Keep the data folder; your history, answers and models carry over.
 
 **Remove.** Decide any pending Siri change in History first, because deleting the app doesn’t restore preferences. Turn off Launch at login if you turned it on, quit, and move the app to the Trash (or run `brew uninstall --cask ai-switch`). To remove its data too, delete `~/Library/Application Support/AI Switch/`, or use `brew uninstall --zap --cask ai-switch`, which moves that folder to the Trash.
 
@@ -43,12 +43,17 @@ It installs the same signed, notarized DMG and checks the same SHA-256.
 - **What changed.** Lists every difference from the last time you reviewed, until you choose **Mark as Reviewed**.
 - **Guided review.** Walks you through the AI settings macOS doesn't let apps read, and remembers your answers for the current macOS build.
 - **Siri, with a way back.** Changing the Siri preference records the original value first, and History lets you restore it.
+- **Report.** Export Report… saves the settings map as Markdown or PDF for an IT admin, with every caveat and Unknown kept.
+- **Updates.** Once you allow it, AI Switch checks aiswitch.toolman.ch for updates and asks before installing one.
 
 **Advanced view adds Discover, Local AI, and Harnesses**
 
 - **AI helper processes.** Shows background AI helpers, their memory use, and memory pressure. It can ask allowlisted helpers to quit (SIGTERM, same user only). They may restart.
 - **Local AI.** Download or import an MLX model, then load it, chat with it, stop it, and unload it. You can compare measured runs under matching conditions, and optionally keep the Mac awake while generating.
-- **Harnesses.** Finds coding-agent tools on your Mac, such as Claude Code, Codex, and Gemini CLI, and checks how trustworthy each installed copy is. It also tracks what changed in their skills, agents, hooks, and MCP entries. It never runs these tools and never changes them.
+- **Harnesses.** Finds coding-agent tools on your Mac, such as Claude Code, Codex, and Gemini CLI, and checks how trustworthy each installed copy is. It also tracks what changed in their skills, agents, hooks, and MCP entries. It never runs these tools.
+- **Apps and oversight.** Lists the coding agents found on this Mac; turn on Oversee to keep an agent's endpoint, cached usage and check status current, and copy documented commands to run yourself.
+- **Local routing.** Points Claude Code at a local model server AI Switch sees running (Ollama, LM Studio), changing only that one setting, recorded so it can be restored.
+- **Several changes together.** Plan a Siri change, endpoint changes and helper termination, review them in order, and run them one at a time with each step recorded.
 
 A menu-bar companion and native Settings (`⌘,`) are always available.
 
@@ -64,7 +69,7 @@ AI Switch is built to stay honest about what it can and can't know:
 - **Unknown stays Unknown.** Most of what it reads comes from undocumented, read-only sources. When a reading isn't available, it says so instead of guessing Off.
 - **No promised effects.** It makes no promises about speed or battery. Measured runs are observations, not guarantees.
 - **No admin rights.** It has no administrator path, runs no arbitrary commands, and never deletes Apple's protected model files or a model you imported.
-- **Nothing leaves the Mac.** There are no analytics and no automatic uploads. Network access happens only when you download a model, or turn on the optional online checks for harnesses, which name every host they contact before you do.
+- **Nothing leaves the Mac.** There are no analytics and no automatic uploads. Network access happens only when you download a model, check for updates after allowing it (the request carries AI Switch's version and no system profile), or turn on the optional online checks for harnesses, which name every host they contact before you do.
 - **Your conversations stay yours.** Prompts and conversations stay in memory and are never written to History or diagnostic exports. They are saved only when you choose **Save Conversation**.
 
 ## Your data

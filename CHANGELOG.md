@@ -4,7 +4,11 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 ## Unreleased
 
-Planned as 0.8.0 build 21. Not yet signed, notarized or published; the evidence gates are listed in [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+Nothing yet.
+
+## 0.8.0 build 21 — 2026-11-29 (Technical Preview, notarized)
+
+Open evidence gates for these features are listed in [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ### Updates
 
@@ -25,7 +29,11 @@ Planned as 0.8.0 build 21. Not yet signed, notarized or published; the evidence 
 ### Coding agents
 
 - Harnesses can point Claude Code at a local model server that AI Switch sees running (Use Local Server…), and put the original setting back later (Restore Original). Only that one setting in `~/.claude/settings.json` changes; its old value is recorded first and the file is read back afterwards. Restore puts the original back only while the setting still holds what AI Switch wrote. AI Switch never starts Claude Code or a server.
-- LM Studio and `mlx_lm.server` are recognized from their documentation, labelled "from documentation, not yet checked on this Mac".
+- LM Studio and `mlx_lm.server` are recognized from their published documentation, labelled "from documentation, not yet checked on this Mac".
+
+### Packaging
+
+- The app no longer carries a leftover test resource (an 8 KB sample file that 0.7.0 included by mistake).
 - Harnesses has a new Apps pane listing the coding agents found on this Mac and those that weren't. Turn on Oversee for an agent and AI Switch keeps its endpoint, cached usage and check status current while it's open, re-reading them when the agent's own settings files change. A card can also copy a documented command, such as Ollama's `ollama launch claude`, for you to run yourself. AI Switch never runs an agent or a command.
 
 ## 0.7.0 build 20 — 2026-11-28 (Technical Preview, notarized)

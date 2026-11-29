@@ -9,7 +9,7 @@
 # generates a key, never reads one itself, downloads nothing, and changes nothing but the output file.
 #
 # Usage: scripts/make-appcast.sh <dmg-path> <download-url> (--ed-signature <sig> | --sign-update <path>)
-#          [--build <n>] [--notes-url <https-url>] [--date <RFC 822 date>] [--out <file>]
+#          [--key-account <name>] [--build <n>] [--notes-url <https-url>] [--date <RFC 822 date>] [--out <file>]
 #        (default out: site/appcast.xml; default notes: the version's GitHub Release page)
 # Exit:  0 written, 1 input refused (nothing written), 2 usage error.
 set -euo pipefail
@@ -19,7 +19,7 @@ usage() { sed -n 2,14p "$0" | sed 's/^# \{0,1\}//'; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/site/appcast.xml"
 APP_PLIST="$ROOT/build/AI Switch.app/Contents/Info.plist"
-SIGNATURE=""; SIGN_UPDATE=""; BUILD=""; NOTES=""; DATE=""
+SIGNATURE=""; SIGN_UPDATE=""; KEY_ACCOUNT="ch.habitusnet.aiswitch"; BUILD=""; NOTES=""; DATE=""
 ARGS=()
 need() { [ "$2" -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
     --out) need "$1" $#; OUT="$2"; shift 2 ;;
     --ed-signature) need "$1" $#; SIGNATURE="$2"; shift 2 ;;
     --sign-update) need "$1" $#; SIGN_UPDATE="$2"; shift 2 ;;
+    --key-account) need "$1" $#; KEY_ACCOUNT="$2"; shift 2 ;;
     --build) need "$1" $#; BUILD="$2"; shift 2 ;;
     --notes-url) need "$1" $#; NOTES="$2"; shift 2 ;;
     --date) need "$1" $#; DATE="$2"; shift 2 ;;
@@ -71,7 +72,7 @@ LENGTH="$(stat -f %z "$DMG")"
 if [ -n "$SIGN_UPDATE" ]; then
   [ -x "$SIGN_UPDATE" ] || refuse "no executable sign_update at $SIGN_UPDATE"
   # -p prints only the signature. sign_update reads the private key from the owner's Keychain.
-  SIGNATURE="$("$SIGN_UPDATE" -p "$DMG" | tr -d '[:space:]')" || refuse "sign_update failed"
+  SIGNATURE="$("$SIGN_UPDATE" --account "$KEY_ACCOUNT" -p "$DMG" | tr -d '[:space:]')" || refuse "sign_update failed"
 fi
 # An Ed25519 signature is 64 bytes: 88 base64 characters ending in "==".
 [[ "$SIGNATURE" =~ ^[A-Za-z0-9+/]{86}==$ ]] && [ "$(printf '%s' "$SIGNATURE" | base64 -D 2>/dev/null | wc -c | tr -d ' ')" = 64 ] \
@@ -126,7 +127,7 @@ awk -v itemfile="$ITEM" '
 mv "$TMP.new" "$TMP"
 if [ -n "$SIGN_UPDATE" ]; then
   # Signs the staged feed in place (the signature block is appended at its end).
-  "$SIGN_UPDATE" "$TMP" >/dev/null || refuse "sign_update could not sign the feed; nothing was written"
+  "$SIGN_UPDATE" --account "$KEY_ACCOUNT" "$TMP" >/dev/null || refuse "sign_update could not sign the feed; nothing was written"
 fi
 chmod 644 "$TMP"
 mv "$TMP" "$OUT"
