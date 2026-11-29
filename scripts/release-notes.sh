@@ -21,7 +21,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECTION=$(awk -v v="$VERSION" '
   index($0, "## " v " ") == 1 { on = 1; next }
   on && /^## / { exit }
-  on { print }' "$ROOT/CHANGELOG.md")
+  on { print }' "$ROOT/CHANGELOG.md" | sed 's#](docs/#](https://github.com/habitusnet/ai-tweak-switch/blob/main/docs/#g')   # release pages do not resolve repo-relative links
 grep -q "[^[:space:]]" <<<"$SECTION" || { echo "CHANGELOG.md has no \"## $VERSION \" section" >&2; exit 1; }
 SHA=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
 ASSET="AI.Switch-$VERSION.dmg"   # GitHub stores the space in the file name as a dot.
@@ -45,7 +45,7 @@ brew trust --cask habitusnet/tap/ai-switch
 brew install --cask habitusnet/tap/ai-switch
 \`\`\`
 
-AI Switch doesn't update itself. To update, quit it and replace the app in Applications; your history, answers and models are kept. See the [website](https://aiswitch.toolman.ch/support) for recovery and removal.
+From 0.8.0, AI Switch can update itself once you allow update checks in Settings › Updates; it asks before every install. To move up from 0.7.0 or earlier, quit it and replace the app in Applications; your history, answers and models are kept. See the [website](https://aiswitch.toolman.ch/support) for recovery and removal.
 
 ## What's new
 $SECTION
