@@ -51,7 +51,7 @@ enum HarnessAttention: Equatable {
 
 /// The two panes of Harnesses. Remembered for the session only.
 enum HarnessPane: String, CaseIterable, Identifiable {
-    case copies = "Copies", skills = "Skills & agents"
+    case copies = "Copies", skills = "Skills & agents", apps = "Apps"
     var id: String { rawValue }
 }
 
@@ -335,6 +335,8 @@ final class AppModel: ObservableObject {
     private var notificationPending = false
     private var quitting = false
     private var harnessServiceOverride: HarnessService?
+    /// Per-agent oversight for the Apps pane (`AgentAppsModel.swift`).
+    let oversight: OversightController
     private lazy var harnessService: HarnessService = harnessServiceOverride ?? HarnessService(
         catalogue: (try? HarnessCatalogue.bundled()) ?? HarnessCatalogue(version: 0, oneOffRunnerRoots: [], harnesses: []),
         home: FileManager.default.homeDirectoryForCurrentUser,
@@ -365,10 +367,13 @@ final class AppModel: ObservableObject {
          harnessService: HarnessService? = nil,
          readRouting: (@Sendable () -> RoutingSnapshot)? = nil,
          readAccounts: (@Sendable () -> AccountSnapshot)? = nil,
-         adminActions: AdminActions? = nil) {
+         adminActions: AdminActions? = nil,
+         makeOversightWatcher: OversightController.MakeWatcher? = nil) {
         harnessServiceOverride = harnessService
         // An isolated model never asks macOS for the administrator password unless a test injects an authorizer.
         admin = adminActions ?? AdminActions(authorizer: automaticMonitoring ? OsascriptAdminAuthorizer() : RefusingAdminAuthorizer())
+        oversight = OversightController(defaults: defaults,
+                                        makeWatcher: makeOversightWatcher ?? (automaticMonitoring ? OversightController.liveWatcher : nil))
         // An isolated model (automaticMonitoring off) never reads the home folder unless a test injects a reader.
         self.readRouting = readRouting ?? (automaticMonitoring ? Self.liveRouting : Self.noRouting)
         self.readAccounts = readAccounts ?? (automaticMonitoring ? Self.liveAccounts : Self.noAccounts)
@@ -416,6 +421,7 @@ final class AppModel: ObservableObject {
                 pendingSeverity = .warning; message = recoveryStatus
             }
         }
+        connectOversight()
         guard automaticMonitoring else { return }
         refresh()
         refreshPermissions()

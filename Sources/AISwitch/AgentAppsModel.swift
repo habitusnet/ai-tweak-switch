@@ -1,0 +1,212 @@
+import AISwitchCore
+import AppKit
+import Combine
+import Foundation
+
+/// Per-agent oversight for the Apps pane (docs/superpowers/specs/2026-11-29-apps-integrations-oversight.md).
+///
+/// While an agent is overseen and was found by the last check, its catalogued state files are watched; a change
+/// re-reads the routing and account snapshots (debounced), and a change to a file that is also a hooks/MCP baseline
+/// source runs a harness check at most once per 15 minutes. Off, nothing is watched. Choices live in app preferences;
+/// readings stay ephemeral, as before.
+@MainActor
+final class OversightController: ObservableObject {
+    typealias MakeWatcher = @Sendable ([String], @escaping @Sendable (String) -> Void) -> any StateWatching
+
+    static let defaultsKey = "harnessOversight"
+
+    /// The live watcher. Tests inject a fake; an isolated model (`automaticMonitoring: false`) gets none.
+    static let liveWatcher: MakeWatcher = { paths, onChange in StateFileWatcher(paths: paths, onChange: onChange) }
+
+    @Published private(set) var choices: OversightChoices
+    /// When a watched file of each agent last changed, this run only.
+    @Published private(set) var lastChange: [String: Date] = [:]
+    @Published private(set) var found: Set<String> = []
+
+    var readingsDebouncer = ChangeDebouncer.readings
+    var integrityDebouncer = ChangeDebouncer.integrity
+    var onReadingsDue: (() -> Void)?
+    var onIntegrityDue: (() -> Void)?
+
+    private let defaults: UserDefaults
+    private let catalogue: HarnessCatalogue
+    private let home: URL
+    private let makeWatcher: MakeWatcher?
+    private let now: () -> Date
+    private var watchers: [String: any StateWatching] = [:]
+    private var readingsTask: Task<Void, Never>?
+    private var integrityTask: Task<Void, Never>?
+    private var subscription: AnyCancellable?
+
+    init(defaults: UserDefaults, catalogue: HarnessCatalogue = HarnessPresentation.catalogue,
+         home: URL = FileManager.default.homeDirectoryForCurrentUser, makeWatcher: MakeWatcher?, now: @escaping () -> Date = Date.init) {
+        self.defaults = defaults; self.catalogue = catalogue; self.home = home; self.makeWatcher = makeWatcher; self.now = now
+        choices = OversightChoices(stored: defaults.stringArray(forKey: Self.defaultsKey), known: Set(catalogue.harnesses.map(\.id)))
+    }
+
+    /// False in an isolated model: toggles still persist, but no file is ever opened.
+    var watchesFiles: Bool { makeWatcher != nil }
+
+    func isOverseen(_ id: String) -> Bool { choices.overseen.contains(id) }
+    /// Overseen and found by the last check: only then is anything watched.
+    func isActive(_ id: String) -> Bool { isOverseen(id) && found.contains(id) }
+
+    func watchStates(_ id: String) -> [String: WatchState] { watchers[id]?.states ?? [:] }
+
+    func set(_ id: String, on: Bool) {
+        choices.set(id, on: on)
+        defaults.set(choices.encoded, forKey: Self.defaultsKey)
+        reconcile()
+        // Turning it on brings the readings up to date at once.
+        if on, isActive(id) { onReadingsDue?() }
+    }
+
+    /// Follows each harness check's installed copies.
+    func follow(_ results: Published<HarnessCheckResult?>.Publisher) {
+        subscription = results.sink { [weak self] result in
+            guard let self else { return }
+            self.updateFound(AgentAppsPresentation.installedIDs(result?.verdicts ?? []))
+        }
+    }
+
+    func updateFound(_ ids: Set<String>) {
+        guard ids != found else { return }
+        found = ids
+        reconcile()
+    }
+
+    func stopAll() {
+        watchers.values.forEach { $0.stop() }
+        watchers = [:]
+        readingsTask?.cancel(); readingsTask = nil
+        integrityTask?.cancel(); integrityTask = nil
+        readingsDebouncer.reset(); integrityDebouncer.reset()
+    }
+
+    private func reconcile() {
+        let wanted = choices.overseen.intersection(found)
+        for (id, watcher) in watchers where !wanted.contains(id) {
+            watcher.stop()
+            watchers[id] = nil
+        }
+        guard let makeWatcher else { return }
+        for entry in catalogue.harnesses where wanted.contains(entry.id) && watchers[entry.id] == nil {
+            let paths = OversightWatchPlan.paths(for: entry, home: home)
+            guard !paths.isEmpty else { continue }
+            let id = entry.id
+            let watcher = makeWatcher(paths) { [weak self] path in
+                Task { @MainActor in self?.changed(harnessID: id, path: path) }
+            }
+            watchers[id] = watcher
+            watcher.start()
+        }
+    }
+
+    func changed(harnessID: String, path: String) {
+        guard isActive(harnessID), let entry = catalogue.harnesses.first(where: { $0.id == harnessID }) else { return }
+        let time = now()
+        lastChange[harnessID] = time
+        readingsDebouncer.note(time)
+        if readingsTask == nil {
+            readingsTask = Task { [weak self] in await self?.drain(\.readingsDebouncer) { $0.onReadingsDue?() }; self?.readingsTask = nil }
+        }
+        guard OversightWatchPlan.affectsIntegrity(path: path, entry: entry, home: home) else { return }
+        integrityDebouncer.note(time)
+        if integrityTask == nil {
+            integrityTask = Task { [weak self] in await self?.drain(\.integrityDebouncer) { $0.onIntegrityDue?() }; self?.integrityTask = nil }
+        }
+    }
+
+    /// Sleeps until the debouncer is due, fires once, and ends when nothing is pending.
+    private func drain(_ debouncer: ReferenceWritableKeyPath<OversightController, ChangeDebouncer>,
+                       fire: (OversightController) -> Void) async {
+        while !Task.isCancelled, let due = self[keyPath: debouncer].dueDate {
+            let wait = due.timeIntervalSince(now())
+            if wait > 0 {
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            }
+            if self[keyPath: debouncer].fireIfDue(now()) { fire(self) }
+        }
+    }
+}
+
+/// What the Apps pane shows, kept apart from the view so it can be tested.
+enum AgentAppsPresentation {
+    struct Card: Identifiable {
+        let entry: HarnessEntry
+        /// Why a not-found card is dimmed; nil for a found agent.
+        let note: String?
+        let integrity: Integrity?
+        var id: String { entry.id }
+    }
+
+    struct Integrity: Equatable {
+        let text: String
+        let symbol: String
+        let failed: Bool
+    }
+
+    /// Harnesses with an installed copy; a one-off runner trace is evidence of a past run, not an installation.
+    static func installedIDs(_ verdicts: [CopyVerdict]) -> Set<String> {
+        Set(verdicts.filter { !$0.copy.oneOffTrace }.map(\.copy.harnessID))
+    }
+
+    /// Catalogue order. Before the first check nothing is listed as found or missing.
+    static func cards(_ result: HarnessCheckResult?, catalogue: HarnessCatalogue) -> (found: [Card], notFound: [Card]) {
+        guard let result else { return ([], []) }
+        let installed = installedIDs(result.verdicts)
+        let traced = Set(result.verdicts.filter(\.copy.oneOffTrace).map(\.copy.harnessID))
+        var found: [Card] = [], notFound: [Card] = []
+        for entry in catalogue.harnesses {
+            if installed.contains(entry.id) {
+                let copies = result.verdicts.filter { $0.copy.harnessID == entry.id && !$0.copy.oneOffTrace }
+                found.append(Card(entry: entry, note: nil, integrity: integrity(copies)))
+            } else {
+                notFound.append(Card(entry: entry, note: traced.contains(entry.id) ? "Only a one-off run trace was found"
+                                                                                  : "Not found in the places AI Switch looks", integrity: nil))
+            }
+        }
+        return (found, notFound)
+    }
+
+    /// The weakest evidence level among the agent's copies ("Failed" outranks everything), with the copy count.
+    static func integrity(_ copies: [CopyVerdict]) -> Integrity? {
+        guard let weakest = copies.map(\.level).min() else { return nil }
+        let count = copies.count > 1 ? " · \(copies.count) copies" : ""
+        return Integrity(text: HarnessEvidence.label(weakest) + count, symbol: HarnessPresentation.symbol(weakest), failed: weakest == .failed)
+    }
+
+    static func serverNote(_ command: AgentCommand, catalogue: HarnessCatalogue) -> String? {
+        guard let id = command.requiresServer else { return nil }
+        return "Needs " + ((catalogue.localServers ?? []).first { $0.id == id }?.label ?? id)
+    }
+
+    static func sourceCaption(_ command: AgentCommand) -> String {
+        let read = command.sourceRead.map { ", read \($0)" } ?? ""
+        return "Source: \(command.sourceHost ?? "unknown")\(read). AI Switch doesn't run it."
+    }
+
+    static func kindLabel(_ command: AgentCommand) -> String {
+        command.kind == .shell ? "In Terminal" : "Inside the agent"
+    }
+
+    /// The only action: put the command on the pasteboard. An unsourced command is never copied.
+    @discardableResult
+    static func copy(_ command: AgentCommand, to pasteboard: NSPasteboard = .general) -> Bool {
+        guard command.isSourced else { return false }
+        pasteboard.clearContents()
+        return pasteboard.setString(command.command, forType: .string)
+    }
+
+    /// "Watching 2 files" plus any that can't be watched, for an active card.
+    static func watchCaption(_ states: [String: WatchState]) -> String? {
+        guard !states.isEmpty else { return nil }
+        let watching = states.values.filter { $0 == .watching }.count
+        let waiting = states.values.filter { $0 == .waitingForFile }.count
+        let notWatched = states.values.filter { $0 == .notWatchable }.count
+        var parts = ["Watching \(watching) \(watching == 1 ? "file" : "files") for changes"]
+        if waiting > 0 { parts.append("\(waiting) not there yet") }
+        if notWatched > 0 { parts.append("\(notWatched) can't be watched and \(notWatched == 1 ? "is" : "are") read at each check") }
+        return parts.joined(separator: " · ")
+    }
+}

@@ -46,6 +46,12 @@ Guidance example value: Ollama's API introduction (docs.ollama.com/api/introduct
 
 Codex is not catalogued for routing: its provider URL sits in a named provider's TOML table, which one key path can't express (routing spec D5).
 
+## Agent commands (Apps screen)
+
+The Apps screen shows a catalogued command (`commands` in `Harnesses.json`) only with an `https` source and the date it was read; AI Switch copies it and never runs it.
+- Claude Code, `ollama launch claude`: listed in Ollama's quickstart (`https://docs.ollama.com/quickstart`, read 2026-11-22, the same reading as "Route settings" above). What it changes on disk is not verified.
+- Kept as unsourced candidates, so never shown, until a source is read and recorded here: Claude Code's in-agent `/usage`, `ollama launch codex` and `ollama launch opencode`. No source could be read for them in the 2026-11-29 build (no network access).
+
 ## Local model servers
 
 Ollama, from its FAQ (docs.ollama.com/faq, read 2026-11-22): "Ollama binds 127.0.0.1 port 11434 by default", changed with `OLLAMA_HOST`; models are stored in `~/.ollama/models` on macOS, moved with `OLLAMA_MODELS` (a moved folder is not detected). The manifest and config-blob layout and the `remote_host` field of cloud models were observed on the owner's Mac on 2026-11-21 (Ollama 0.40.16; `kimi-k2.6:cloud`). The process name `ollama` and the runner layout come from the live probe in `docs/VALIDATION.md` (2026-11-22).
