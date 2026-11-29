@@ -86,6 +86,17 @@ final class ExposureReportTests: XCTestCase {
         XCTAssertTrue(profiled.contains("Provenance: Set by a profile"))
     }
 
+    func testPrivacyRestrictionsFromAProfileAreLabelledAsSuch() {
+        var state = observed()
+        state.blockedByProfile = []
+        state.downloadOverrides = []
+        state.removeMacAIMarker = false
+        state.privacyRestrictions = ["Dictation"]
+        let text = ExposureReport.markdown(input(state))
+        XCTAssertTrue(text.contains("Provenance: Set by a profile"), "A profile-forced privacy restriction must not read as Observed")
+        XCTAssertTrue(ExposureReaderID.profileSourced.contains(.privacyRestrictions))
+    }
+
     func testNotRecheckedNoticeOnlyOnUnverifiedVersions() {
         let notice = "hasn't been checked with AI Switch; some readings may be incomplete."
         XCTAssertFalse(ExposureReport.markdown(input(observed(), os: "27.0.1")).contains(notice))

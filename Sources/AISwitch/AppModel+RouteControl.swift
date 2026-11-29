@@ -104,10 +104,14 @@ extension AppModel {
     /// Writes the original back only while the key still holds what AI Switch wrote (`RouteRestoration`). The file is
     /// found through the catalogue, never from the record's text alone.
     func restoreRoute(_ stale: OperationRecord) {
-        guard canAct, let environment = routeControl, let record = routeRecords.first(where: { $0.id == stale.id }),
-              let edit = record.routeEdit,
+        guard canAct, let record = routeRecords.first(where: { $0.id == stale.id }), let edit = record.routeEdit else { return }
+        guard let environment = routeControl,
               let setting = environment.catalogue.harnesses.first(where: { $0.id == edit.harnessID })?.routeSettings?
-                .first(where: { $0.scope == .user && $0.path == edit.file && $0.keyPath == edit.keyPath }) else { return }
+                .first(where: { $0.scope == .user && $0.path == edit.file && $0.keyPath == edit.keyPath }) else {
+            pendingSeverity = .warning
+            message = "This endpoint change can no longer be restored automatically, because AI Switch no longer recognizes that setting. Review \(edit.file) yourself; nothing was changed."
+            return
+        }
         let path = RouteEditor.expandedPath(setting, home: environment.home)
         message = "Checking the current endpoint before restoring…"
         runMutation { [self] in

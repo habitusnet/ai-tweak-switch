@@ -4,10 +4,10 @@ import Foundation
 /// twelve Apple Intelligence keys in `ExposureReader.restrictionKeys`, and kept in their own reader so the
 /// two lists, and their evidence, stay separate.
 ///
-/// Evidence (docs/EXPOSURE_MAP.md, "Privacy restriction keys"): each key string is present in macOS 27.2.1
-/// (26B131) `ManagedClient.app/…/RestrictionsPlugin`, the handler for the `com.apple.applicationaccess`
-/// payload, observed 2026-11-29. Citing each key's entry in Apple's published schema (apple/device-management)
-/// is an open gate; the labels follow the key names and claim no effect.
+/// Evidence (docs/EXPOSURE_MAP.md, "Privacy restriction keys"): each key is listed for macOS in Apple's published
+/// schema (apple/device-management, `mdm/profiles/com.apple.applicationaccess.yaml`, read 2026-11-29) and present
+/// in macOS 27.2.1's restrictions handler. The two dictation keys are deprecated there as of macOS 26.4 in favour of
+/// declarative Intelligence settings. Labels follow Apple's titles and claim no effect on macOS 27.
 extension ExposureReader {
     /// A key, the value a profile forces to restrict the feature, and the label shown when it does.
     public struct PrivacyRestrictionKey: Equatable, Sendable {
@@ -20,9 +20,8 @@ extension ExposureReader {
     public static let privacyRestrictionKeys: [PrivacyRestrictionKey] = [
         .init(key: "allowDictation", restrictingValue: false, label: "Dictation"),
         .init(key: "forceOnDeviceOnlyDictation", restrictingValue: true, label: "Dictation on this Mac only"),
-        .init(key: "allowSiriServerLogging", restrictingValue: false, label: "Siri server logging"),
         .init(key: "allowDiagnosticSubmission", restrictingValue: false, label: "Diagnostics sharing"),
-        .init(key: "allowSpotlightInternetResults", restrictingValue: false, label: "Spotlight internet results"),
+        .init(key: "allowSpotlightInternetResults", restrictingValue: false, label: "Siri Suggestions in Spotlight"),
     ]
 
     /// Labels of the keys a profile forces in their restricting direction. A value the user could change is

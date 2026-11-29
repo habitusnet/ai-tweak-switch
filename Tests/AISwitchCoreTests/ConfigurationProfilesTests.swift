@@ -74,14 +74,16 @@ final class ConfigurationProfilesTests: XCTestCase {
         let noName = """
         <plist version="1.0"><dict><key>_computerLevel</key><array><dict><key>ProfileIdentifier</key><string>x</string></dict></array></dict></plist>
         """
-        XCTAssertEqual(ConfigurationProfiles.parse(Data(noName.utf8))?.count, 0, "A profile without a name is skipped")
+        XCTAssertNil(ConfigurationProfiles.parse(Data(noName.utf8)), "A profile that can't be read makes the list Unknown, never shorter")
         XCTAssertEqual(ConfigurationProfiles.parse(Data("<plist version=\"1.0\"><dict/></plist>".utf8)), [], "No profiles installed")
     }
 
     func testBoundsCountAndLength() throws {
         let long = String(repeating: "A", count: 1000)
         let item = "<dict><key>ProfileDisplayName</key><string>\(long)</string><key>ProfileIdentifier</key><string>i</string></dict>"
-        let xml = "<plist version=\"1.0\"><dict><key>_computerLevel</key><array>\(String(repeating: item, count: 300))</array></dict></plist>"
+        let over = "<plist version=\"1.0\"><dict><key>_computerLevel</key><array>\(String(repeating: item, count: 300))</array></dict></plist>"
+        XCTAssertNil(ConfigurationProfiles.parse(Data(over.utf8)), "More than the bound is Unknown, never a silently cut list")
+        let xml = "<plist version=\"1.0\"><dict><key>_computerLevel</key><array>\(String(repeating: item, count: ConfigurationProfiles.maxProfiles))</array></dict></plist>"
         let profiles = try XCTUnwrap(ConfigurationProfiles.parse(Data(xml.utf8)))
         XCTAssertEqual(profiles.count, ConfigurationProfiles.maxProfiles)
         XCTAssertEqual(profiles[0].displayName.count, ConfigurationProfiles.maxLength)

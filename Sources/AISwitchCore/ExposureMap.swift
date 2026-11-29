@@ -197,7 +197,7 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
         case .profileRestrictions: "com.apple.applicationaccess › 12 restriction keys, forced values only"
         case .downloadOverrides: "com.apple.MobileAsset › DownloadServerBaseURLOverride-<asset type>, forced only"
         case .removeMacAIMarker: "io.github.omlahore.removemacai › installed, forced only"
-        case .privacyRestrictions: "com.apple.applicationaccess › 5 privacy restriction keys, forced values only"
+        case .privacyRestrictions: "com.apple.applicationaccess › 4 privacy restriction keys, forced values only"
         default: nil
         }
     }
@@ -842,4 +842,10 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try AppDataFile.save(try encoder.encode(self), to: Self.fileURL(in: directory))
     }
+}
+
+extension ExposureReaderID {
+    /// Readers whose non-None value comes from a configuration profile. The on-screen map and the exported report
+    /// both take provenance from this one set.
+    public static let profileSourced: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker, .privacyRestrictions]
 }

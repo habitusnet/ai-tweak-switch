@@ -25,9 +25,9 @@ final class PrivacyRestrictionsTests: XCTestCase {
         XCTAssertEqual(read([
             "allowDictation": (false, true),               // forced off by a profile
             "allowDiagnosticSubmission": (false, false),   // unmanaged value: not a profile restriction
-            "allowSiriServerLogging": (true, true),        // managed but allowed
+            "forceOnDeviceOnlyDictation": (false, true),   // managed but not restricting
             "allowSpotlightInternetResults": (false, true),
-        ]), ["Dictation", "Spotlight internet results"])
+        ]), ["Dictation", "Siri Suggestions in Spotlight"])
         XCTAssertEqual(read([:]), [], "Nothing forced reads as no restriction, not Unknown")
     }
 
@@ -49,7 +49,7 @@ final class PrivacyRestrictionsTests: XCTestCase {
         let keys = ExposureReader.privacyRestrictionKeys.map(\.key)
         XCTAssertEqual(Set(keys).count, keys.count, "No key is listed twice")
         XCTAssertTrue(existing.isDisjoint(with: keys), "The 12 Apple Intelligence keys stay in their own reader")
-        XCTAssertEqual(keys, ["allowDictation", "forceOnDeviceOnlyDictation", "allowSiriServerLogging",
+        XCTAssertEqual(keys, ["allowDictation", "forceOnDeviceOnlyDictation",
                               "allowDiagnosticSubmission", "allowSpotlightInternetResults"])
     }
 
@@ -58,7 +58,7 @@ final class PrivacyRestrictionsTests: XCTestCase {
             try XCTUnwrap(state(restrictions).rows.first { $0.readerID == .privacyRestrictions })
         }
         XCTAssertEqual(try row([]).value, "None")
-        XCTAssertEqual(try row(["Dictation", "Siri server logging"]).value, "Dictation, Siri server logging")
+        XCTAssertEqual(try row(["Dictation", "Diagnostics sharing"]).value, "Dictation, Diagnostics sharing")
         XCTAssertEqual(try row(nil).value, "Unknown")
         XCTAssertTrue(try row(nil).isUnknown)
         XCTAssertEqual(try row([]).label, label)

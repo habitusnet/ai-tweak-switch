@@ -12,9 +12,11 @@ struct WorkloadNextStep: View {
             }
             switch model.nextStep {
             case .reviewRecovery:
-                Label(AppModel.recoveryLine(model.recoveryRecords.count), systemImage: "arrow.uturn.backward")
+                Label(AppModel.recoveryLine(siri: model.recoveryRecords.count, routes: model.routeRecords.count),
+                      systemImage: "arrow.uturn.backward")
                     .font(.headline)
-                Text("Review the current state before restoring an earlier Siri preference.")
+                Text(model.recoveryRecords.isEmpty ? "Review the current endpoint before restoring the one AI Switch recorded."
+                     : "Review the current state before restoring an earlier Siri preference.")
                 Button("Review Recovery") { model.section = .history }.buttonStyle(.borderedProminent)
             case .activeWork:
                 Text("\(model.inferenceState). Closing this window keeps the app running.")

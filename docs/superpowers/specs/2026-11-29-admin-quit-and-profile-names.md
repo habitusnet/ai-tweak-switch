@@ -15,7 +15,7 @@ can't be undone. On confirm:
 3. Fresh re-check of the PID: start time and UID (`ProcessIdentity`) and executable name must equal the
    sampled values, the name must still be in the admin allowlist, and the owner must still be a system account.
    Any difference ends with "Skipped: identity changed or unavailable"; nothing is run.
-4. One call to `/usr/bin/osascript` (through `CommandRunner`, off the main actor, 180 s timeout) with the fixed
+4. One call to `/usr/bin/osascript` (through `CommandRunner`, off the main actor, 60 s timeout) with the fixed
    AppleScript `do shell script "/bin/kill -TERM <pid>" with prompt "<fixed text>" with administrator privileges`.
    `<pid>` is printed from a validated positive `Int32`; there is no other variable part.
 5. Outcomes, recorded with `finish`: requested (exit 0), cancelled ("Cancelled. Nothing changed.", AppleScript
@@ -75,6 +75,11 @@ export or notifications.
    can't read shows "Profile names couldn't be read from this output." rather than an empty list.
 3. **Prompt wording.** The password dialog is drawn by macOS for `osascript`; whether it shows AI Switch's fixed
    prompt text on macOS 27 is unverified.
+5. **PID reuse during the prompt (must close before the allowlist lists any helper).** The identity is checked
+   before the prompt and again after it, but if the checked helper exits while the dialog is open and macOS reuses
+   its PID, the signal reaches the new process; if that one exits too, the result reads as a normal request. The
+   60 s timeout narrows the window. Closing it needs an identity check inside the one privileged call (a new fixed
+   template, a separate decision under AGENTS.md); until then admin quit stays off because the allowlist is empty.
 4. **Cancellation detection** relies on AppleScript error -128 ("User canceled") in `osascript` stderr; unverified on
    macOS 27.
 

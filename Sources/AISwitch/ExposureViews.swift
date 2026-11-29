@@ -291,8 +291,7 @@ enum Provenance: Equatable {
     static func of(_ row: ExposureState.Section.Row) -> Provenance {
         if row.readerID.needsUserCheck { return .needsChecking }
         if row.isUnknown { return .unknown }
-        let profile: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker, .privacyRestrictions]
-        return profile.contains(row.readerID) && row.value != "None" ? .profile : .observed
+        return ExposureReaderID.profileSourced.contains(row.readerID) && row.value != "None" ? .profile : .observed
     }
 }
 

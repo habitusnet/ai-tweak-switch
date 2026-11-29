@@ -23,16 +23,17 @@ public enum ConfigurationProfiles {
     public static let maxLength = 200
     static let restrictionsPayload = "com.apple.applicationaccess"
 
-    /// nil when the output isn't the expected shape, so a misread never looks like "no profiles".
+    /// nil when the output isn't the expected shape or any entry can't be read, so a misread or a partial list
+    /// never looks like "no profiles" or like the complete list.
     public static func parse(_ data: Data) -> [ConfigurationProfileSummary]? {
         guard let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
         var found: [ConfigurationProfileSummary] = []
         for owner in root.keys.sorted() {
             guard let list = root[owner] as? [Any] else { return nil }
             let scope: ConfigurationProfileSummary.Scope = owner == "_computerLevel" ? .device : .user
-            for case let profile as [String: Any] in list {
-                guard found.count < maxProfiles else { return found }
-                guard let name = text(profile["ProfileDisplayName"]), let identifier = text(profile["ProfileIdentifier"]) else { continue }
+            for entry in list {
+                guard found.count < maxProfiles, let profile = entry as? [String: Any],
+                      let name = text(profile["ProfileDisplayName"]), let identifier = text(profile["ProfileIdentifier"]) else { return nil }
                 found.append(ConfigurationProfileSummary(
                     displayName: name, organization: text(profile["ProfileOrganization"]), identifier: identifier,
                     installDate: date(profile["ProfileInstallDate"]), scope: scope, restricts: restricted(profile["ProfileItems"])))

@@ -136,8 +136,7 @@ public enum ExposureReport {
         } else if row.isUnknown {
             provenance = "Unknown"
         } else {
-            let profile: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker]
-            provenance = profile.contains(reader) && row.value != "None" ? "Set by a profile" : "Observed"
+            provenance = ExposureReaderID.profileSourced.contains(reader) && row.value != "None" ? "Set by a profile" : "Observed"
         }
         var details: [[Span]] = []
         let answer = input.confirmed?.answer(for: reader)

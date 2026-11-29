@@ -217,7 +217,8 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     /// On `queue`.
     private func arm(_ path: String) {
         sources.removeValue(forKey: path)?.cancel()
-        let fd = open(path, O_EVTONLY | O_NOFOLLOW)
+        // O_NONBLOCK: opening a FIFO with no writer must not block the queue (the main actor reads `states` through it).
+        let fd = open(path, O_EVTONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if fd >= 0 {
             var info = stat()
             guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
@@ -239,7 +240,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         }
         guard errno == ENOENT else { currentStates[path] = .notWatchable; return }
         let parent = (path as NSString).deletingLastPathComponent
-        let dfd = open(parent, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY)
+        let dfd = open(parent, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
         guard dfd >= 0 else { currentStates[path] = .notWatchable; return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.write], queue: queue)
         source.setEventHandler { [weak self] in

@@ -88,6 +88,8 @@ if [[ "$ARCHS" != "arm64" ]]; then
 fi
 for resource in "$BIN_DIR"/*.bundle; do
   [[ -d "$resource" ]] || continue
+  # Test-target resource bundles can linger in the build folder from earlier `swift test` runs; never ship them.
+  case "$(basename "$resource")" in *Tests.bundle) continue ;; esac
   cp -R "$resource" "$STAGED/Contents/Resources/"
 done
 if [[ ! -f "$STAGED/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" &&

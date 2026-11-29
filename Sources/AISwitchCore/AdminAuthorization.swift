@@ -54,8 +54,9 @@ public struct RefusingAdminAuthorizer: AdminAuthorizing {
 /// `osascript` with `do shell script … with administrator privileges`: macOS shows its own password dialog
 /// for this one call and keeps no right for AI Switch afterwards. Runs through `CommandRunner`.
 public struct OsascriptAdminAuthorizer: AdminAuthorizing {
-    /// Long enough for a person to read the dialog and type a password.
-    public static let timeout: TimeInterval = 180
+    /// Long enough for a person to read the dialog and type a password, short enough to keep the window in
+    /// which the checked PID could exit and be reused small.
+    public static let timeout: TimeInterval = 60
     public init() {}
 
     public static func arguments(for command: AdminCommand) -> [String] {
@@ -74,8 +75,10 @@ public struct OsascriptAdminAuthorizer: AdminAuthorizing {
         do {
             let result = try CommandRunner.run("/usr/bin/osascript", Self.arguments(for: command), timeout: Self.timeout)
             return Self.map(status: result.status, output: result.output, error: result.error)
-        } catch {
+        } catch ControlError.message(let text) where text.contains("timed out") {
             return .failed(.timedOut)
+        } catch {
+            return .failed(.other)
         }
     }
 }
@@ -136,6 +139,10 @@ public enum AdminReclaimer {
         guard lookup.identity(target.pid) == saved, lookup.name(target.pid) == target.name else { return .stale }
         switch authorizer.run(command) {
         case .completed:
+            // No process afterwards is the expected result of SIGTERM. Residual race (spec, open gate): if the checked
+            // helper exits during the prompt and its PID is reused by a process the signal then ends, this can't be
+            // told apart from success. It must be closed (an identity check inside the one privileged call) before
+            // `Catalog.adminReclaimable` lists any helper.
             if let now = lookup.identity(target.pid), now != saved { return .replaced }
             return .requested
         case .cancelled: return .cancelled

@@ -13,7 +13,7 @@ Planned as 0.8.0 build 21. Not yet signed, notarized or published; the evidence 
 
 ### Privacy
 
-- The settings map now shows when a configuration profile restricts Dictation, on-device-only dictation, Siri server logging, diagnostics sharing or Spotlight internet results. Only restrictions a profile forces are counted, and a value that can't be read shows as Unknown.
+- The settings map now shows when a configuration profile restricts Dictation, on-device-only dictation, diagnostics sharing or Siri Suggestions in Spotlight. Only restrictions a profile forces are counted, and a value that can't be read shows as Unknown.
 - Export Report… in Privacy (and Export AI Settings Report… in the File menu) saves the settings map as a Markdown or PDF file for an IT admin or a client. The report keeps every caveat and every Unknown reading, your confirmed answers with the macOS build they were given on, and what changed since your last review. It leaves out process details, prompts, account data and paths in your home folder. A preview shows exactly what will be saved, and nothing is uploaded.
 - In Privacy › Device management, Show Profile Names… reads the installed configuration profiles' names, organizations and install dates once, with the administrator password, and shows which restrictions each one sets. The names stay in memory and are never saved or exported.
 

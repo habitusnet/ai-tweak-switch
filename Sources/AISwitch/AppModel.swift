@@ -515,7 +515,7 @@ final class AppModel: ObservableObject {
     var recoveryRecords: [OperationRecord] { records.filter { $0.state.needsRecovery && $0.capability == "siri.preference" } }
     /// Overview offers one prominent action, chosen from the most pressing state.
     var nextStep: NextStep {
-        if !recoveryRecords.isEmpty { return .reviewRecovery }
+        if !recoveryRecords.isEmpty || !routeRecords.isEmpty { return .reviewRecovery }
         if inferencePhase.isWorking { return .activeWork }
         // What changed owns this step's action, so Overview shows no competing next step.
         if exposureReviewPending { return .reviewChanges }
@@ -581,11 +581,18 @@ final class AppModel: ObservableObject {
     static func siriChanges(_ count: Int) -> String { "\(count) Siri \(count == 1 ? "change" : "changes")" }
     /// "1 Siri change can be restored" / "2 Siri changes can be restored".
     static func recoveryLine(_ count: Int) -> String { "\(siriChanges(count)) can be restored" }
+    static func endpointChanges(_ count: Int) -> String { "\(count) endpoint \(count == 1 ? "change" : "changes")" }
+    /// The Overview line for recorded changes: Siri and endpoint changes, each named only when present.
+    static func recoveryLine(siri: Int, routes: Int) -> String {
+        let parts = [siri > 0 ? siriChanges(siri) : nil, routes > 0 ? endpointChanges(routes) : nil].compactMap { $0 }
+        return "\(parts.joined(separator: " and ")) can be restored"
+    }
     /// The quit confirmation; the recovery sentence appears only when a Siri change is still recorded.
-    static func quitAlertText(recoveryCount count: Int) -> String {
+    static func quitAlertText(recoveryCount count: Int, routeCount: Int = 0) -> String {
         let base = "Active work will stop and the model will unload. Unsaved conversations will be lost."
-        guard count > 0 else { return base }
-        return base + " \(siriChanges(count)) \(count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
+        let parts = [count > 0 ? siriChanges(count) : nil, routeCount > 0 ? endpointChanges(routeCount) : nil].compactMap { $0 }
+        guard !parts.isEmpty else { return base }
+        return base + " \(parts.joined(separator: " and ")) \(count + routeCount == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
     }
 
     /// Why Stop is unavailable; nil when it can stop the current work.
@@ -1190,6 +1197,8 @@ final class AppModel: ObservableObject {
     }
 
     func begin(_ record: OperationRecord) async throws {
+        // Nothing new starts after Stop Work and Quit: a check that was already running must not then write.
+        guard !quitting else { throw ControlError.message("AI Switch is quitting, so nothing was changed.") }
         guard canWrite else { throw ControlError.message("New changes require writable recovery history. Monitoring and resource cleanup remain available.") }
         do { applyJournal(try await journal.append(record)) }
         catch { applyJournal(await journal.snapshot()); throw error }
@@ -1845,12 +1854,13 @@ final class AppModel: ObservableObject {
     func requestQuit() {
         guard !quitApproved else { NSApp.terminate(nil); return }
         guard !quitting else { return }
-        if busy || loadedName != nil || !recoveryRecords.isEmpty || !transcript.isEmpty || !prompt.isEmpty {
+        let pendingChanges = recoveryRecords.count + routeRecords.count
+        if busy || loadedName != nil || pendingChanges > 0 || !transcript.isEmpty || !prompt.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Quit AI Switch?"
-            alert.informativeText = Self.quitAlertText(recoveryCount: recoveryRecords.count)
+            alert.informativeText = Self.quitAlertText(recoveryCount: recoveryRecords.count, routeCount: routeRecords.count)
             alert.addButton(withTitle: "Stop Work and Quit"); alert.addButton(withTitle: "Keep Open")
-            if !recoveryRecords.isEmpty { alert.addButton(withTitle: "Review Changes") }
+            if pendingChanges > 0 { alert.addButton(withTitle: "Review Changes") }
             let answer = alert.runModal()
             if answer == .alertThirdButtonReturn { section = .history; openWorkspace?(); return }
             guard answer == .alertFirstButtonReturn else { return }

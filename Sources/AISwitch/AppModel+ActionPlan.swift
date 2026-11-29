@@ -18,6 +18,8 @@ struct ActionPlanSession {
     }
     var phase: Phase = .choosing
     var options: [PlanOption]
+    /// The Siri value offered when the sheet opened, so a later reading can't flip the step the person chose.
+    var siriTarget: Bool? = nil
     var selected: Set<PlanStepID> = []
     var plan: ActionPlan?
     var reviewed: [PlanStepID: PreflightResult] = [:]
@@ -79,7 +81,7 @@ extension AppModel {
 
     func openActionPlan() {
         guard canAct, actionPlan == nil else { return }
-        actionPlan = ActionPlanSession(options: planOptions())
+        actionPlan = ActionPlanSession(options: planOptions(), siriTarget: snapshot?.siri.map { !$0 })
     }
 
     func closeActionPlan() {
@@ -110,10 +112,10 @@ extension AppModel {
 
     /// The adapters for the chosen options, in offered order. Order is a sequencing choice, not a claim of effect:
     /// the Siri change first, then endpoint changes, then same-user helper termination, then administrator quits.
-    func planActions(for selected: Set<PlanStepID>) -> [any PlannableAction] {
+    func planActions(for selected: Set<PlanStepID>, siriTarget: Bool?) -> [any PlannableAction] {
         var actions: [any PlannableAction] = []
-        if selected.contains(SiriPreferenceStep.stepID), let current = snapshot?.siri {
-            actions.append(SiriPreferenceStep(target: !current, read: readSiriPreference, write: writeSiriPreference,
+        if selected.contains(SiriPreferenceStep.stepID), let target = siriTarget {
+            actions.append(SiriPreferenceStep(target: target, read: readSiriPreference, write: writeSiriPreference,
                                               hasUnresolvedChange: { [weak self] in await self?.recoveryRecords.isEmpty == false }))
         }
         if let environment = routeControl {
@@ -155,8 +157,16 @@ extension AppModel {
     /// Orders the chosen steps and runs each one's read-only check. Writes nothing.
     func reviewActionPlan() {
         guard canAct, var session = actionPlan, session.phase == .choosing else { return }
+        let actions = planActions(for: session.selected, siriTarget: session.siriTarget)
+        // A chosen option whose target disappeared (a server stopped, a helper exited) is never dropped silently.
+        let missing = session.selected.subtracting(actions.map(\.id))
+        if !missing.isEmpty {
+            let titles = session.options.filter { missing.contains($0.id) }.map(\.title)
+            session.problem = "No longer available: \(titles.joined(separator: ", ")). Close the plan and open it again to see what can be done now."
+            actionPlan = session; return
+        }
         do {
-            session.plan = try ActionPlan(planActions(for: session.selected))
+            session.plan = try ActionPlan(actions)
         } catch {
             session.problem = error.localizedDescription; actionPlan = session; return
         }
