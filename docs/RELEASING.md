@@ -10,11 +10,16 @@ How official builds are signed, notarized, packaged, and published. Each step th
 | Release notes | Generated from `CHANGELOG.md` by `scripts/release-notes.sh`; `.github/release.yml` groups the merged pull requests by label underneath |
 | Homebrew | Cask `packaging/homebrew/ai-switch.rb`, copied to `Casks/ai-switch.rb` in the public `habitusnet/homebrew-tap` |
 | Download page | `site/download.html` on https://aiswitch.toolman.ch (version, date, SHA-256) |
+| Updater feed | `site/appcast.xml`, served as https://aiswitch.toolman.ch/appcast.xml (the `SUFeedURL` in `build.sh`); written by `scripts/make-appcast.sh` and signed with the owner's EdDSA key |
+
+## Updater key (once, owner only)
+
+The built-in updater (Sparkle 2, from 0.8.0) checks a signed feed and verifies each DMG with an EdDSA key. The owner generates the key pair on the owner's Mac with Sparkle's `generate_keys` (in `.build/artifacts/sparkle/Sparkle/bin/` after `swift package resolve`); the private key stays in the owner's login Keychain and never enters the repository, CI, logs or notes. Only the public key is used by the build: `SPARKLE_PUBLIC_ED_KEY=<base64 public key>`. A Developer ID build refuses to package without it; an ad-hoc build may omit it, and its updater then says updates are unavailable in this build.
 
 ## Steps
 
 1. **Cut.** Every code or resource change increments `CFBundleVersion` in `build.sh`. Rename the `## Unreleased` heading of `CHANGELOG.md` to `## <version> build <n> — <date> (…)`. Run `swift test` and `git diff --check`, and commit.
-2. **Sign.** `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' ./build.sh --no-install`. Check `codesign --verify --strict --deep`, the bundle ID `ch.habitusnet.aiswitch`, the version and build, and `LSMinimumSystemVersion` 27.0. The hardened runtime needs no entitlements.
+2. **Sign.** `SIGNING_IDENTITY='Developer ID Application: Habitusnet Consulting AG (B5A5D69S46)' SPARKLE_PUBLIC_ED_KEY=<public key> ./build.sh --no-install`. `build.sh` embeds `Sparkle.framework` in `Contents/Frameworks` and signs its `Installer.xpc`, `Downloader.xpc`, `Autoupdate` and `Updater.app`, then the framework, then the app, all with the same identity, hardened runtime and timestamp. Check `codesign --verify --strict --deep`, the bundle ID `ch.habitusnet.aiswitch`, the version and build, `LSMinimumSystemVersion` 27.0, and `SUPublicEDKey` and `SUFeedURL` in `Info.plist`. The hardened runtime needs no entitlements.
 3. **Smoke.** `./scripts/smoke.sh` and `./scripts/smoke.sh --quality` against the signed resources.
 4. **Notarize the app.** `NOTARY_PROFILE=<profile> ./scripts/notarize.sh` submits, staples, and assesses the bundle using the stored App Store Connect API key.
 5. **DMG.** `SIGNING_IDENTITY='Developer ID Application: …' NOTARY_PROFILE=<profile> ./scripts/make-dmg.sh` packages the stapled app with an `/Applications` symlink as `build/AI Switch-<CFBundleShortVersionString>.dmg`: UDZO, timestamped signature, waited notarization, stapled and validated ticket, and the final SHA-256. Record the commit, both submission IDs, and the SHA-256.
@@ -28,8 +33,17 @@ How official builds are signed, notarized, packaged, and published. Each step th
 
    A draft's page address changes whenever the draft is edited; get the current one with `gh release view v<version> --json url`.
 7. **Validate the download.** Download the draft's asset in a browser, check the quarantine attribute and that the SHA-256 equals the recorded one, install from Finder, and open it (Gatekeeper first-open, non-translocated path). Then the upgrade over the installed copy.
-8. **Publish.** With owner approval: publish the release (this creates the tag), update `site/download.html` and `README.md`, and merge to `main` (merging publishes the website).
-9. **Homebrew.** `scripts/make-cask.sh "build/AI Switch-<version>.dmg" https://github.com/habitusnet/ai-tweak-switch/releases/download/v<version>/AI.Switch-<version>.dmg`, then `scripts/tests/cask-audit.sh packaging/homebrew/ai-switch.rb`. Commit the cask; with owner approval copy it to the tap. `brew fetch --cask habitusnet/tap/ai-switch` must download the file and pass its checksum. The cask's download needs the repository to be public.
+8. **Appcast.** On the owner's Mac, after the draft's download URL is final:
+
+   ```sh
+   scripts/make-appcast.sh "build/AI Switch-<version>.dmg" \
+     https://github.com/habitusnet/ai-tweak-switch/releases/download/v<version>/AI.Switch-<version>.dmg \
+     --sign-update .build/artifacts/sparkle/Sparkle/bin/sign_update
+   ```
+
+   This adds the release to `site/appcast.xml` (newest first: version, build from `build/AI Switch.app`, length, `sparkle:edSignature`, minimum macOS 27.0, Apple silicon, and a link to the GitHub Release notes), then has `sign_update` sign the feed, both with the Keychain key. To sign the DMG separately, pass `--ed-signature "$(sign_update -p <dmg>)"` instead and run `sign_update site/appcast.xml` afterwards: the app refuses an unsigned feed (`SURequireSignedFeed`). Check that `sign_update --verify site/appcast.xml` succeeds, and commit the feed with the website changes. It goes live with the merge in the next step, never before the release is published, because the feed points at the release's download.
+9. **Publish.** With owner approval: publish the release (this creates the tag), update `site/download.html` and `README.md`, and merge to `main` (merging publishes the website and the appcast).
+10. **Homebrew.** `scripts/make-cask.sh "build/AI Switch-<version>.dmg" https://github.com/habitusnet/ai-tweak-switch/releases/download/v<version>/AI.Switch-<version>.dmg`, then `scripts/tests/cask-audit.sh packaging/homebrew/ai-switch.rb`. Commit the cask; with owner approval copy it to the tap. `brew fetch --cask habitusnet/tap/ai-switch` must download the file and pass its checksum. The cask's download needs the repository to be public.
 
 ## Recovering an interrupted notarization
 
@@ -48,6 +62,8 @@ SIGNING_IDENTITY=x NOTARY_PROFILE=y ./scripts/make-dmg.sh        # same refusal,
 scripts/release-notes.sh --help              # exit 0
 scripts/tests/make-cask-test.sh
 scripts/tests/cask-audit-test.sh
+scripts/tests/make-appcast-test.sh           # fake sign_update; no key, no signing, no network
+scripts/tests/build-updater-test.sh          # build.sh key refusal and Info.plist, with compiler and codesign stubbed
 ```
 
 Both `make-dmg.sh` refusals must leave no `build/dmg-staging` or `build/*.dmg`. Never sign a fixture for these checks.

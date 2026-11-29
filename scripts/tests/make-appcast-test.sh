@@ -1,0 +1,125 @@
+#!/bin/bash
+# Tests for scripts/make-appcast.sh. Plain bash: each case prints "ok <name>" or "FAIL <name>", and the
+# script exits non-zero if any case failed. Fixtures are dummy files and a fake sign_update; no key is
+# generated or read, nothing is signed, and nothing touches the network.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT="$ROOT/scripts/make-appcast.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+FAILED=0
+URL='https://github.com/habitusnet/ai-tweak-switch/releases/download/v0.8.0/AI.Switch-0.8.0.dmg'
+URL2='https://github.com/habitusnet/ai-tweak-switch/releases/download/v0.8.1/AI.Switch-0.8.1.dmg'
+DATE='Sun, 29 Nov 2026 12:00:00 +0000'
+# A syntactically valid signature: base64 of 64 bytes. Not a real signature of anything.
+SIG="$(head -c 64 /dev/zero | tr '\0' 'a' | base64)"
+SIG2="$(head -c 64 /dev/zero | tr '\0' 'b' | base64)"
+
+pass() { echo "ok $1"; }
+fail() { echo "FAIL $1${2:+: $2}"; FAILED=1; }
+
+printf 'fixture dmg' > "$TMP/AI Switch-0.8.0.dmg"
+printf 'fixture dmg 2' > "$TMP/AI Switch-0.8.1.dmg"
+printf 'fixture' > "$TMP/AI Switch.dmg"
+LEN="$(stat -f %z "$TMP/AI Switch-0.8.0.dmg")"
+
+# creates_feed_with_item
+OUT="$TMP/a/appcast.xml"
+if "$SCRIPT" "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --ed-signature "$SIG" --date "$DATE" --out "$OUT" >/dev/null 2>&1 && [ -f "$OUT" ]; then
+  missing=""
+  for want in '<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">' \
+              '<title>AI Switch 0.8.0</title>' "<pubDate>$DATE</pubDate>" \
+              '<sparkle:version>21</sparkle:version>' '<sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>' \
+              '<sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>' \
+              '<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>' \
+              '<sparkle:fullReleaseNotesLink>https://github.com/habitusnet/ai-tweak-switch/releases/tag/v0.8.0</sparkle:fullReleaseNotesLink>' \
+              "<enclosure url=\"$URL\" length=\"$LEN\" type=\"application/octet-stream\" sparkle:edSignature=\"$SIG\"/>"; do
+    grep -qF -- "$want" "$OUT" || missing="$missing [$want]"
+  done
+  xmllint --noout "$OUT" 2>/dev/null || missing="$missing [well-formed]"
+  [ -z "$missing" ] && pass creates_feed_with_item || fail creates_feed_with_item "missing$missing"
+else
+  fail creates_feed_with_item "script failed or wrote nothing"
+fi
+
+# same_input_same_output
+OUT_B="$TMP/b/appcast.xml"
+"$SCRIPT" "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --ed-signature "$SIG" --date "$DATE" --out "$OUT_B" >/dev/null 2>&1
+if [ -f "$OUT" ] && cmp -s "$OUT" "$OUT_B"; then pass same_input_same_output; else fail same_input_same_output; fi
+
+# newer_item_first
+cp "$OUT" "$TMP/before.xml"
+if "$SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" --out "$OUT" >/dev/null 2>&1 \
+   && [ "$(grep -c '<item>' "$OUT")" = 2 ] \
+   && [ "$(grep -n 'sparkle:version>22<' "$OUT" | cut -d: -f1)" -lt "$(grep -n 'sparkle:version>21<' "$OUT" | cut -d: -f1)" ] \
+   && xmllint --noout "$OUT" 2>/dev/null; then
+  pass newer_item_first
+else
+  fail newer_item_first
+fi
+
+# refuses_duplicate_build (and leaves the feed unchanged)
+cp "$OUT" "$TMP/two.xml"
+"$SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" --out "$OUT" >/dev/null 2>&1; got=$?
+if [ "$got" = 1 ] && cmp -s "$OUT" "$TMP/two.xml"; then pass refuses_duplicate_build; else fail refuses_duplicate_build "exit $got"; fi
+
+expect_refusal() { # name, expected exit, args...
+  local name="$1" want="$2"; shift 2
+  local out="$TMP/$name/appcast.xml"
+  "$SCRIPT" "$@" --date "$DATE" --out "$out" >/dev/null 2>&1; local got=$?
+  if [ "$got" = "$want" ] && [ ! -e "$out" ]; then pass "$name"; else fail "$name" "exit $got, file $( [ -e "$out" ] && echo written || echo absent)"; fi
+}
+
+expect_refusal refuses_short_signature 1 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --ed-signature "$(head -c 32 /dev/zero | base64)"
+expect_refusal refuses_garbage_signature 1 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --ed-signature 'not a signature'
+expect_refusal refuses_http_url 1 "$TMP/AI Switch-0.8.0.dmg" "${URL/https/http}" --build 21 --ed-signature "$SIG"
+expect_refusal refuses_ampersand_url 1 "$TMP/AI Switch-0.8.0.dmg" 'https://example.invalid/x?a=1&b=2/AI.Switch-0.8.0.dmg' --build 21 --ed-signature "$SIG"
+expect_refusal refuses_url_for_other_version 1 "$TMP/AI Switch-0.8.0.dmg" "$URL2" --build 21 --ed-signature "$SIG"
+expect_refusal refuses_unversioned_name 1 "$TMP/AI Switch.dmg" 'https://example.invalid/AI.Switch.dmg' --build 21 --ed-signature "$SIG"
+expect_refusal refuses_missing_dmg 1 "$TMP/AI Switch-9.9.9.dmg" 'https://example.invalid/AI.Switch-9.9.9.dmg' --build 21 --ed-signature "$SIG"
+expect_refusal refuses_non_numeric_build 1 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21a --ed-signature "$SIG"
+expect_refusal refuses_http_notes 1 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --ed-signature "$SIG" --notes-url 'http://example.invalid/notes'
+expect_refusal usage_without_signature 2 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21
+expect_refusal usage_with_both_signature_sources 2 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --ed-signature "$SIG" --sign-update /usr/bin/true
+expect_refusal usage_unknown_option 2 "$TMP/AI Switch-0.8.0.dmg" "$URL" --bogus
+
+# fake_sign_update: signs the DMG (-p prints the signature) and then the feed, before it is moved into place
+FAKE="$TMP/bin/sign_update"; LOG="$TMP/sign.log"
+mkdir -p "$TMP/bin"
+cat > "$FAKE" <<FAKE
+#!/bin/bash
+echo "\$*" >> "$LOG"
+if [ "\$1" = "-p" ]; then echo "$SIG"; exit 0; fi
+case "\$1" in *.xml) printf '<!-- sparkle-signatures:\nedSignature: FAKE\nlength: 1\n-->\n' >> "\$1" ;; *) exit 9 ;; esac
+FAKE
+chmod +x "$FAKE"
+OUT_C="$TMP/c/appcast.xml"
+if "$SCRIPT" "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --sign-update "$FAKE" --date "$DATE" --out "$OUT_C" >/dev/null 2>&1 \
+   && grep -qF "sparkle:edSignature=\"$SIG\"" "$OUT_C" && grep -qF 'edSignature: FAKE' "$OUT_C" \
+   && grep -q '^-p .*AI Switch-0.8.0.dmg$' "$LOG" && grep -q 'appcast.xml$' "$LOG"; then
+  pass fake_sign_update
+else
+  fail fake_sign_update
+fi
+
+# old_feed_signature_removed: adding an item strips the stale signature block (it must be signed again)
+if "$SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" --out "$OUT_C" >/dev/null 2>&1 \
+   && ! grep -q 'sparkle-signatures' "$OUT_C" && [ "$(grep -c '<item>' "$OUT_C")" = 2 ] && xmllint --noout "$OUT_C" 2>/dev/null; then
+  pass old_feed_signature_removed
+else
+  fail old_feed_signature_removed
+fi
+
+# failed_feed_signing_writes_nothing
+FAILING="$TMP/bin/failing_sign_update"
+printf '#!/bin/bash\nif [ "$1" = "-p" ]; then echo "%s"; exit 0; fi\nexit 3\n' "$SIG" > "$FAILING"; chmod +x "$FAILING"
+expect_refusal failed_feed_signing_writes_nothing 1 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --sign-update "$FAILING"
+
+# no_network_or_key_generation: the script never fetches, uploads, or generates keys
+if ! grep -Eq '\b(curl|wget|generate_keys|nc|scp|gh)\b' "$SCRIPT"; then pass no_network_or_key_generation; else fail no_network_or_key_generation; fi
+
+# help_exits_zero
+if "$SCRIPT" --help >/dev/null 2>&1; then pass help_exits_zero; else fail help_exits_zero; fi
+
+exit $FAILED

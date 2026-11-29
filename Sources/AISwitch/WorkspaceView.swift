@@ -729,6 +729,7 @@ struct WorkspaceView: View {
 
 struct MenuSummary: View {
     @ObservedObject var model: AppModel
+    var updater: SoftwareUpdater?
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -810,6 +811,7 @@ struct MenuSummary: View {
                         .help("Review recorded operations and recovery options.")
                 }.buttonStyle(.borderless).font(.callout)
             }
+            if let updater { MenuUpdateRow(updater: updater, model: model).buttonStyle(.borderless).font(.callout) }
             Divider()
             HStack {
                 SettingsLink { MenuActionLabel("Settings…") }

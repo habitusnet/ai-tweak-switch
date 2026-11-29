@@ -6,10 +6,12 @@ import UserNotifications
 struct AISwitchApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model: AppModel
+    @StateObject private var updater: SoftwareUpdater
 
     init() {
         let model = AppModel(legacyDefaults: PreferenceMigration.legacyDefaults())
         _model = StateObject(wrappedValue: model)
+        _updater = StateObject(wrappedValue: SoftwareUpdater(blocker: { [weak model] in model?.updateInstallBlocker }))
         // The delegate needs the model before any window appears, so a notification click that launches
         // the app, or arrives while the window is closed, still reaches it.
         AppDelegate.launchModel = model
@@ -25,6 +27,10 @@ struct AISwitchApp: App {
             }
             CommandGroup(replacing: .appInfo) {
                 Button("About AI Switch") { AboutPanel.show() }
+            }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(because: updater.checkDisabledReason)
             }
             CommandGroup(replacing: .newItem) {
                 Button("Save Harness Report…") { model.openWorkspace?(); model.saveHarnessReport() }
@@ -59,11 +65,11 @@ struct AISwitchApp: App {
             }
         }
         Settings {
-            AppSettingsView(model: model)
+            AppSettingsView(model: model, updater: updater)
                 .onAppear { delegate.model = model }
         }
         MenuBarExtra {
-            MenuSummary(model: model)
+            MenuSummary(model: model, updater: updater)
                 .background(WindowReader { model.attachMenuWindow($0) })
                 .onAppear { delegate.model = model }
         } label: {
