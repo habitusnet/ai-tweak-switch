@@ -29,6 +29,8 @@ public struct OperationRecord: Codable, Identifiable, Sendable {
     /// When the outcome was last recorded; nil for records that were never updated, including those written
     /// before this field existed (decoded when present, so older history still loads under journal version 1).
     public var updated: Date?
+    /// Set only for a harness route edit (`RouteEditRecord.capability`): the one key's origins, never file content.
+    public var routeEdit: RouteEditRecord?
 
     public init(capability: String, title: String, original: Bool? = nil, intended: Bool? = nil) {
         id = UUID(); created = Date(); self.capability = capability; self.title = title

@@ -20,7 +20,9 @@ public actor JournalService {
         revision += 1
         store = try OperationJournal(directory: directory)
         if let store, store.canWrite {
-            for record in store.records where record.state.needsRecovery && record.capability != "siri.preference" {
+            // Siri and route edits stay restorable across launches: their restore re-reads the current value first.
+            for record in store.records where record.state.needsRecovery && record.capability != "siri.preference"
+                && record.capability != RouteEditRecord.capability {
                 try store.update(record.id, state: .failed,
                     detail: "Interrupted operation; its outcome was not recorded. The previous app process's power assertions and inference ended. Partial downloads may remain. No action was replayed.")
             }

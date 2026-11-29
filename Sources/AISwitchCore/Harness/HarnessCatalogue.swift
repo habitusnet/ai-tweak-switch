@@ -46,6 +46,8 @@ public struct HarnessEntry: Codable, Sendable, Identifiable {
     public let accountState: AccountStateSpec?
     /// True when the harness is believed to keep its plan only in its credential file, which AI Switch never opens.
     public let planInCredentialFile: Bool?
+    /// Commands the Apps screen copies for the person to run (never run by AI Switch); only sourced ones show.
+    public let commands: [AgentCommand]?
 }
 
 /// Which settings level a route setting belongs to; managed readings are shown first and never merged with user ones.
@@ -56,6 +58,9 @@ public struct RouteSetting: Codable, Sendable, Hashable {
     public let scope: RouteSettingScope
     public let path: String
     public let keyPath: String
+    /// The API the harness speaks through this setting (`anthropic`, `openai`); routing control (R3) offers only servers
+    /// that document it. Nil: not offered.
+    public let api: String?
 }
 
 /// A recognized local model server: process names matched exactly, its default port, and where its model files live.
@@ -66,6 +71,12 @@ public struct LocalServerSpec: Codable, Sendable, Hashable, Identifiable {
     public let defaultPort: Int
     /// The model folder AI Switch reads for cloud-forwarded models; nil when the server has no supported model reader.
     public let modelFolder: String?
+    /// APIs the server's documentation names (`anthropic`, `openai`), matched against a route setting's `api`.
+    public let apis: [String]?
+    /// True while the entry comes from published documentation only, not yet checked on this Mac (routing control spec).
+    public let documentationOnly: Bool?
+    /// Where the documentation says model files live; shown as text, never read.
+    public let documentedModelFolder: String?
 }
 
 public enum TimestampUnit: String, Codable, Sendable { case milliseconds, seconds }

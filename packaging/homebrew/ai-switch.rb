@@ -1,6 +1,6 @@
 cask "ai-switch" do
-  version "0.7.0"
-  sha256 "e293adc76e4e780aae0fd2288ac753adcbdc3b8a00b700a082810b30fd9662b4"
+  version "0.8.0"
+  sha256 "c53c4acbab4247f8dc5449383c8f332548fe12b225271a764b0e43038d13711f"
 
   url "https://github.com/habitusnet/ai-tweak-switch/releases/download/v#{version}/AI.Switch-#{version}.dmg"
   name "AI Switch"
@@ -12,6 +12,7 @@ cask "ai-switch" do
     strategy :github_latest
   end
 
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :golden_gate
 

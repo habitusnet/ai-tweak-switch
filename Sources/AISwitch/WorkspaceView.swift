@@ -131,6 +131,12 @@ struct WorkspaceView: View {
         .sheet(isPresented: Binding(get: { model.guidedReview != nil }, set: { if !$0 { model.closeGuidedReview() } })) {
             GuidedReviewSheet(model: model)
         }
+        .sheet(isPresented: Binding(get: { model.exposureReportDraft != nil }, set: { if !$0 { model.closeExposureReport() } })) {
+            ExposureReportSheet(model: model)
+        }
+        .sheet(isPresented: Binding(get: { model.actionPlan != nil }, set: { if !$0 { model.closeActionPlan() } })) {
+            ActionPlanSheet(model: model).interactiveDismissDisabled(model.actionPlan?.isWorking == true)
+        }
     }
 
     private var heading: some View {
@@ -264,16 +270,18 @@ struct WorkspaceView: View {
 
     private var reclamation: some View {
         block("Request helper reclamation") {
-            Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Administrator termination is unavailable until safe execution-time validation is implemented.")
+            Text("A separate, one-time action. Only the explicit allowlist is eligible; the app cannot tell whether a helper is idle. Helpers owned by macOS need the administrator password, one helper per request.")
             let targets = model.processList.filter { Catalog.reclaimable.contains($0.name) }
             if targets.isEmpty { Text("No eligible catalogued helpers in the current sample.").foregroundStyle(.secondary) }
             ForEach(targets) { target in
                 value(target.name, model.footprint(target))
             }
             Button("Review and Reclaim…") { showReclaim = true }.disabled(because: targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
+            Button("Plan Several Changes…") { model.openActionPlan() }.disabled(because: model.planDisabledReason)
             ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
                 Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }
+            AdminQuitRows(model: model).padding(.top, 6)
             Text("Termination cannot restore a process's prior state. Reduced readings are observations, not proof of a lasting performance or privacy benefit.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -326,6 +334,7 @@ struct WorkspaceView: View {
         VStack(alignment: .leading, spacing: 28) {
             SettingsMapView(model: model)
             GuidedReviewEntry(model: model)
+            ExposureReportEntry(model: model)
             AssetFoldersView(model: model)
             siriControl
             privacyPermissions
@@ -336,6 +345,8 @@ struct WorkspaceView: View {
                                 detail: "Until cleared or the app quits. Local inference uses prepared model files.")
                     DataFlowRow(symbol: "square.and.arrow.down", item: "Saved conversations", destinationSymbol: "doc", destination: "A file you choose",
                                 detail: "Only through Save Conversation.")
+                    DataFlowRow(symbol: "doc.text", item: "AI settings report", destinationSymbol: "doc", destination: "A file you choose",
+                                detail: "Only through Export Report. Readings, caveats and your answers; never uploaded.")
                     DataFlowRow(symbol: "clock.arrow.circlepath", item: "Operation history", destinationSymbol: "internaldrive", destination: "This Mac, 30 days",
                                 detail: "Checked hourly and on launch while recovery storage is writable. Unresolved recovery records are retained.")
                     DataFlowRow(symbol: "arrow.down.circle", item: "Model downloads", destinationSymbol: "network", destination: "Hugging Face and its file hosts",
@@ -600,6 +611,7 @@ struct WorkspaceView: View {
             Divider()
             SplitActions {
                 Button("Preview Diagnostic Export…") { model.previewExport() }
+                Button("Plan Several Changes…") { model.openActionPlan() }.disabled(because: model.planDisabledReason)
             } trailing: {
                 Button("Clear Resolved History…") { showClearHistory = true }
                     .disabled(because: model.mutationDisabledReason ?? (recent.isEmpty ? "There is no resolved history to clear." : nil))
@@ -640,6 +652,7 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Original \(model.status(record.original)), requested \(model.status(record.intended))")
             }
             Text(ModelDescriptor.readableTitle(record.detail)).font(.callout).textSelection(.enabled)
+            if record.routeEdit != nil { RouteEditHistoryView(model: model, record: record) }
             if record.capability == "siri.preference", record.state.needsRecovery {
                 AdaptiveActions {
                     Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)
@@ -716,6 +729,7 @@ struct WorkspaceView: View {
 
 struct MenuSummary: View {
     @ObservedObject var model: AppModel
+    var updater: SoftwareUpdater?
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -797,6 +811,7 @@ struct MenuSummary: View {
                         .help("Review recorded operations and recovery options.")
                 }.buttonStyle(.borderless).font(.callout)
             }
+            if let updater { MenuUpdateRow(updater: updater, model: model).buttonStyle(.borderless).font(.callout) }
             Divider()
             HStack {
                 SettingsLink { MenuActionLabel("Settings…") }

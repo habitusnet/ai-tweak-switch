@@ -46,9 +46,21 @@ Guidance example value: Ollama's API introduction (docs.ollama.com/api/introduct
 
 Codex is not catalogued for routing: its provider URL sits in a named provider's TOML table, which one key path can't express (routing spec D5).
 
+## Agent commands (Apps screen)
+
+The Apps screen shows a catalogued command (`commands` in `Harnesses.json`) only with an `https` source and the date it was read; AI Switch copies it and never runs it.
+- Claude Code, `ollama launch claude`: listed in Ollama's quickstart (`https://docs.ollama.com/quickstart`, read 2026-11-22, the same reading as "Route settings" above). What it changes on disk is not verified.
+- Kept as unsourced candidates, so never shown, until a source is read and recorded here: Claude Code's in-agent `/usage`, `ollama launch codex` and `ollama launch opencode`. No source could be read for them in the 2026-11-29 build (no network access).
+
 ## Local model servers
 
-Ollama, from its FAQ (docs.ollama.com/faq, read 2026-11-22): "Ollama binds 127.0.0.1 port 11434 by default", changed with `OLLAMA_HOST`; models are stored in `~/.ollama/models` on macOS, moved with `OLLAMA_MODELS` (a moved folder is not detected). The manifest and config-blob layout and the `remote_host` field of cloud models were observed on the owner's Mac on 2026-11-21 (Ollama 0.40.16; `kimi-k2.6:cloud`). The process name `ollama` and the runner layout come from the live probe in `docs/VALIDATION.md` (2026-11-22). LM Studio and `mlx_lm.server` are not recognized until evidence from a Mac running them exists.
+Ollama, from its FAQ (docs.ollama.com/faq, read 2026-11-22): "Ollama binds 127.0.0.1 port 11434 by default", changed with `OLLAMA_HOST`; models are stored in `~/.ollama/models` on macOS, moved with `OLLAMA_MODELS` (a moved folder is not detected). The manifest and config-blob layout and the `remote_host` field of cloud models were observed on the owner's Mac on 2026-11-21 (Ollama 0.40.16; `kimi-k2.6:cloud`). The process name `ollama` and the runner layout come from the live probe in `docs/VALIDATION.md` (2026-11-22).
+
+Server APIs (`apis` in `Harnesses.json`, used only by routing control to match a harness's `api`): Ollama's Anthropic base URL is in its API introduction (above); its OpenAI compatibility is documented at docs.ollama.com/api/openai-compatibility (cited, not re-read on 2026-11-29).
+
+LM Studio and `mlx_lm.server` are catalogued with `"documentationOnly": true` (owner decision 2026-11-29, item 8) and every place that names them says "from documentation, not yet checked on this Mac". The pages below were read on 2026-11-29.
+- LM Studio: lmstudio.ai/docs/developer/core/server (read 2026-11-29) lists OpenAI-compatible and Anthropic-compatible endpoints, started from the Developer tab or `lms server start`. lmstudio.ai/docs/developer/anthropic-compat (read 2026-11-29) documents `POST /v1/messages`, uses port 1234 in its examples, and shows Claude Code with `ANTHROPIC_BASE_URL=http://localhost:1234` plus `ANTHROPIC_AUTH_TOKEN=lmstudio` (routing control sets only the base URL; a server with Require Authentication on also needs a token, which AI Switch never writes); downloaded models live in `~/.lmstudio/models` (lmstudio.ai/docs/app/advanced/import-model), shown as text and not read. The process name `LM Studio` is the app bundle's executable name; which LM Studio process holds the listening socket (the app, a helper, or a headless daemon) is **not established**.
+- `mlx_lm.server`: github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md (read 2026-11-29): "a text generation server on port `8080` of the `localhost`", an API "intended to be similar to the OpenAI chat API" (`/v1/chat/completions`, `/v1/models`), and "not recommended for production as it only implements basic security checks". It runs inside the Python interpreter, so its executable name is the interpreter's; AI Switch never reads process arguments, so it is catalogued with no process names and is never listed as listening.
 
 ## Account cache (harness accounts)
 

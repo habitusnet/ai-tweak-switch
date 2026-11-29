@@ -2,7 +2,12 @@
   "version": 1,
   "oneOffRunnerRoots": ["~/.npm/_npx", "~/.bun/install/cache", "~/.cache/uv/archive-v0"],
   "localServers": [
-    {"id": "ollama", "label": "Ollama", "processNames": ["ollama"], "defaultPort": 11434, "modelFolder": "~/.ollama/models"}],
+    {"id": "ollama", "label": "Ollama", "processNames": ["ollama"], "defaultPort": 11434, "modelFolder": "~/.ollama/models",
+     "apis": ["anthropic", "openai"]},
+    {"id": "lmstudio", "label": "LM Studio", "processNames": ["LM Studio"], "defaultPort": 1234, "modelFolder": null,
+     "apis": ["openai", "anthropic"], "documentationOnly": true, "documentedModelFolder": "~/.lmstudio/models"},
+    {"id": "mlx-lm-server", "label": "mlx_lm.server", "processNames": [], "defaultPort": 8080, "modelFolder": null,
+     "apis": ["openai"], "documentationOnly": true}],
   "harnesses": [
     {"id": "claude-code", "label": "Claude Code", "executables": ["claude"], "teamID": "Q6L2SF6YDW",
      "installPlaces": [
@@ -27,7 +32,7 @@
      "publisher": "Anthropic",
      "routeSettings": [
        {"scope": "managed", "path": "/Library/Application Support/ClaudeCode/managed-settings.json", "keyPath": "env.ANTHROPIC_BASE_URL"},
-       {"scope": "user", "path": "~/.claude/settings.json", "keyPath": "env.ANTHROPIC_BASE_URL"}],
+       {"scope": "user", "path": "~/.claude/settings.json", "keyPath": "env.ANTHROPIC_BASE_URL", "api": "anthropic"}],
      "accountState": {
        "path": "~/.claude.json",
        "profile": [
@@ -44,7 +49,14 @@
          {"id": "five_hour", "label": "5-hour window", "utilizationPath": "cachedUsageUtilization.utilization.five_hour.utilization", "resetsAtPath": "cachedUsageUtilization.utilization.five_hour.resets_at"},
          {"id": "seven_day", "label": "7-day window", "utilizationPath": "cachedUsageUtilization.utilization.seven_day.utilization", "resetsAtPath": "cachedUsageUtilization.utilization.seven_day.resets_at"}],
        "profileIdentityPath": "oauthAccount.accountUuid",
-       "usageIdentityPath": "cachedUsageUtilization.accountUuid"}},
+       "usageIdentityPath": "cachedUsageUtilization.accountUuid"},
+     "commands": [
+       {"id": "ollama-launch", "label": "Launch with Ollama", "command": "ollama launch claude", "kind": "shell",
+        "purpose": "Ollama's own command for starting Claude Code with Ollama. What it changes on disk isn't verified.",
+        "requiresServer": "ollama", "sourceURL": "https://docs.ollama.com/quickstart", "sourceRead": "2026-11-22"},
+       {"id": "usage", "label": "Show plan usage", "command": "/usage", "kind": "inAgent",
+        "purpose": "Typed inside Claude Code to show plan usage.",
+        "requiresServer": null, "sourceURL": null, "sourceRead": null}]},
     {"id": "codex-cli", "label": "Codex CLI", "executables": ["codex"], "teamID": "2DC432GLL2",
      "installPlaces": [
        {"method": "homebrew", "pattern": "/opt/homebrew/Caskroom/codex"},
@@ -61,7 +73,11 @@
        {"kind": "settingsHooksAndMCP", "path": "~/.codex/config.toml"},
        {"kind": "settingsHooksAndMCP", "path": "~/.codex/hooks.json"},
        {"kind": "instructions", "path": "~/.codex/AGENTS.md"}],
-     "planInCredentialFile": true},
+     "planInCredentialFile": true,
+     "commands": [
+       {"id": "ollama-launch", "label": "Launch with Ollama", "command": "ollama launch codex", "kind": "shell",
+        "purpose": "Ollama's own command for starting Codex with Ollama.",
+        "requiresServer": "ollama", "sourceURL": null, "sourceRead": null}]},
     {"id": "github-copilot", "label": "GitHub Copilot CLI", "executables": ["copilot"], "teamID": "VEKTX9H2N7",
      "installPlaces": [
        {"method": "homebrew", "pattern": "/opt/homebrew/Caskroom/copilot-cli"},
@@ -128,7 +144,11 @@
        {"kind": "command", "path": "~/.config/opencode/commands"},
        {"kind": "settingsHooksAndMCP", "path": "~/.config/opencode/opencode.json"},
        {"kind": "settingsHooksAndMCP", "path": "~/.config/opencode/config.json"},
-       {"kind": "instructions", "path": "~/.config/opencode/AGENTS.md"}]},
+       {"kind": "instructions", "path": "~/.config/opencode/AGENTS.md"}],
+     "commands": [
+       {"id": "ollama-launch", "label": "Launch with Ollama", "command": "ollama launch opencode", "kind": "shell",
+        "purpose": "Ollama's own command for starting OpenCode with Ollama.",
+        "requiresServer": "ollama", "sourceURL": null, "sourceRead": null}]},
     {"id": "pi-coding-agent", "label": "Pi", "executables": ["pi"], "teamID": null,
      "installPlaces": [{"method": "npmGlobal", "pattern": "*/lib/node_modules/@earendil-works/pi-coding-agent"}],
      "officialSources": [{"method": "npmGlobal", "kind": "npm", "name": "@earendil-works/pi-coding-agent", "redirectHosts": []}],

@@ -204,6 +204,8 @@ struct HarnessesView: View {
                 status
             case .skills:
                 if let result = model.harness { HarnessFlowView(model: model, result: result) } else { notChecked }
+            case .apps:
+                if model.harness != nil { AgentAppsView(model: model, oversight: model.oversight) } else { notChecked }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -243,7 +245,8 @@ struct HarnessesView: View {
     private var paneSwitch: some View {
         Picker("Harnesses pane", selection: $model.harnessPane) {
             ForEach(HarnessPane.allCases) { pane in
-                let n = pane == .copies ? HarnessPresentation.copiesAttention(model.harness) : model.harnessSkillsAttention
+                let n = pane == .copies ? HarnessPresentation.copiesAttention(model.harness)
+                    : pane == .skills ? model.harnessSkillsAttention : 0
                 Text(n > 0 ? "\(pane.rawValue) (\(n))" : pane.rawValue).tag(pane)
             }
         }

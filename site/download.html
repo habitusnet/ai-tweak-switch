@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download: AI Switch</title>
 <meta name="description" content="Requirements, release status and update steps for the AI Switch Technical Preview.">
+<link rel="alternate" type="application/atom+xml" title="AI Switch releases" href="https://github.com/habitusnet/ai-tweak-switch/releases.atom">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -26,9 +27,9 @@
   <h1>Download.</h1>
 
   <div class="status" role="status">
-    <span class="display">Technical Preview 0.7.0</span>
-    <p>Released 28 November 2026. A disk image of about 15&nbsp;MB.</p>
-    <a class="btn" href="https://github.com/habitusnet/ai-tweak-switch/releases/download/v0.7.0/AI.Switch-0.7.0.dmg">Download the Technical Preview</a>
+    <span class="display">Technical Preview 0.8.0</span>
+    <p>Released 29 November 2026. A disk image of about 17&nbsp;MB. <a href="https://github.com/habitusnet/ai-tweak-switch/releases.atom">Watch for new releases</a> with the release feed in any feed reader.</p>
+    <a class="btn" href="https://github.com/habitusnet/ai-tweak-switch/releases/download/v0.8.0/AI.Switch-0.8.0.dmg">Download the Technical Preview</a>
     <p class="cmd">Or install it with Homebrew: <code>brew install --cask habitusnet/tap/ai-switch</code>. Homebrew 7 and later first ask you to trust it: <code>brew trust --cask habitusnet/tap/ai-switch</code></p>
   </div>
 
@@ -42,18 +43,18 @@
 
   <h2 id="verify">Verify this release</h2>
   <dl class="facts">
-    <dt>Version</dt><dd>0.7.0 (build 20)</dd>
-    <dt>Released</dt><dd>28 November 2026</dd>
-    <dt>SHA-256</dt><dd><code>e293adc76e4e780aae0fd2288ac753adcbdc3b8a00b700a082810b30fd9662b4</code><br>Compare it with <code>shasum&nbsp;-a&nbsp;256</code> on the downloaded file before you open it.</dd>
+    <dt>Version</dt><dd>0.8.0 (build 21)</dd>
+    <dt>Released</dt><dd>29 November 2026</dd>
+    <dt>SHA-256</dt><dd><code>c53c4acbab4247f8dc5449383c8f332548fe12b225271a764b0e43038d13711f</code><br>Compare it with <code>shasum&nbsp;-a&nbsp;256</code> on the downloaded file before you open it.</dd>
     <dt>Signature</dt><dd>Builds published here are signed with a Developer ID and notarised by Apple. Download only from this page.</dd>
   </dl>
 
   <h2>Updating</h2>
   <div class="prose">
-    <p>AI Switch doesn’t update itself. To install a newer version:</p>
+    <p>From 0.8.0, AI Switch can update itself: allow update checks in Settings › Updates, then use Check for Updates… in Settings or the menu bar. It asks before every install, and an update waits while a change, a model download or a generation is in progress. Version 0.7.0 can’t update itself. To update by hand:</p>
     <ol>
       <li>Stop any generation in Local AI.</li>
-      <li>Open History and decide any pending Siri change. A pending change is not undone when you quit.</li>
+      <li>Open History and decide any pending Siri or endpoint change. A pending change is not undone when you quit.</li>
       <li>Quit AI Switch, then replace the app. If you installed it with Homebrew, run <code>brew upgrade --cask ai-switch</code> instead.</li>
       <li>Keep the data folder, <code>~/Library/Application Support/AI Switch/</code>. A history file that is incompatible or damaged is refused, never overwritten.</li>
     </ol>

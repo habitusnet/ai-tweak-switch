@@ -1,0 +1,196 @@
+@testable import AISwitch
+@testable import AISwitchCore
+import Foundation
+import XCTest
+
+/// A Siri preference and a signal recorder in memory; no real preference or process is touched.
+private final class PlanSpy: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Bool?
+    private var writeCount = 0
+    private var signalledPIDs: [pid_t] = []
+    init(_ value: Bool?) { stored = value }
+    var value: Bool? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+    var writes: Int { lock.lock(); defer { lock.unlock() }; return writeCount }
+    var signalled: [pid_t] { lock.lock(); defer { lock.unlock() }; return signalledPIDs }
+    private var holding = false
+    var hold: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return holding }
+        set { lock.lock(); holding = newValue; lock.unlock() }
+    }
+    private var inWrite = false
+    var writing: Bool { lock.lock(); defer { lock.unlock() }; return inWrite }
+    /// Runs off the main actor (inside the step's detached write); waits while `hold` is set.
+    func write(_ value: Bool) {
+        lock.lock(); inWrite = true; lock.unlock()
+        while hold { usleep(1_000) }
+        lock.lock(); stored = value; writeCount += 1; inWrite = false; lock.unlock()
+    }
+    func signal(_ targets: [ProcInfo]) -> [ReclaimResult] {
+        lock.lock(); signalledPIDs += targets.map(\.pid); lock.unlock()
+        return targets.map { ReclaimResult(target: $0, outcome: .requested) }
+    }
+}
+
+@MainActor
+final class ActionPlanModelTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    }
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+
+    private func makeModel(_ spy: PlanSpy, helpers: Bool = true, in folder: URL? = nil) -> AppModel {
+        let helper = ProcInfo(pid: 999_999, name: Catalog.reclaimable.sorted().first!, feature: .siri, footprint: nil,
+                              identity: ProcessIdentity(uid: getuid(), startedSeconds: 1, startedMicroseconds: 2))
+        let model = AppModel(journalDirectory: folder ?? directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureSnapshot: { _ in
+                                 SystemSnapshot(date: Date(), processes: helpers ? [helper] : [], siri: spy.value, intelligence: false,
+                                                pressure: .normal, physicalMemory: 0, appFootprint: nil)
+                             },
+                             captureExposure: { _ in
+                                 ExposureState(appleIntelligence: false, siri: spy.value, siriAIBeta: nil, siriAIAppInstalled: false,
+                                               providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [])
+                             },
+                             readSiriPreference: { spy.value },
+                             writeSiriPreference: { spy.write($0) })
+        model.planReclaimSignal = { spy.signal($0) }
+        return model
+    }
+
+    private func wait(_ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(3)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(condition(), "Async operation did not settle")
+    }
+
+    private func ready(_ model: AppModel) async throws {
+        try await wait { model.canWrite }
+        model.refresh()
+        try await wait { model.snapshot != nil && !model.refreshing }
+    }
+
+    func testNoPlanOpensWhileHistoryIsUnwritableOrWorkIsActive() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy)
+        XCTAssertFalse(model.canWrite)
+        model.openActionPlan()
+        XCTAssertNil(model.actionPlan, "No plan before recovery history is writable")
+
+        try await ready(model)
+        model.setSiri(false)  // Holds busy while it records and writes.
+        model.openActionPlan()
+        XCTAssertNil(model.actionPlan, "No plan while other work is active")
+        try await wait { !model.busy && !model.refreshing }
+    }
+
+    func testSiriAndReclaimRunInOrderAndRestoreUndoesOnlySiri() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy)
+        try await ready(model)
+        model.openActionPlan()
+        XCTAssertEqual(model.actionPlan?.options.map(\.unavailableReason), [nil, nil])
+        model.togglePlanStep(HelperReclaimStep.stepID)
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        XCTAssertEqual(model.actionPlan?.plan?.steps.map(\.id), [SiriPreferenceStep.stepID, HelperReclaimStep.stepID])
+        XCTAssertEqual(model.actionPlan?.readyToRun, true)
+        XCTAssertEqual(spy.writes, 0, "Review writes nothing")
+
+        model.runActionPlan()
+        XCTAssertTrue(model.busy)
+        model.openActionPlan(); model.closeActionPlan()
+        XCTAssertNotNil(model.actionPlan, "A running plan can't be closed")
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.completed))
+        XCTAssertEqual(spy.value, false)
+        XCTAssertEqual(spy.signalled, [999_999])
+        XCTAssertEqual(model.records.map(\.capability), ["siri.preference", "helpers.reclaim"])
+        XCTAssertEqual(model.records.map(\.state), [.applied, .completed])
+        XCTAssertTrue(model.records[0].detail.hasPrefix("Plan step 1 of 2."))
+        XCTAssertEqual(model.actionPlan?.canRestore, true)
+
+        model.restoreActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(model.actionPlan?.phase, .restoreFinished(.completed))
+        XCTAssertEqual(spy.value, true)
+        XCTAssertEqual(spy.signalled, [999_999], "Termination is never repeated or undone")
+        XCTAssertEqual(model.records.map(\.state), [.restored, .completed])
+        XCTAssertEqual(model.records.count, 2, "Restore updates the existing record")
+        model.closeActionPlan()
+        XCTAssertNil(model.actionPlan)
+    }
+
+    func testValueChangedAfterReviewStopsThePlanWithoutWriting() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy)
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.togglePlanStep(HelperReclaimStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        spy.value = false  // Changed in System Settings after the review.
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.blocked(SiriPreferenceStep.stepID)))
+        XCTAssertEqual(spy.writes, 0)
+        XCTAssertEqual(spy.signalled, [], "A later step never runs after a stop")
+        XCTAssertTrue(model.records.isEmpty)
+        XCTAssertEqual(model.actionPlan?.canRestore, false)
+    }
+
+    func testStopDuringAStepFinishesItThenRunsNoMore() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy)
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.togglePlanStep(HelperReclaimStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        spy.hold = true
+        model.runActionPlan()
+        try await wait { spy.writing }
+        model.stopActionPlan()
+        spy.hold = false
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.cancelled))
+        XCTAssertEqual(model.records.map(\.state), [.applied], "The step in progress records its outcome")
+        XCTAssertEqual(spy.signalled, [])
+        XCTAssertEqual(model.actionPlan?.canRestore, true)
+    }
+
+    func testUnavailableOptionsCantBeChosenAndBlockedChecksKeepRunDisabled() async throws {
+        let spy = PlanSpy(nil)
+        let model = makeModel(spy, helpers: false)
+        try await ready(model)
+        model.openActionPlan()
+        XCTAssertNotNil(model.actionPlan?.options.first?.unavailableReason)
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.togglePlanStep(HelperReclaimStep.stepID)
+        XCTAssertEqual(model.actionPlan?.selected, [])
+
+        // An option chosen while available whose check then fails keeps Run disabled.
+        // A second journal directory: the first model holds this one's writer lock.
+        let otherDirectory = directory.appendingPathComponent("other", isDirectory: true)
+        let other = makeModel(PlanSpy(true), helpers: true, in: otherDirectory)
+        try await ready(other)
+        other.openActionPlan()
+        other.togglePlanStep(HelperReclaimStep.stepID)
+        other.actionPlan?.plan = nil
+        let blocked = HelperReclaimStep(dependencies: [], sample: { [] }, signal: { _ in XCTFail(); return [] })
+        other.actionPlan?.plan = try ActionPlan([blocked])
+        other.actionPlan?.reviewed = [blocked.id: await blocked.preflight()]
+        other.actionPlan?.phase = .reviewed
+        XCTAssertEqual(other.actionPlan?.readyToRun, false)
+        other.runActionPlan()
+        XCTAssertFalse(other.busy)
+    }
+}

@@ -164,6 +164,9 @@ final class DisabledReasonTests: XCTestCase {
         XCTAssertFalse(AppModel.quitAlertText(recoveryCount: 0).contains("Siri"))
         XCTAssertTrue(AppModel.quitAlertText(recoveryCount: 1).hasSuffix("1 Siri change remains recorded for recovery; quitting does not restore them."))
         XCTAssertTrue(AppModel.quitAlertText(recoveryCount: 2).contains("2 Siri changes remain recorded"))
+        XCTAssertTrue(AppModel.quitAlertText(recoveryCount: 0, routeCount: 1).hasSuffix("1 endpoint change remains recorded for recovery; quitting does not restore them."))
+        XCTAssertTrue(AppModel.quitAlertText(recoveryCount: 1, routeCount: 1).contains("1 Siri change and 1 endpoint change remain recorded"))
+        XCTAssertEqual(AppModel.recoveryLine(siri: 0, routes: 2), "2 endpoint changes can be restored")
     }
 
     func testIdleControlsSayWhyTheyAreUnavailable() async throws {

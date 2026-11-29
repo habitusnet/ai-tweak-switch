@@ -51,7 +51,7 @@ enum HarnessAttention: Equatable {
 
 /// The two panes of Harnesses. Remembered for the session only.
 enum HarnessPane: String, CaseIterable, Identifiable {
-    case copies = "Copies", skills = "Skills & agents"
+    case copies = "Copies", skills = "Skills & agents", apps = "Apps"
     var id: String { rawValue }
 }
 
@@ -213,7 +213,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var messageSeverity: MessageSeverity = .info
-    private var pendingSeverity: MessageSeverity?
+    var pendingSeverity: MessageSeverity?
     /// Set when identical message text must still announce again, such as consecutive saved answers.
     private var forceAnnouncement = false
     @Published private(set) var records: [OperationRecord] = []
@@ -266,6 +266,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var savedPresets: [GenerationPreset] = []
     @Published private(set) var releaseReadings: (before: ResourceObservation, after: ResourceObservation)?
     @Published private(set) var reclaimResults: [ReclaimResult] = []
+    /// One-shot administrator actions (admin quit, profile names); see AdminActions.swift.
+    let admin: AdminActions
     @Published var selectedModelID = ModelDescriptor.catalog.first?.id ?? ""
     @Published var settings = InferenceSettings()
     @Published var prompt = ""
@@ -282,20 +284,26 @@ final class AppModel: ObservableObject {
     @Published private(set) var libraryRoot: URL
     @Published private(set) var canWrite = false
     @Published var exportPreview: String?
+    /// The exposure report being previewed; set by `openExposureReport()` (AppModel+ExposureReport.swift).
+    @Published var exposureReportDraft: ExposureReportDraft?
+    /// The macOS build as the answers see it, for the exposure report.
+    var exposureReportOSBuild: String? { osBuild() }
+    /// Reports an exposure report save outcome through the shared status line.
+    func exposureReportStatus(_ text: String, succeeded: Bool) { pendingSeverity = succeeded ? .success : .failure; message = text }
     private let journal: JournalService
     private let defaults: UserDefaults
     private let automaticMonitoring: Bool
     private let registerLoginItem: @Sendable (Bool) async throws -> Void
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
-    private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
+    let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
     private let osBuild: @Sendable () -> String?
     /// Writes confirmed answers off the main actor; tests gate the write or fail it after the content stage.
     private let saveConfirmedSettings: @Sendable (ConfirmedSettings, URL) throws -> Void
     /// When set, status announcements go here even with monitoring off (tests); otherwise VoiceOver posts.
     private let announcementSink: ((String, MessageSeverity) -> Void)?
-    private let readSiriPreference: @Sendable () -> Bool?
-    private let writeSiriPreference: @Sendable (Bool) throws -> Void
+    let readSiriPreference: @Sendable () -> Bool?
+    let writeSiriPreference: @Sendable (Bool) throws -> Void
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -319,12 +327,16 @@ final class AppModel: ObservableObject {
     private let runtime: any InferenceRuntime
     private let assertion = WorkloadAssertion()
     private var task: Task<Void, Never>?
+    /// Where routing control (R3) reads and writes; nil in an isolated model unless a test sets it (AppModel+RouteControl).
+    lazy var routeControl: RouteControlEnvironment? = automaticMonitoring ? .live : nil
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var lastPrompt = ""
     private var notificationPending = false
     private var quitting = false
     private var harnessServiceOverride: HarnessService?
+    /// Per-agent oversight for the Apps pane (`AgentAppsModel.swift`).
+    let oversight: OversightController
     private lazy var harnessService: HarnessService = harnessServiceOverride ?? HarnessService(
         catalogue: (try? HarnessCatalogue.bundled()) ?? HarnessCatalogue(version: 0, oneOffRunnerRoots: [], harnesses: []),
         home: FileManager.default.homeDirectoryForCurrentUser,
@@ -354,8 +366,14 @@ final class AppModel: ObservableObject {
          writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) },
          harnessService: HarnessService? = nil,
          readRouting: (@Sendable () -> RoutingSnapshot)? = nil,
-         readAccounts: (@Sendable () -> AccountSnapshot)? = nil) {
+         readAccounts: (@Sendable () -> AccountSnapshot)? = nil,
+         adminActions: AdminActions? = nil,
+         makeOversightWatcher: OversightController.MakeWatcher? = nil) {
         harnessServiceOverride = harnessService
+        // An isolated model never asks macOS for the administrator password unless a test injects an authorizer.
+        admin = adminActions ?? AdminActions(authorizer: automaticMonitoring ? OsascriptAdminAuthorizer() : RefusingAdminAuthorizer())
+        oversight = OversightController(defaults: defaults,
+                                        makeWatcher: makeOversightWatcher ?? (automaticMonitoring ? OversightController.liveWatcher : nil))
         // An isolated model (automaticMonitoring off) never reads the home folder unless a test injects a reader.
         self.readRouting = readRouting ?? (automaticMonitoring ? Self.liveRouting : Self.noRouting)
         self.readAccounts = readAccounts ?? (automaticMonitoring ? Self.liveAccounts : Self.noAccounts)
@@ -403,6 +421,7 @@ final class AppModel: ObservableObject {
                 pendingSeverity = .warning; message = recoveryStatus
             }
         }
+        connectOversight()
         guard automaticMonitoring else { return }
         refresh()
         refreshPermissions()
@@ -496,7 +515,7 @@ final class AppModel: ObservableObject {
     var recoveryRecords: [OperationRecord] { records.filter { $0.state.needsRecovery && $0.capability == "siri.preference" } }
     /// Overview offers one prominent action, chosen from the most pressing state.
     var nextStep: NextStep {
-        if !recoveryRecords.isEmpty { return .reviewRecovery }
+        if !recoveryRecords.isEmpty || !routeRecords.isEmpty { return .reviewRecovery }
         if inferencePhase.isWorking { return .activeWork }
         // What changed owns this step's action, so Overview shows no competing next step.
         if exposureReviewPending { return .reviewChanges }
@@ -562,11 +581,18 @@ final class AppModel: ObservableObject {
     static func siriChanges(_ count: Int) -> String { "\(count) Siri \(count == 1 ? "change" : "changes")" }
     /// "1 Siri change can be restored" / "2 Siri changes can be restored".
     static func recoveryLine(_ count: Int) -> String { "\(siriChanges(count)) can be restored" }
+    static func endpointChanges(_ count: Int) -> String { "\(count) endpoint \(count == 1 ? "change" : "changes")" }
+    /// The Overview line for recorded changes: Siri and endpoint changes, each named only when present.
+    static func recoveryLine(siri: Int, routes: Int) -> String {
+        let parts = [siri > 0 ? siriChanges(siri) : nil, routes > 0 ? endpointChanges(routes) : nil].compactMap { $0 }
+        return "\(parts.joined(separator: " and ")) can be restored"
+    }
     /// The quit confirmation; the recovery sentence appears only when a Siri change is still recorded.
-    static func quitAlertText(recoveryCount count: Int) -> String {
+    static func quitAlertText(recoveryCount count: Int, routeCount: Int = 0) -> String {
         let base = "Active work will stop and the model will unload. Unsaved conversations will be lost."
-        guard count > 0 else { return base }
-        return base + " \(siriChanges(count)) \(count == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
+        let parts = [count > 0 ? siriChanges(count) : nil, routeCount > 0 ? endpointChanges(routeCount) : nil].compactMap { $0 }
+        guard !parts.isEmpty else { return base }
+        return base + " \(parts.joined(separator: " and ")) \(count + routeCount == 1 ? "remains" : "remain") recorded for recovery; quitting does not restore them."
     }
 
     /// Why Stop is unavailable; nil when it can stop the current work.
@@ -1170,18 +1196,26 @@ final class AppModel: ObservableObject {
         } catch { pendingSeverity = .failure; message = "Could not schedule the notification: \(error.localizedDescription)"; return false }
     }
 
-    private func begin(_ record: OperationRecord) async throws {
+    func begin(_ record: OperationRecord) async throws {
+        // Nothing new starts after Stop Work and Quit: a check that was already running must not then write.
+        guard !quitting else { throw ControlError.message("AI Switch is quitting, so nothing was changed.") }
         guard canWrite else { throw ControlError.message("New changes require writable recovery history. Monitoring and resource cleanup remain available.") }
         do { applyJournal(try await journal.append(record)) }
         catch { applyJournal(await journal.snapshot()); throw error }
     }
-    private func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
+    func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
         do { applyJournal(try await journal.update(record.id, state: state, detail: detail)) }
         catch {
             applyJournal(await journal.snapshot())
             recoveryStatus = "Recovery history could not record the result. New changes are disabled; Unload and Clear remain available when work settles. \(error.localizedDescription)"
             pendingSeverity = .warning; message = recoveryStatus
         }
+    }
+
+    /// Runs one mutation defined in an extension file: busy while it runs, then a refresh, like `setSiri`.
+    func runMutation(_ work: @escaping @MainActor () async -> Void) {
+        busy = true
+        task = Task { await work(); busy = false; refresh() }
     }
 
     func setSiri(_ value: Bool) {
@@ -1438,6 +1472,17 @@ final class AppModel: ObservableObject {
         guard busy, inferencePhase.canStop else { return }
         task?.cancel(); inferencePhase = .stopping; message = "Stop requested. Waiting for active work to settle…"
     }
+
+    // MARK: Several actions together (AppModel+ActionPlan.swift). The plan is ephemeral; only step records persist.
+    @Published var actionPlan: ActionPlanSession?
+    /// Tests replace the signal so no real process is ever signalled; the app uses the one reclamation path.
+    var planReclaimSignal: @Sendable ([ProcInfo]) -> [ReclaimResult] = { ProcessProbe.reclaim($0) }
+    /// Runs plan work on the shared task with `busy` held, so quitting cancels and awaits it like other work.
+    func runPlanWork(_ work: @escaping @MainActor () async -> Void) {
+        busy = true
+        task = Task { await work(); busy = false; refresh() }
+    }
+    func cancelPlanWork() { if busy, actionPlan?.isWorking == true { task?.cancel() } }
 
     private func receiveProgress(_ value: Double, detail: String) { progress = value; progressDetail = detail }
     private func receive(_ event: InferenceEvent) {
@@ -1809,12 +1854,13 @@ final class AppModel: ObservableObject {
     func requestQuit() {
         guard !quitApproved else { NSApp.terminate(nil); return }
         guard !quitting else { return }
-        if busy || loadedName != nil || !recoveryRecords.isEmpty || !transcript.isEmpty || !prompt.isEmpty {
+        let pendingChanges = recoveryRecords.count + routeRecords.count
+        if busy || loadedName != nil || pendingChanges > 0 || !transcript.isEmpty || !prompt.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Quit AI Switch?"
-            alert.informativeText = Self.quitAlertText(recoveryCount: recoveryRecords.count)
+            alert.informativeText = Self.quitAlertText(recoveryCount: recoveryRecords.count, routeCount: routeRecords.count)
             alert.addButton(withTitle: "Stop Work and Quit"); alert.addButton(withTitle: "Keep Open")
-            if !recoveryRecords.isEmpty { alert.addButton(withTitle: "Review Changes") }
+            if pendingChanges > 0 { alert.addButton(withTitle: "Review Changes") }
             let answer = alert.runModal()
             if answer == .alertThirdButtonReturn { section = .history; openWorkspace?(); return }
             guard answer == .alertFirstButtonReturn else { return }
@@ -1829,6 +1875,23 @@ final class AppModel: ObservableObject {
             await runtime.unload()
             do { try assertion.stop() } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false; return }
             quitApproved = true; NSApp.terminate(nil)
+        }
+    }
+}
+
+extension AppModel {
+    /// Bridge for feature files: runs one recorded action. The record is begun in the journal before `work`
+    /// starts and finished with its outcome; `busy` covers the whole action, and quitting waits for it.
+    func runRecorded(_ record: OperationRecord, progress: String,
+                     work: @escaping @MainActor () async -> (state: OperationRecord.State, detail: String, severity: MessageSeverity)) {
+        guard canAct else { return }
+        busy = true; message = progress
+        task = Task {
+            do { try await begin(record) } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; return }
+            let outcome = await work()
+            pendingSeverity = outcome.severity; message = outcome.detail
+            await finish(record, state: outcome.state, detail: outcome.detail)
+            busy = false; refresh()
         }
     }
 }

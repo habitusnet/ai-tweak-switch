@@ -29,6 +29,7 @@ The native design system in `DESIGN.md` is unchanged. A segmented **Standard | A
 | Apps hidden from Siri suggestions | `com.apple.suggestions` → `AppCanShowSiriSuggestionsBlacklist` | Readable (empty on owner's Mac) |
 | Features blocked by a configuration profile | `com.apple.applicationaccess` restriction keys, counted only when forced to `false` | Shipped (documented keys; none forced on owner's Mac) |
 | Per-app App Access and data categories | Unknown store | Research spike |
+| Privacy restrictions set by a profile (0.8) | `com.apple.applicationaccess` → `allowDictation`, `forceOnDeviceOnlyDictation`, `allowDiagnosticSubmission`, `allowSpotlightInternetResults`, counted only when forced in their restricting direction | Implemented in 0.8; each key cited in Apple's schema (dictation keys deprecated in 26.4) and present in macOS 27.2.1's restrictions handler (see "Privacy restriction keys") |
 | Siri data-sharing opt-in history | `com.apple.assistant.backedup` → `SiriDataSharingOpt-InStatusHistory` | Key observed; meaning to confirm |
 | Deep links to Siri, App Access, Apple Intelligence panes | `x-apple.systempreferences` URLs | To verify on macOS 27 |
 
@@ -55,6 +56,31 @@ Prompted by [RemoveMacAI](https://github.com/omlahore/RemoveMacAI), which blocks
 - **Owner's Mac (macOS 27.0.1):** every key reads unset and unforced, and RemoveMacAI's marker domain `io.github.omlahore.removemacai` is absent. That the deprecated keys still take effect on macOS 27 is inferred from RemoveMacAI's documentation and was not tested here.
 - **Not adopted:** model deletion through the private framework, writing the download-server override, and any profile installation.
 - **Detection only (build 12):** a forced `DownloadServerBaseURLOverride-<asset type>` key in `com.apple.MobileAsset` reads as "Download server set by a profile", and a forced `installed = true` in RemoveMacAI's own `io.github.omlahore.removemacai` domain reads as "RemoveMacAI marker found". Both keys come from RemoveMacAI's `Profile.swift` (commit `a5cee3a`, read 2026-10-23). Override keys are derived from the asset folders on disk, and only whether a key is forced is read, never its value. The marker names the tool's profile; it doesn't prove who installed it. Neither was forced on the owner's Mac on 2026-10-23.
+
+## Privacy restriction keys (0.8, 2026-11-29)
+
+Scope: the owner's 2026-11-29 decision, item 3 (new read-only readers with sourced evidence). Spec: `docs/superpowers/specs/2026-11-29-more-macos-settings.md`.
+
+- **Reader:** `privacyRestrictions` ("Privacy restrictions set by a profile"), in Apple features next to the twelve Apple Intelligence keys, pane Device Management, no direct link. It is kept apart from `profileRestrictions` so the two key lists and their evidence stay separate.
+- **Keys and direction:** `allowDictation` → "Dictation", `allowDiagnosticSubmission` → "Diagnostics sharing", and `allowSpotlightInternetResults` → "Siri Suggestions in Spotlight" (Apple's title: "Allow Siri suggestions") count when forced to `false`; `forceOnDeviceOnlyDictation` → "Dictation on this Mac only" counts when forced to `true`. Labels follow Apple's titles; they claim no effect.
+- **Reading:** same rule as the twelve keys. Only `CFPreferencesAppValueIsForced` values count; a forced value that isn't a Boolean makes the whole reading Unknown; nothing forced reads None.
+- **Evidence:** each key string is present in `/System/Library/CoreServices/ManagedClient.app/Contents/PlugIns/RestrictionsPlugin.profileDomainPlugin` on macOS 27.2.1 (26B131), checked with `strings` on 2026-11-29; all twelve existing keys appear there too. That shows macOS's restrictions handler knows the keys. It does not show what each one does on macOS 27, Apple's published schema (github.com/apple/device-management, branch `release`, `mdm/profiles/com.apple.applicationaccess.yaml`, read 2026-11-29) lists each key for macOS: `allowDictation` (macOS 10.13, deprecated 26.4), `forceOnDeviceOnlyDictation` (14.0, deprecated 26.4; Apple points to the declarative `com.apple.configuration.intelligence.settings`), `allowDiagnosticSubmission` (10.13) and `allowSpotlightInternetResults` (10.11, titled "Allow Siri suggestions"). `allowSiriServerLogging`, in the first draft, is not in the schema and was dropped.
+- **Not adopted from the same handler:** `allowApplePersonalizedAdvertising`, `allowDefinitionLookup`, `allowCallRecording`, `forceAssistantProfanityFilter`, `allowCloudPrivateRelay`, and the rest, as not AI exposure or not a reach limit.
+- **Owner's Mac:** not probed for this change; no reading of these keys on a real Mac is recorded yet.
+
+## Candidates not built (0.8 open gates)
+
+Each needs a read on a Mac (with the owner) or a documentation source before it can become a reader; until then the map keeps its existing Needs checking rows and generic pane guidance.
+
+| Candidate | Possible source | Why not built |
+|---|---|---|
+| Siri AI enabled | `com.apple.siri.generativeassistantsettings` `isEnabled` | Still waits for the owner to flip the toggle and see the value follow (coverage table row 4) |
+| Siri Suggestions in Spotlight / search | `com.apple.Spotlight` or `com.apple.lookup.shared` keys | Undocumented, and Spotlight settings changed in macOS 26; never observed on macOS 27 |
+| Share Mac Analytics | `/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist` `AutoSubmit` | Known from third-party hardening guides, not Apple documentation; format and permissions on macOS 27 unverified |
+| Writing Tools, Image Playground, Genmoji, Mail/Safari summaries as user settings | none found (coverage table rows 12–15) | Still Needs checking; only profile restrictions are readable |
+| Declarative Intelligence settings | `com.apple.configuration.intelligence.settings` | Unknown whether its state is readable through preferences |
+| A second writable control | — | No documented preference with readback found; Siri stays the only OS write |
+| Pane links beyond Apple Intelligence & Siri | `x-apple.systempreferences` URLs | Unverified on macOS 27; rows keep path text and open System Settings |
 
 ## What changed
 

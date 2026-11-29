@@ -200,7 +200,7 @@ final class ExposureMapTests: XCTestCase {
         XCTAssertNil(loaded.uid)
         XCTAssertEqual(loaded.readers, Self.version1Readers, "Every reader build 11 had is compared")
         XCTAssertEqual(ExposureChange.between(loaded, current: fixtureState.rows), [], "The upgrade adds nothing")
-        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [.dictation, .siriDataSharing, .downloadOverrides, .removeMacAIMarker],
+        XCTAssertEqual(ExposureChange.uncompared(loaded, current: fixtureState.rows), [.dictation, .siriDataSharing, .downloadOverrides, .removeMacAIMarker, .privacyRestrictions],
                        "Readers added since build 11 wait for a review; settings AI Switch can't read never do")
 
         // Mark as Reviewed rewrites it as version 2 with the build and the readers.

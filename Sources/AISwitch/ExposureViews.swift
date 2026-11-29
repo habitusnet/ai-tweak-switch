@@ -256,6 +256,12 @@ struct ProfileRestrictions: View {
             ExposureRow(label: "RemoveMacAI marker", value: found ? "Found" : "Unknown", changed: changed.contains("RemoveMacAI marker"),
                         provenance: found ? .profile : .unknown)
         }
+        // Privacy keys a profile forces (0.8): shown when found or Unknown; None stays in Privacy.
+        if showsRows, exposure.privacyRestrictions != [] {
+            let label = "Privacy restrictions set by a profile"
+            ExposureRow(label: label, value: exposure.privacyRestrictions?.joined(separator: ", ") ?? "Unknown",
+                        changed: changed.contains(label), provenance: exposure.privacyRestrictions == nil ? .unknown : .profile)
+        }
     }
 }
 
@@ -285,8 +291,7 @@ enum Provenance: Equatable {
     static func of(_ row: ExposureState.Section.Row) -> Provenance {
         if row.readerID.needsUserCheck { return .needsChecking }
         if row.isUnknown { return .unknown }
-        let profile: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker]
-        return profile.contains(row.readerID) && row.value != "None" ? .profile : .observed
+        return ExposureReaderID.profileSourced.contains(row.readerID) && row.value != "None" ? .profile : .observed
     }
 }
 
@@ -1021,6 +1026,10 @@ struct SettingsMapView: View {
                     let label = "Download server set by a profile"
                     SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
                 }
+                if exposure.privacyRestrictions?.isEmpty == true {
+                    let label = "Privacy restrictions set by a profile"
+                    SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
+                }
                 if exposure.removeMacAIMarker == false {
                     let label = "RemoveMacAI marker"
                     SettingRow(label: label, value: "None", provenance: .observed, changed: changed.contains(label))
@@ -1028,6 +1037,7 @@ struct SettingsMapView: View {
                     Text("The marker names RemoveMacAI's own profile; it doesn't show who installed it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                ProfileNamesPanel(model: model)
             } else {
                 ForEach(rows, id: \.label) { row in
                     Self.settingRow(for: row, in: model, changed: changed.contains(row.label),

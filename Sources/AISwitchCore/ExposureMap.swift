@@ -38,6 +38,9 @@ public struct ExposureState: Codable, Equatable, Sendable {
     /// RemoveMacAI's own forced marker. It names the tool's profile; it doesn't prove who installed it.
     /// nil when the marker is forced but its value isn't a Boolean.
     public var removeMacAIMarker: Bool?
+    /// Privacy keys a profile forces in their restricting direction (`ExposureReader.privacyRestrictionKeys`);
+    /// empty when none is observed, nil when a forced value can't be read.
+    public var privacyRestrictions: [String]? = []
 
     public init(appleIntelligence: Bool?, siri: Bool?, siriAIBeta: String?, siriAIAppInstalled: Bool,
                 providers: [Provider]?, siriDataReach: [String], hiddenFromSiriSuggestions: [String]?,
@@ -83,6 +86,8 @@ public struct ExposureState: Codable, Equatable, Sendable {
             Row(readerID: .downloadOverrides, label: "Download server set by a profile",
                 value: downloadOverrides.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
             Row(readerID: .removeMacAIMarker, label: "RemoveMacAI marker", value: removeMacAIMarker.map { $0 ? "Found" : "None" } ?? "Unknown", nested: false),
+            Row(readerID: .privacyRestrictions, label: "Privacy restrictions set by a profile",
+                value: privacyRestrictions.map { $0.isEmpty ? "None" : $0.joined(separator: ", ") } ?? "Unknown", nested: false),
         ]
         var outside = [Row(readerID: .providers, label: "Outside AI providers",
                            value: providers.map { $0.isEmpty ? "None" : $0.map(\.name).joined(separator: ", ") } ?? "Unknown", nested: false)]
@@ -139,6 +144,7 @@ public struct ExposureState: Codable, Equatable, Sendable {
 public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
     case appleIntelligence, siriAIBeta, profileRestrictions, providers, siri, siriActions, hiddenFromSuggestions
     case dictation, siriDataSharing, assetFolders, downloadOverrides, removeMacAIMarker
+    case privacyRestrictions
     // Settings stored where AI Switch can't read them (app containers, Screen Time, Full Disk Access);
     // see docs/designs/ai-settings-coverage.md.
     case notificationSummaries, mailSummaries, safariSummaries, writingTools, imageCreation, intelligenceReport, appAccess
@@ -170,7 +176,7 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
         case .intelligenceReport: .privacy
         case .mailSummaries: .mail
         case .safariSummaries: .safari
-        case .profileRestrictions, .downloadOverrides, .removeMacAIMarker: .deviceManagement
+        case .profileRestrictions, .downloadOverrides, .removeMacAIMarker, .privacyRestrictions: .deviceManagement
         case .assetFolders: nil
         }
     }
@@ -191,6 +197,7 @@ public enum ExposureReaderID: String, Codable, CaseIterable, Sendable {
         case .profileRestrictions: "com.apple.applicationaccess › 12 restriction keys, forced values only"
         case .downloadOverrides: "com.apple.MobileAsset › DownloadServerBaseURLOverride-<asset type>, forced only"
         case .removeMacAIMarker: "io.github.omlahore.removemacai › installed, forced only"
+        case .privacyRestrictions: "com.apple.applicationaccess › 4 privacy restriction keys, forced values only"
         default: nil
         }
     }
@@ -312,7 +319,7 @@ public enum ExposureReader {
     public static func capture(siri: Bool?, appleIntelligence: Bool?) -> ExposureState {
         let installed = (try? FileManager.default.contentsOfDirectory(atPath: extensionsPath)) ?? []
         let folders = assetFolders()
-        return ExposureState(
+        var state = ExposureState(
             appleIntelligence: appleIntelligence, siri: siri,
             siriAIBeta: (value(siriAIFeatureKey, in: waitlistDomain) as? Data).flatMap { betaStatus(waitlist: $0) },
             siriAIAppInstalled: FileManager.default.fileExists(atPath: siriAIAppPath),
@@ -339,6 +346,8 @@ public enum ExposureReader {
                 return removeMacAIMarker(isForced: CFPreferencesAppValueIsForced("installed" as CFString, id),
                                          value: CFPreferencesCopyAppValue("installed" as CFString, id))
             }())
+        state.privacyRestrictions = capturePrivacyRestrictions()
+        return state
     }
 
     /// Found only when a profile forces `installed` to true; a forced value that isn't a Boolean is Unknown.
@@ -833,4 +842,10 @@ public struct ExposureBaseline: Codable, Equatable, Sendable {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try AppDataFile.save(try encoder.encode(self), to: Self.fileURL(in: directory))
     }
+}
+
+extension ExposureReaderID {
+    /// Readers whose non-None value comes from a configuration profile. The on-screen map and the exported report
+    /// both take provenance from this one set.
+    public static let profileSourced: Set<ExposureReaderID> = [.profileRestrictions, .downloadOverrides, .removeMacAIMarker, .privacyRestrictions]
 }

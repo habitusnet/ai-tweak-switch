@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>AI Switch</title>
+    <link>https://aiswitch.toolman.ch/</link>
+    <description>Signed updates for AI Switch.</description>
+    <language>en</language>
+    <item>
+      <title>AI Switch 0.8.0</title>
+      <pubDate>Sun, 29 Nov 2026 16:15:54 +0000</pubDate>
+      <sparkle:version>21</sparkle:version>
+      <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:fullReleaseNotesLink>https://github.com/habitusnet/ai-tweak-switch/releases/tag/v0.8.0</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[<p>Release notes: <a href="https://github.com/habitusnet/ai-tweak-switch/releases/tag/v0.8.0">https://github.com/habitusnet/ai-tweak-switch/releases/tag/v0.8.0</a></p>]]></description>
+      <enclosure url="https://github.com/habitusnet/ai-tweak-switch/releases/download/v0.8.0/AI.Switch-0.8.0.dmg" length="16618694" type="application/octet-stream" sparkle:edSignature="HO9oAu6PemvaAdbMxlFAR1catDxtEdjF2lqACStilRbKkXRENToByk5dEAzWpBrayv6sIrtCivsWwpN4r95VBA=="></enclosure>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: lfw50aM9eyfXBbLikytioI/Edi6ehjw86Do2b8VE70YjMpUrh3fHA4Z/LKz//maYs0xifk5mrk0qhpn0zMsNBQ==
+length: 1583
+-->

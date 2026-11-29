@@ -6,6 +6,36 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 Nothing yet.
 
+## 0.8.0 build 21 — 2026-11-29 (Technical Preview, notarized)
+
+Open evidence gates for these features are listed in [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+
+### Updates
+
+- AI Switch can update itself. It checks for updates only after you allow it in Settings › Updates, and automatic checks are a separate choice, off by default. Every update asks before it installs, and an update waits while a Siri change, a model download or a generation is in progress. Check for Updates… is in the menu bar panel and in Settings. A build made without the update key says that updates are unavailable.
+- The Homebrew cask is marked `auto_updates`, so `brew upgrade` leaves a copy that updated itself alone unless you add `--greedy`.
+
+### Privacy
+
+- The settings map now shows when a configuration profile restricts Dictation, on-device-only dictation, diagnostics sharing or Siri Suggestions in Spotlight. Only restrictions a profile forces are counted, and a value that can't be read shows as Unknown.
+- Export Report… in Privacy (and Export AI Settings Report… in the File menu) saves the settings map as a Markdown or PDF file for an IT admin or a client. The report keeps every caveat and every Unknown reading, your confirmed answers with the macOS build they were given on, and what changed since your last review. It leaves out process details, prompts, account data and paths in your home folder. A preview shows exactly what will be saved, and nothing is uploaded.
+- In Privacy › Device management, Show Profile Names… reads the installed configuration profiles' names, organizations and install dates once, with the administrator password, and shows which restrictions each one sets. The names stay in memory and are never saved or exported.
+
+### Helpers and changes
+
+- Advanced can ask macOS for the administrator password to quit an approved AI helper that macOS owns, one helper per request. Nothing is installed or kept, and the request is recorded in History. No helper is approved yet, so the button doesn't appear until each one has been checked.
+- Plan Several Changes… (Overview and History) lets you choose a Siri preference change, endpoint changes and helper termination together, review them in the order they will run, and run them one at a time. Each step is checked again right before it runs and recorded in History on its own. The plan stops at the first step that fails or whose check changed, and afterwards offers to restore the changes that can be undone, newest first. The plan itself is not saved.
+
+### Coding agents
+
+- Harnesses can point Claude Code at a local model server that AI Switch sees running (Use Local Server…), and put the original setting back later (Restore Original). Only that one setting in `~/.claude/settings.json` changes; its old value is recorded first and the file is read back afterwards. Restore puts the original back only while the setting still holds what AI Switch wrote. AI Switch never starts Claude Code or a server.
+- LM Studio and `mlx_lm.server` are recognized from their published documentation, labelled "from documentation, not yet checked on this Mac".
+
+### Packaging
+
+- The app no longer carries a leftover test resource (an 8 KB sample file that 0.7.0 included by mistake).
+- Harnesses has a new Apps pane listing the coding agents found on this Mac and those that weren't. Turn on Oversee for an agent and AI Switch keeps its endpoint, cached usage and check status current while it's open, re-reading them when the agent's own settings files change. A card can also copy a documented command, such as Ollama's `ollama launch claude`, for you to run yourself. AI Switch never runs an agent or a command.
+
 ## 0.7.0 build 20 — 2026-11-28 (Technical Preview, notarized)
 
 ### Installing and updating
