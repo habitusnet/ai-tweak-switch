@@ -2,7 +2,7 @@
 
 Release 2026-11-28: 0.7.0 build 20 is published as the Technical Preview (signed, notarized DMG; record in `VALIDATION.md`). Upgrade from builds 11 and 18, energy impact and accent variants remain Not established.
 
-Next release: 0.8.0 build 21 is integrated on `next/0.8` (2026-11-29) from the scope decision of that date; it is not signed, notarized or published. Status and open gates per feature are in [section 10](#10-release-080--integrated-2026-11-29).
+Current release: 0.8.0 build 21, released 2026-11-29 (signed, notarized, GitHub Release v0.8.0, signed update feed, Homebrew cask); see `docs/VALIDATION.md`, "Release 0.8.0 build 21". Status and open gates per feature are in [section 10](#10-release-080--integrated-2026-11-29).
 
 Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates. Scope update 2026-10-30: the owner accepted the Evidence-Bound Technical Preview (`DECISIONS.md` amendment of the same date); section 7 classifies the remaining gates as preview or post-preview.
 
@@ -378,7 +378,7 @@ Open gates: the owner gates in the spec, and the "Harness accounts" row in secti
 
 ## 10. Release 0.8.0 — integrated 2026-11-29
 
-Scope: `DECISIONS.md`, 2026-11-29 (everything post-preview and deferred except older-macOS and Intel support, which stays out). Seven feature branches were built in parallel from `bccd5f9` and merged into `next/0.8`, with the version set to 0.8.0 build 21 in `build.sh`. Evidence at integration: `swift test` passed both bundles (AISwitchTests 221 tests, 2 skipped; AISwitchCoreTests 459 tests, 3 skipped; no failures), the credential-free script tests (`make-appcast-test.sh`, `build-updater-test.sh`, `make-cask-test.sh`, `cask-audit-test.sh`) passed, and `./build.sh --no-install` packaged and verified an ad-hoc app without an update key. Nothing below has been checked in the packaged app on screen, and nothing is signed or notarized. "Built" means implemented with unit tests, not qualified.
+Scope: `DECISIONS.md`, 2026-11-29 (everything post-preview and deferred except older-macOS and Intel support, which stays out). Seven feature branches were built in parallel from `bccd5f9` and merged into `next/0.8`, with the version set to 0.8.0 build 21 in `build.sh`. Evidence at integration: `swift test` passed both bundles (AISwitchTests 221 tests, 2 skipped; AISwitchCoreTests 459 tests, 3 skipped; no failures), the credential-free script tests (`make-appcast-test.sh`, `build-updater-test.sh`, `make-cask-test.sh`, `cask-audit-test.sh`) passed, and `./build.sh --no-install` packaged and verified an ad-hoc app without an update key. Nothing below has been checked in the packaged app on screen. Release evidence (signing, notarization, smoke, feed signatures) is in `docs/VALIDATION.md`. "Built" means implemented with unit tests, not qualified.
 
 | Decision item | Status | Open gates |
 | --- | --- | --- |
