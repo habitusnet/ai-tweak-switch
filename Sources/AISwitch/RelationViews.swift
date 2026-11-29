@@ -44,6 +44,7 @@ struct TimelineMarker: View {
         switch capability {
         case "siri.preference": "waveform"
         case "helpers.reclaim": "power"
+        case "helpers.adminQuit": "power"
         case "mlx.download": "arrow.down.circle"
         case "mlx.load": "cpu"
         case "mlx.generation": "text.bubble"

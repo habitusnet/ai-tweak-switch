@@ -266,6 +266,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var savedPresets: [GenerationPreset] = []
     @Published private(set) var releaseReadings: (before: ResourceObservation, after: ResourceObservation)?
     @Published private(set) var reclaimResults: [ReclaimResult] = []
+    /// One-shot administrator actions (admin quit, profile names); see AdminActions.swift.
+    let admin: AdminActions
     @Published var selectedModelID = ModelDescriptor.catalog.first?.id ?? ""
     @Published var settings = InferenceSettings()
     @Published var prompt = ""
@@ -360,8 +362,11 @@ final class AppModel: ObservableObject {
          writeSiriPreference: @escaping @Sendable (Bool) throws -> Void = { try SystemSettings.setSiri($0) },
          harnessService: HarnessService? = nil,
          readRouting: (@Sendable () -> RoutingSnapshot)? = nil,
-         readAccounts: (@Sendable () -> AccountSnapshot)? = nil) {
+         readAccounts: (@Sendable () -> AccountSnapshot)? = nil,
+         adminActions: AdminActions? = nil) {
         harnessServiceOverride = harnessService
+        // An isolated model never asks macOS for the administrator password unless a test injects an authorizer.
+        admin = adminActions ?? AdminActions(authorizer: automaticMonitoring ? OsascriptAdminAuthorizer() : RefusingAdminAuthorizer())
         // An isolated model (automaticMonitoring off) never reads the home folder unless a test injects a reader.
         self.readRouting = readRouting ?? (automaticMonitoring ? Self.liveRouting : Self.noRouting)
         self.readAccounts = readAccounts ?? (automaticMonitoring ? Self.liveAccounts : Self.noAccounts)
@@ -1835,6 +1840,23 @@ final class AppModel: ObservableObject {
             await runtime.unload()
             do { try assertion.stop() } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false; return }
             quitApproved = true; NSApp.terminate(nil)
+        }
+    }
+}
+
+extension AppModel {
+    /// Bridge for feature files: runs one recorded action. The record is begun in the journal before `work`
+    /// starts and finished with its outcome; `busy` covers the whole action, and quitting waits for it.
+    func runRecorded(_ record: OperationRecord, progress: String,
+                     work: @escaping @MainActor () async -> (state: OperationRecord.State, detail: String, severity: MessageSeverity)) {
+        guard canAct else { return }
+        busy = true; message = progress
+        task = Task {
+            do { try await begin(record) } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; return }
+            let outcome = await work()
+            pendingSeverity = outcome.severity; message = outcome.detail
+            await finish(record, state: outcome.state, detail: outcome.detail)
+            busy = false; refresh()
         }
     }
 }
