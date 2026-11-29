@@ -43,16 +43,22 @@ enum ReadingPresentation {
         }
     }
 
-    static func endpointLine(_ reading: RouteReading) -> EndpointLine {
+    static func endpointLine(_ reading: RouteReading, servers: [LocalServerSpec] = HarnessPresentation.catalogue.localServers ?? []) -> EndpointLine {
         let caption = "\(notVerified) · Set in \(reading.file)"
         switch reading.classification {
         case .localServer(let serverID, let name, _, let running):
-            return EndpointLine(value: running ? "local server · \(name)" : "\(name) (not running)",
-                                sentence: "Points at \(name) on this Mac.", caption: caption, problem: nil,
-                                showsCloudModelsLink: serverID == "ollama")
+            // A documentation-only server's process name isn't confirmed, so not seeing it proves little.
+            let documented = servers.first { $0.id == serverID }?.documentationOnly == true
+            let stopped = documented ? "\(name)'s documented port, not seen listening" : "\(name) (not running)"
+            return EndpointLine(value: running ? "local server · \(name)" : stopped,
+                                sentence: "Points at \(name) on this Mac." + (documented ? " \(name) is recognized \(RouteControlPresentation.documentationNote)." : ""),
+                                caption: caption, problem: nil, showsCloudModelsLink: serverID == "ollama")
         case .localUnrecognized(let port):
+            // A server that can't be identified by process (mlx_lm.server runs inside Python) is named only as a hint.
+            let hint = servers.first { $0.processNames.isEmpty && port != nil && $0.defaultPort == port }
+                .map { " Port \($0.defaultPort) is \($0.label)'s documented default; AI Switch can't identify that server's process." } ?? ""
             return EndpointLine(value: "local, unrecognized" + (port.map { " · port \($0)" } ?? ""),
-                                sentence: "Points at a server on this Mac that AI Switch doesn't recognize.", caption: caption,
+                                sentence: "Points at a server on this Mac that AI Switch doesn't recognize." + hint, caption: caption,
                                 problem: nil, showsCloudModelsLink: false)
         case .otherHost(let host, let port):
             let shown = host.contains(":") ? "[\(host)]" : host
@@ -156,8 +162,9 @@ enum ReadingPresentation {
         let warning: String?
     }
 
-    static func serverRows(_ scan: ServerScan) -> [ServerRow] {
+    static func serverRows(_ scan: ServerScan, servers: [LocalServerSpec] = HarnessPresentation.catalogue.localServers ?? []) -> [ServerRow] {
         scan.distinctListeners.map { listener in
+            let documented = servers.first { $0.id == listener.serverID }?.documentationOnly == true
             let scope: String
             var warning: String?
             switch listener.scope {
@@ -165,9 +172,14 @@ enum ReadingPresentation {
             case .allInterfaces: scope = "All interfaces"; warning = "Reachable from other devices on your network"
             case .specific(let address): scope = "Listening on \(address)"
             }
-            return ServerRow(label: listener.name, value: "\(listener.port) · \(scope)", warning: warning)
+            return ServerRow(label: listener.name,
+                             value: "\(listener.port) · \(scope)" + (documented ? " · \(RouteControlPresentation.documentationNote)" : ""),
+                             warning: warning)
         }
     }
+
+    static let recognizedServers = "Recognized: Ollama; LM Studio and mlx_lm.server \(RouteControlPresentation.documentationNote). "
+        + "mlx_lm.server runs inside Python, so AI Switch can't identify its process and never lists it. Ollama can forward some models to ollama.com."
 
     static func modelFolderTitle(_ folder: ModelFolderReading) -> String { "Cloud-forwarding model files in \(folder.folder)" }
 
@@ -225,6 +237,7 @@ struct ToolSummaryView: View {
                     Text(ReadingPresentation.blindSpots).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let guidance = ReadingPresentation.guidance(for: entry.id) { GuidanceView(guidance: guidance) }
+                RouteControlView(model: model, entry: entry)
             }
             if let account = model.accounts.harnesses[entry.id], model.accounts.takenAt != .distantPast {
                 accountBlock(ReadingPresentation.accountBlock(account, entry: entry, now: now))
@@ -367,7 +380,7 @@ struct LocalServersView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Text("Recognized: Ollama. Ollama can forward some models to ollama.com.")
+            Text(ReadingPresentation.recognizedServers)
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

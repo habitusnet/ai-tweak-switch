@@ -48,6 +48,7 @@ struct TimelineMarker: View {
         case "mlx.download": "arrow.down.circle"
         case "mlx.load": "cpu"
         case "mlx.generation": "text.bubble"
+        case "harness.route": "arrow.triangle.branch"
         default: "circle"
         }
     }

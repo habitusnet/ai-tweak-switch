@@ -647,6 +647,7 @@ struct WorkspaceView: View {
                 .accessibilityLabel("Original \(model.status(record.original)), requested \(model.status(record.intended))")
             }
             Text(ModelDescriptor.readableTitle(record.detail)).font(.callout).textSelection(.enabled)
+            if record.routeEdit != nil { RouteEditHistoryView(model: model, record: record) }
             if record.capability == "siri.preference", record.state.needsRecovery {
                 AdaptiveActions {
                     Button("Check and Restore Original") { model.restore(record) }.buttonStyle(.borderedProminent)

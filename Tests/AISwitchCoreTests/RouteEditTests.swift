@@ -1,0 +1,293 @@
+import Darwin
+import XCTest
+@testable import AISwitchCore
+
+private struct Sockets: SocketSource {
+    var sockets: [ListeningSocket] = []
+    func listeners(processNames: Set<String>) -> SocketListing {
+        SocketListing(sockets: sockets.filter { processNames.contains($0.processName) }, someUnreadable: false)
+    }
+}
+
+/// Routing control R3 (docs/superpowers/specs/2026-11-29-routing-control-and-servers.md): one recorded,
+/// restorable edit of one key, on temporary directories only.
+final class RouteEditTests: XCTestCase {
+    private var folder: URL!
+    private var path: String { folder.appendingPathComponent("settings.json").path }
+    private let key = "env.ANTHROPIC_BASE_URL"
+    private let local = "http://127.0.0.1:1234"
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("route-edit-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: folder) }
+
+    private func put(_ text: String, at target: String? = nil) throws {
+        try Data(text.utf8).write(to: URL(fileURLWithPath: target ?? path))
+    }
+
+    /// The exact bytes as text (keeps a byte-order mark, which `String(contentsOfFile:)` drops).
+    private func text() throws -> String { String(decoding: try Data(contentsOf: URL(fileURLWithPath: path)), as: UTF8.self) }
+
+    private func object() throws -> NSDictionary {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? NSDictionary)
+    }
+
+    /// The use-then-restore round trip the app performs.
+    private func useThenRestore(_ original: String) throws -> (after: String, restored: String) {
+        try put(original)
+        let inspection = try RouteEditor.inspect(path: path, keyPath: key).get()
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: inspection.current, value: local,
+                                         expectedCreatedDepth: .some(inspection.createdDepth)),
+                       .written(createdDepth: inspection.createdDepth))
+        let after = try text()
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: local, value: inspection.current,
+                                         removeCreatedFrom: inspection.createdDepth).isWritten, true)
+        return (after, try text())
+    }
+
+    // MARK: Edits
+
+    func testReplacesOnlyTheValueBytes() throws {
+        let original = "{\n  \"model\": \"opus\",\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://gateway.example:8443\",\n    \"TOKEN\": \"sk-secret\"\n  },\n  \"hooks\": {\"PreToolUse\": [1, 2.50, true, null]}\n}\n"
+        let (after, restored) = try useThenRestore(original)
+        XCTAssertEqual(after, original.replacingOccurrences(of: "https://gateway.example:8443", with: local))
+        XCTAssertEqual(restored, original, "restore puts back the exact original bytes")
+    }
+
+    func testInsertsIntoExistingEnvWithItsIndentationAndRemovesExactly() throws {
+        let original = "{\n  \"env\": {\n    \"TOKEN\": \"x\"\n  }\n}\n"
+        let (after, restored) = try useThenRestore(original)
+        XCTAssertEqual(after, "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:1234\",\n    \"TOKEN\": \"x\"\n  }\n}\n")
+        XCTAssertEqual(restored, original)
+    }
+
+    func testCreatesEnvAndRemovesItOnRestore() throws {
+        let original = "{\n  \"model\": \"opus\",\n  \"permissions\": {\"allow\": [\"Bash(ls)\"]}\n}"
+        let (after, restored) = try useThenRestore(original)
+        XCTAssertEqual(after, "{\n  \"env\": {\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:1234\"},\n  \"model\": \"opus\",\n  \"permissions\": {\"allow\": [\"Bash(ls)\"]}\n}")
+        XCTAssertEqual(restored, original)
+    }
+
+    func testCreatedEnvIsKeptWhenSomethingElseWasAddedToIt() throws {
+        try put("{\"model\": \"opus\"}")
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .written(createdDepth: 0))
+        let added = try text().replacingOccurrences(of: "{\"ANTHROPIC_BASE_URL\"", with: "{\"OTHER\": \"1\", \"ANTHROPIC_BASE_URL\"")
+        try put(added)
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: local, value: nil, removeCreatedFrom: 0).isWritten)
+        XCTAssertEqual(try object(), ["env": ["OTHER": "1"], "model": "opus"] as NSDictionary)
+    }
+
+    func testEmptyObjectsAndCompactLayout() throws {
+        try put("{}")
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local).isWritten)
+        XCTAssertEqual(try text(), "{\"env\": {\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:1234\"}}")
+        try put("{\"env\":{},\"a\":1}")
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local).isWritten)
+        XCTAssertEqual(try text(), "{\"env\":{\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:1234\"},\"a\":1}")
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: local, value: nil, removeCreatedFrom: 1).isWritten)
+        XCTAssertEqual(try text(), "{\"env\":{},\"a\":1}")
+    }
+
+    func testLastMemberRemovalTakesItsLeadingComma() throws {
+        try put("{\"env\": {\"A\": \"1\", \"ANTHROPIC_BASE_URL\": \"http://localhost:11434\"}}")
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: "http://localhost:11434", value: nil).isWritten)
+        XCTAssertEqual(try text(), "{\"env\": {\"A\": \"1\"}}")
+    }
+
+    func testEscapedAndUnicodeContentIsPreserved() throws {
+        let original = "\u{FEFF}{\"note\": \"quote \\\" brace } bracket ] comma , \\u00e9 ✓\", \"env\": {\"K\": \"a\\\\b\"}, \"n\": -1.5e3}"
+        let (after, restored) = try useThenRestore(original)
+        XCTAssertTrue(after.contains("\"note\": \"quote \\\" brace } bracket ] comma , \\u00e9 ✓\""))
+        XCTAssertEqual(restored, original)
+    }
+
+    func testPreservesFileMode() throws {
+        try put("{}")
+        chmod(path, 0o644)
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local).isWritten)
+        var info = stat()
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o777, 0o644)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
+    // MARK: Refusals (nothing written)
+
+    func testRefusesUnsafeFiles() throws {
+        XCTAssertEqual(RouteEditor.readCurrent(path: path, keyPath: key), .failure(.missing))
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.missing))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path), "a missing file is never created")
+
+        let real = folder.appendingPathComponent("real.json").path
+        try put("{}", at: real)
+        symlink(real, path)
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.symbolicLink))
+        unlink(path)
+
+        try put("{}")
+        link(path, folder.appendingPathComponent("other.json").path)
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.hardLinked))
+        unlink(folder.appendingPathComponent("other.json").path)
+
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local, uid: getuid() + 1), .refused(.folderNotPlain))
+
+        try put("{\"pad\": \"" + String(repeating: "x", count: RouteEditor.cap) + "\"}")
+        XCTAssertEqual(RouteEditor.readCurrent(path: path, keyPath: key), .failure(.tooLarge))
+    }
+
+    func testRefusesASymlinkedFolder() throws {
+        let realFolder = folder.appendingPathComponent("real", isDirectory: true)
+        try FileManager.default.createDirectory(at: realFolder, withIntermediateDirectories: true)
+        try put("{}", at: realFolder.appendingPathComponent("settings.json").path)
+        let linked = folder.appendingPathComponent("linked").path
+        symlink(realFolder.path, linked)
+        XCTAssertEqual(RouteEditor.readCurrent(path: linked + "/settings.json", keyPath: key), .failure(.folderNotPlain))
+    }
+
+    func testRefusesUnexpectedContentWithoutWriting() throws {
+        let cases: [(String, RouteEditError)] = [
+            ("{not json", .notJSON),
+            ("[1, 2]", .unexpectedLayout),
+            ("{\"env\": \"string\"}", .unexpectedLayout),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": 5}}", .unsupportedValue),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": null}}", .unsupportedValue),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": \"\"}}", .unsupportedValue),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://proxy.example/v1?key=abc\"}}", .unsupportedValue),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://user:pw@proxy.example\"}}", .unsupportedValue),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": \"HTTPS://Proxy.example\"}}", .unsupportedValue),
+            ("{\"env\": {}, \"env\": {}}", .duplicateKey),
+            ("{\"env\": {\"ANTHROPIC_BASE_URL\": \"http://a:1\", \"ANTHROPIC_BASE_URL\": \"http://b:2\"}}", .duplicateKey),
+        ]
+        for (content, error) in cases {
+            try put(content)
+            XCTAssertEqual(RouteEditor.readCurrent(path: path, keyPath: key), .failure(error), content)
+            XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(error), content)
+            XCTAssertEqual(try text(), content, "nothing written for \(content)")
+        }
+    }
+
+    func testRefusesWhenTheValueOrLayoutChangedSinceTheCheck() throws {
+        try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"http://localhost:11434\"}}")
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.changedSinceCheck))
+        try put("{\"env\": {}}")
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local, expectedCreatedDepth: .some(0)),
+                       .refused(.changedSinceCheck), "env appeared since the check, so the recorded layout no longer holds")
+        XCTAssertEqual(try text(), "{\"env\": {}}")
+    }
+
+    func testRecordableValuesAreExactOrigins() {
+        XCTAssertTrue(RouteEditor.isRecordable("http://127.0.0.1:1234"))
+        XCTAssertTrue(RouteEditor.isRecordable("https://api.example.com"))
+        XCTAssertTrue(RouteEditor.isRecordable("http://[::1]:8080"))
+        XCTAssertFalse(RouteEditor.isRecordable("https://api.example.com/"))
+        XCTAssertFalse(RouteEditor.isRecordable("localhost:11434"))
+        XCTAssertFalse(RouteEditor.isRecordable(" http://localhost:1"))
+    }
+
+    // MARK: Restoration decision
+
+    func testRestorationDecision() {
+        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success(local)), .restore)
+        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success(nil)), .alreadyRestored)
+        XCTAssertEqual(RouteRestoration.evaluate(original: "https://a.example", applied: local, current: .success("https://a.example")), .alreadyRestored)
+        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success("http://localhost:11434")), .conflict)
+        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .failure(.unsupportedValue)), .unavailable)
+    }
+
+    // MARK: Targets and catalogue
+
+    private func spec(_ json: String) throws -> [LocalServerSpec] {
+        try JSONDecoder().decode([LocalServerSpec].self, from: Data(json.utf8))
+    }
+
+    func testTargetsAreListeningServersWithAMatchingAPI() throws {
+        let servers = try spec("""
+            [{"id":"ollama","label":"Ollama","processNames":["ollama"],"defaultPort":11434,"apis":["anthropic"]},
+             {"id":"lmstudio","label":"LM Studio","processNames":["LM Studio"],"defaultPort":1234,"apis":["openai","anthropic"],"documentationOnly":true},
+             {"id":"other","label":"Other","processNames":["other"],"defaultPort":9000,"apis":["openai"]}]
+            """)
+        let scan = ServerScan(listeners: [
+            ServerListener(serverID: "ollama", name: "Ollama", port: 11434, scope: .loopbackOnly, family: .ipv6),
+            ServerListener(serverID: "lmstudio", name: "LM Studio", port: 1234, scope: .allInterfaces, family: .ipv4),
+            ServerListener(serverID: "lmstudio", name: "LM Studio", port: 1234, scope: .allInterfaces, family: .ipv6),
+            ServerListener(serverID: "lmstudio", name: "LM Studio", port: 5555, scope: .specific("192.168.1.5"), family: .ipv4),
+            ServerListener(serverID: "other", name: "Other", port: 9000, scope: .loopbackOnly, family: .ipv4),
+        ], someUnreadable: false)
+        let setting = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/.claude/settings.json","keyPath":"env.ANTHROPIC_BASE_URL","api":"anthropic"}"#.utf8))
+        let targets = RouteTarget.targets(for: setting, servers: servers, scan: scan)
+        XCTAssertEqual(targets.map(\.url), ["http://localhost:11434", "http://127.0.0.1:1234"])
+        XCTAssertEqual(targets.map(\.documentationOnly), [false, true])
+
+        let managed = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"managed","path":"/x.json","keyPath":"env.A","api":"anthropic"}"#.utf8))
+        XCTAssertTrue(RouteTarget.targets(for: managed, servers: servers, scan: scan).isEmpty, "managed settings are never edited")
+        let noAPI = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/a.json","keyPath":"env.A"}"#.utf8))
+        XCTAssertTrue(RouteTarget.targets(for: noAPI, servers: servers, scan: scan).isEmpty)
+    }
+
+    func testStillListeningUsesAFreshScan() throws {
+        let servers = try spec(#"[{"id":"ollama","label":"Ollama","processNames":["ollama"],"defaultPort":11434}]"#)
+        let target = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://127.0.0.1:11434", documentationOnly: false)
+        let up = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "127.0.0.1", port: 11434, family: .ipv4)])
+        XCTAssertTrue(target.stillListening(servers: servers, sockets: up))
+        XCTAssertFalse(target.stillListening(servers: servers, sockets: Sockets()))
+    }
+
+    func testBundledCatalogueLabelsTheNewServersAsDocumentationOnly() throws {
+        let catalogue = try HarnessCatalogue.bundled()
+        let servers = Dictionary(uniqueKeysWithValues: (catalogue.localServers ?? []).map { ($0.id, $0) })
+        XCTAssertEqual(servers["lmstudio"]?.defaultPort, 1234)
+        XCTAssertEqual(servers["lmstudio"]?.documentationOnly, true)
+        XCTAssertNil(servers["lmstudio"]?.modelFolder, "LM Studio's folder is shown, not read")
+        XCTAssertEqual(servers["mlx-lm-server"]?.defaultPort, 8080)
+        XCTAssertEqual(servers["mlx-lm-server"]?.processNames, [], "a Python program can't be matched by executable name")
+        XCTAssertNil(servers["ollama"]?.documentationOnly)
+        let claude = try XCTUnwrap(catalogue.harnesses.first { $0.id == "claude-code" })
+        XCTAssertEqual(claude.routeSettings?.filter { $0.api != nil }.map(\.scope), [.user, ])
+    }
+
+    func testMLXDefaultPortNeverReadsNotRunning() throws {
+        let servers = try spec("""
+            [{"id":"mlx-lm-server","label":"mlx_lm.server","processNames":[],"defaultPort":8080},
+             {"id":"lmstudio","label":"LM Studio","processNames":["LM Studio"],"defaultPort":1234}]
+            """)
+        let empty = ServerScan(listeners: [], someUnreadable: false)
+        XCTAssertEqual(RouteReader.classify(Endpoint(scheme: "http", host: "localhost", port: 8080), servers: servers, scan: empty),
+                       .localUnrecognized(port: 8080))
+        XCTAssertEqual(RouteReader.classify(Endpoint(scheme: "http", host: "127.0.0.1", port: 1234), servers: servers, scan: empty),
+                       .localServer(serverID: "lmstudio", name: "LM Studio", port: 1234, running: false))
+    }
+
+    func testRecordRoundTripsThroughTheJournalAndOlderRecordsStillDecode() throws {
+        var record = OperationRecord(capability: RouteEditRecord.capability, title: "Claude Code endpoint")
+        record.routeEdit = RouteEditRecord(harnessID: "claude-code", file: "~/.claude/settings.json", keyPath: key,
+                                           original: nil, applied: local, createdDepth: 0)
+        let decoded = try JSONDecoder().decode(OperationRecord.self, from: JSONEncoder().encode(record))
+        XCTAssertEqual(decoded.routeEdit, record.routeEdit)
+        let legacy = #"{"id":"\#(UUID().uuidString)","created":0,"capability":"siri.preference","title":"t","state":"applied","detail":"d"}"#
+        XCTAssertNil(try JSONDecoder().decode(OperationRecord.self, from: Data(legacy.utf8)).routeEdit)
+    }
+
+    func testJournalOpenKeepsRouteRecordsRestorable() async throws {
+        let directory = folder.appendingPathComponent("journal", isDirectory: true)
+        var record = OperationRecord(capability: RouteEditRecord.capability, title: "Claude Code endpoint")
+        record.routeEdit = RouteEditRecord(harnessID: "claude-code", file: "~/.claude/settings.json", keyPath: key,
+                                           original: nil, applied: local, createdDepth: 0)
+        do {
+            let service = JournalService(directory: directory)
+            _ = try await service.open()
+            _ = try await service.append(record)
+            _ = try await service.update(record.id, state: .applied, detail: "applied")
+        }
+        let reopened = JournalService(directory: directory)
+        let snapshot = try await reopened.open()
+        XCTAssertTrue(snapshot.canWrite, "the reopened journal owns the lock, so open's interrupted-record cleanup ran")
+        XCTAssertEqual(snapshot.records.first { $0.id == record.id }?.state, .applied)
+    }
+}
+
+extension RouteWriteOutcome {
+    var isWritten: Bool { if case .written = self { true } else { false } }
+}
