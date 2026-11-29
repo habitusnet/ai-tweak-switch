@@ -46,6 +46,8 @@ public struct HarnessEntry: Codable, Sendable, Identifiable {
     public let accountState: AccountStateSpec?
     /// True when the harness is believed to keep its plan only in its credential file, which AI Switch never opens.
     public let planInCredentialFile: Bool?
+    /// Commands the Apps screen copies for the person to run (never run by AI Switch); only sourced ones show.
+    public let commands: [AgentCommand]?
 }
 
 /// Which settings level a route setting belongs to; managed readings are shown first and never merged with user ones.
