@@ -30,6 +30,8 @@ struct AISwitchApp: App {
                 Button("Save Harness Report…") { model.openWorkspace?(); model.saveHarnessReport() }
                     .disabled(because: model.saveHarnessReportDisabledReason)
                 Button("Preview Diagnostic Export…") { model.openWorkspace?(); model.previewExport() }
+                Button("Export AI Settings Report…") { model.openExposureReport() }
+                    .disabled(because: model.exposureReportDisabledReason)
                 Divider()
                 Button("Save Conversation…") { model.openWorkspace?(); model.saveTranscript() }
                     .disabled(because: model.saveConversationDisabledReason)

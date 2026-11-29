@@ -282,6 +282,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var libraryRoot: URL
     @Published private(set) var canWrite = false
     @Published var exportPreview: String?
+    /// The exposure report being previewed; set by `openExposureReport()` (AppModel+ExposureReport.swift).
+    @Published var exposureReportDraft: ExposureReportDraft?
+    /// The macOS build as the answers see it, for the exposure report.
+    var exposureReportOSBuild: String? { osBuild() }
+    /// Reports an exposure report save outcome through the shared status line.
+    func exposureReportStatus(_ text: String, succeeded: Bool) { pendingSeverity = succeeded ? .success : .failure; message = text }
     private let journal: JournalService
     private let defaults: UserDefaults
     private let automaticMonitoring: Bool
