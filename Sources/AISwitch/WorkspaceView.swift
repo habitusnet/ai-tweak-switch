@@ -131,6 +131,9 @@ struct WorkspaceView: View {
         .sheet(isPresented: Binding(get: { model.guidedReview != nil }, set: { if !$0 { model.closeGuidedReview() } })) {
             GuidedReviewSheet(model: model)
         }
+        .sheet(isPresented: Binding(get: { model.exposureReportDraft != nil }, set: { if !$0 { model.closeExposureReport() } })) {
+            ExposureReportSheet(model: model)
+        }
     }
 
     private var heading: some View {
@@ -326,6 +329,7 @@ struct WorkspaceView: View {
         VStack(alignment: .leading, spacing: 28) {
             SettingsMapView(model: model)
             GuidedReviewEntry(model: model)
+            ExposureReportEntry(model: model)
             AssetFoldersView(model: model)
             siriControl
             privacyPermissions
@@ -336,6 +340,8 @@ struct WorkspaceView: View {
                                 detail: "Until cleared or the app quits. Local inference uses prepared model files.")
                     DataFlowRow(symbol: "square.and.arrow.down", item: "Saved conversations", destinationSymbol: "doc", destination: "A file you choose",
                                 detail: "Only through Save Conversation.")
+                    DataFlowRow(symbol: "doc.text", item: "AI settings report", destinationSymbol: "doc", destination: "A file you choose",
+                                detail: "Only through Export Report. Readings, caveats and your answers; never uploaded.")
                     DataFlowRow(symbol: "clock.arrow.circlepath", item: "Operation history", destinationSymbol: "internaldrive", destination: "This Mac, 30 days",
                                 detail: "Checked hourly and on launch while recovery storage is writable. Unresolved recovery records are retained.")
                     DataFlowRow(symbol: "arrow.down.circle", item: "Model downloads", destinationSymbol: "network", destination: "Hugging Face and its file hosts",
