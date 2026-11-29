@@ -22,29 +22,20 @@ The plan itself (choices, order, preflight readings, progress) is in memory only
 
 ## Extending: adapters for other builders' actions
 
-An action joins a plan by conforming to `PlannableAction` (`Sources/AISwitchCore/ActionPlan.swift`):
+An action joins a plan by conforming to `PlannableAction` (`Sources/AISwitchCore/ActionPlan.swift`), adding one `PlanOption` in `AppModel.planOptions()` and one line in `planActions(for:)`. Steps must begin their record before any write, and must not throw after a write without leaving the record for review. A restorable action also implements `restore(record:recorder:)` and finishes the existing record `.restored` or `.conflict`.
 
-```swift
-struct AdminQuitStep: PlannableAction {          // integrator, a few lines
-    let id: PlanStepID = "helpers.adminQuit"; let title = "Quit system helper (administrator)"
-    var dependencies: [PlanStepID] = []; let isRestorable = false
-    let undoNote = "Can't be undone. The helper may restart."
-    func preflight() async -> PreflightResult { /* fresh PID check → .ready(fingerprint:summary:) */ }
-    func perform(reviewed: PreflightReading, recorder: StepRecorder) async throws {
-        try await recorder.begin(OperationRecord(capability: "helpers.adminQuit", title: title))
-        /* call the admin-quit path */; await recorder.finish(.completed, detail: "…")
-    }
-}
-```
+Added at integration (0.8.0), both in `Sources/AISwitchCore/PlanAdapters.swift`:
 
-A restorable action (routing edit) also implements `restore(record:recorder:)` and finishes the existing record `.restored` or `.conflict`; then it appears in `AppModel.planOptions()` with one more `PlanOption`. Steps must begin their record before any write, and must not throw after a write without leaving the record for review.
+- `AdminQuitStep` (one per approved system-owned helper, step ID `helpers.adminQuit.<pid>`): preflight re-checks `AdminReclaimer.isEligible` and the PID's identity and name; perform begins a `helpers.adminQuit` record (same title as the single action), then calls `AdminReclaimer.quit`, so the password prompt comes only after the record is saved. It can't be undone. A cancelled prompt is recorded `.cancelled` and stops the plan. No option appears while `Catalog.adminReclaimable` is empty.
+- `RouteEditStep` (one per observed target, step ID `harness.route.<harness>.<server>.<port>`): preflight asks the app's refusals (a pending change for the tool, a managed reading), checks the server is still listening and `RouteEditor.inspect`s the key; perform re-inspects, compares with the reviewed fingerprint, begins the `harness.route` record with its `routeEdit`, and writes through `RouteEditor.write`. Restore uses `RouteRestoration.evaluate` exactly as Restore Original does. Options for the same tool share a group, so choosing one endpoint deselects another.
+
+Order when several are chosen: the Siri change, then endpoint changes, then same-user helper termination, then administrator quits. This is a sequencing choice, not a claim that one affects another.
 
 ## Evidence-gated / open
 
 - Not run in the packaged app; no screenshot or VoiceOver pass yet.
 - Fixed order (Siri change before helper termination) is a conservative choice, not sourced evidence of any effect.
-- Admin quit and routing edit adapters are not written here; the integrator adds them once those branches merge.
 
 ## Tests
 
-`ActionPlanTests` (AISwitchCoreTests): ordering and stable ties, cycle / duplicate / unknown-dependency rejection, stop on failure with later steps not run, thrown-after-begin leaves `needsReview`, preflight change and block abort before any record, cancellation between steps, reverse-order restore skipping non-restorable steps and stopping on conflict, unwritable history stops the plan, and the Siri and reclaim adapters against spies (never a real signal or preference). `ActionPlanModelTests` (AISwitchTests): busy/unwritable guard, a Siri + reclaim plan recording two records in order and restoring only the Siri change, and a value changed after review aborting with no write.
+`ActionPlanTests` (AISwitchCoreTests): ordering and stable ties, cycle / duplicate / unknown-dependency rejection, stop on failure with later steps not run, thrown-after-begin leaves `needsReview`, preflight change and block abort before any record, cancellation between steps, reverse-order restore skipping non-restorable steps and stopping on conflict, unwritable history stops the plan, and the Siri and reclaim adapters against spies (never a real signal or preference). `ActionPlanModelTests` (AISwitchTests): busy/unwritable guard, a Siri + reclaim plan recording two records in order and restoring only the Siri change, and a value changed after review aborting with no write. `PlanAdapterTests` (AISwitchCoreTests) and `PlanAdapterModelTests` (AISwitchTests) cover the admin-quit and routing adapters: record before prompt, blocked unapproved or replaced helpers, a cancelled prompt stopping the plan, apply-then-restore of exact bytes, a change after review writing nothing, a restore conflict, and one endpoint per tool.

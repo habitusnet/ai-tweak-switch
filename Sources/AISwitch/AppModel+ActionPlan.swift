@@ -7,6 +7,8 @@ struct PlanOption: Identifiable, Equatable {
     let title: String
     let undoNote: String
     let unavailableReason: String?
+    /// Options in the same group exclude each other (two endpoints for one tool).
+    var group: String? = nil
 }
 
 /// The plan being built, reviewed or run. Ephemeral: never saved, gone when the sheet closes or the app quits.
@@ -36,20 +38,41 @@ struct ActionPlanSession {
 }
 
 extension AppModel {
-    /// What a plan can include today. Admin quit and routing edits add one option and one adapter each.
+    /// What a plan can include: the Siri change, same-user helper termination, routing control for each observed
+    /// target, and administrator quit for each approved system-owned helper (none until `Catalog.adminReclaimable` lists one).
     func planOptions() -> [PlanOption] {
         let siri = snapshot?.siri
         let siriReason = !recoveryRecords.isEmpty ? "Review the existing Siri change in History first."
             : siri == nil ? "Siri reads as Unknown, so no change can be prepared." : nil
         let helpers = processList.contains { Catalog.reclaimable.contains($0.name) }
         let siriTitle = siri.map { "Set Siri preference \($0 ? "Off" : "On")" } ?? "Change Siri preference"
-        return [
+        var options = [
             PlanOption(id: SiriPreferenceStep.stepID, title: siriTitle,
                        undoNote: "Can be restored while the preference still has the value AI Switch set.", unavailableReason: siriReason),
-            PlanOption(id: HelperReclaimStep.stepID, title: "Request helper termination",
-                       undoNote: "Can't be undone. Helpers may restart.",
-                       unavailableReason: helpers ? nil : "No eligible helpers in the current sample."),
         ]
+        for entry in planRouteEntries {
+            for target in routeTargets(for: entry) {
+                options.append(PlanOption(id: RouteEditStep.stepID(harnessID: entry.id, target: target),
+                                          title: "Point \(entry.label) at \(RouteControlPresentation.targetTitle(target))",
+                                          undoNote: "Can be restored while the setting still holds what AI Switch wrote.",
+                                          unavailableReason: routeControlDisabledReason(for: entry), group: "route.\(entry.id)"))
+            }
+        }
+        options.append(PlanOption(id: HelperReclaimStep.stepID, title: "Request helper termination",
+                                  undoNote: "Can't be undone. Helpers may restart.",
+                                  unavailableReason: helpers ? nil : "No eligible helpers in the current sample."))
+        for target in adminQuitTargets {
+            options.append(PlanOption(id: AdminQuitStep.stepID(target), title: "Ask to quit \(target.name) (needs admin)",
+                                      undoNote: "Can't be undone. macOS asks for the administrator password; the helper may start again.",
+                                      unavailableReason: admin.readingProfiles ? "Wait for the profile read to finish." : nil))
+        }
+        return options
+    }
+
+    /// Harnesses whose endpoint routing control can change in this model.
+    private var planRouteEntries: [HarnessEntry] {
+        guard let environment = routeControl else { return [] }
+        return environment.catalogue.harnesses.filter { Self.editableRouteSetting($0) != nil }
     }
 
     var planDisabledReason: String? { mutationDisabledReason }
@@ -73,25 +96,60 @@ extension AppModel {
     func togglePlanStep(_ id: PlanStepID) {
         guard var session = actionPlan, session.phase == .choosing,
               session.options.first(where: { $0.id == id })?.unavailableReason == nil else { return }
-        if session.selected.contains(id) { session.selected.remove(id) } else { session.selected.insert(id) }
+        if session.selected.contains(id) {
+            session.selected.remove(id)
+        } else {
+            if let group = session.options.first(where: { $0.id == id })?.group {
+                session.selected.subtract(session.options.filter { $0.group == group }.map(\.id))
+            }
+            session.selected.insert(id)
+        }
         session.phase = .choosing; session.plan = nil; session.reviewed = [:]; session.problem = nil
         actionPlan = session
     }
 
     /// The adapters for the chosen options, in offered order. Order is a sequencing choice, not a claim of effect:
-    /// helper termination runs after a Siri change in the same plan.
+    /// the Siri change first, then endpoint changes, then same-user helper termination, then administrator quits.
     func planActions(for selected: Set<PlanStepID>) -> [any PlannableAction] {
         var actions: [any PlannableAction] = []
         if selected.contains(SiriPreferenceStep.stepID), let current = snapshot?.siri {
             actions.append(SiriPreferenceStep(target: !current, read: readSiriPreference, write: writeSiriPreference,
                                               hasUnresolvedChange: { [weak self] in await self?.recoveryRecords.isEmpty == false }))
         }
+        if let environment = routeControl {
+            for entry in planRouteEntries {
+                guard let setting = Self.editableRouteSetting(entry) else { continue }
+                for target in routeTargets(for: entry) where selected.contains(RouteEditStep.stepID(harnessID: entry.id, target: target)) {
+                    actions.append(RouteEditStep(harnessID: entry.id, harnessLabel: entry.label, setting: setting, target: target,
+                                                 path: RouteEditor.expandedPath(setting, home: environment.home),
+                                                 servers: environment.catalogue.localServers ?? [], sockets: environment.sockets,
+                                                 uid: environment.uid,
+                                                 blockedReason: { [weak self] in await self?.routePlanBlockedReason(entry) }))
+                }
+            }
+        }
         if selected.contains(HelperReclaimStep.stepID) {
             let capture = captureSnapshot
             actions.append(HelperReclaimStep(dependencies: selected.contains(SiriPreferenceStep.stepID) ? [SiriPreferenceStep.stepID] : [],
                                              sample: { capture(false).processes }, signal: planReclaimSignal))
         }
+        let earlierHelpers = [SiriPreferenceStep.stepID, HelperReclaimStep.stepID].filter(selected.contains)
+        let admin = admin
+        for target in adminQuitTargets where selected.contains(AdminQuitStep.stepID(target)) {
+            let pid = target.pid
+            actions.append(AdminQuitStep(target: target, dependencies: earlierHelpers, allowlist: admin.allowlist,
+                                         authorizer: admin.authorizer, lookup: admin.lookup,
+                                         report: { @MainActor outcome in admin.quitResults[pid] = outcome }))
+        }
         return actions
+    }
+
+    /// The single action's refusals that a check can't see from the file: a pending change for this tool, or a
+    /// managed reading. Asked again at every check.
+    private func routePlanBlockedReason(_ entry: HarnessEntry) -> String? {
+        if pendingRouteRecord(for: entry.id) != nil { return "Restore or dismiss the recorded endpoint change first." }
+        if managedSetsEndpoint(entry) { return "Managed settings set the endpoint, so a change to your settings wouldn't apply." }
+        return nil
     }
 
     /// Orders the chosen steps and runs each one's read-only check. Writes nothing.
@@ -129,6 +187,7 @@ extension AppModel {
             actionPlan?.completed = result.completed
             actionPlan?.phase = .finished(result.stop)
             (pendingSeverity, message) = Self.planMessage(result.stop, completed: result.completed.count, total: plan.steps.count)
+            if plan.steps.contains(where: { $0 is RouteEditStep }) { requestRoutingSnapshot() }
         }
     }
 
@@ -149,6 +208,7 @@ extension AppModel {
             } else {
                 pendingSeverity = .warning; message = "Restoring stopped. Review History; no write was made for the step that stopped."
             }
+            if plan.steps.contains(where: { $0 is RouteEditStep }) { requestRoutingSnapshot() }
         }
     }
 
