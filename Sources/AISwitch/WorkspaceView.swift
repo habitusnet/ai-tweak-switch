@@ -134,6 +134,9 @@ struct WorkspaceView: View {
         .sheet(isPresented: Binding(get: { model.exposureReportDraft != nil }, set: { if !$0 { model.closeExposureReport() } })) {
             ExposureReportSheet(model: model)
         }
+        .sheet(isPresented: Binding(get: { model.actionPlan != nil }, set: { if !$0 { model.closeActionPlan() } })) {
+            ActionPlanSheet(model: model).interactiveDismissDisabled(model.actionPlan?.isWorking == true)
+        }
     }
 
     private var heading: some View {
@@ -274,6 +277,7 @@ struct WorkspaceView: View {
                 value(target.name, model.footprint(target))
             }
             Button("Review and Reclaim…") { showReclaim = true }.disabled(because: targets.isEmpty ? "No eligible helpers in the current sample." : model.canAct ? nil : "New changes are unavailable while work is active or recovery storage is not writable.")
+            Button("Plan Several Changes…") { model.openActionPlan() }.disabled(because: model.planDisabledReason)
             ForEach(Array(model.reclaimResults.enumerated()), id: \.offset) { _, result in
                 Text("\(result.target.name): \(result.outcome.description)").font(.callout)
             }
@@ -607,6 +611,7 @@ struct WorkspaceView: View {
             Divider()
             SplitActions {
                 Button("Preview Diagnostic Export…") { model.previewExport() }
+                Button("Plan Several Changes…") { model.openActionPlan() }.disabled(because: model.planDisabledReason)
             } trailing: {
                 Button("Clear Resolved History…") { showClearHistory = true }
                     .disabled(because: model.mutationDisabledReason ?? (recent.isEmpty ? "There is no resolved history to clear." : nil))

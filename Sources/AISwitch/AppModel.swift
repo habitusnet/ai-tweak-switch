@@ -296,14 +296,14 @@ final class AppModel: ObservableObject {
     private let registerLoginItem: @Sendable (Bool) async throws -> Void
     private let captureResources: @Sendable () -> ResourceObservation
     private let captureExposure: @Sendable (SystemSnapshot) -> ExposureState
-    private let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
+    let captureSnapshot: @Sendable (Bool) -> SystemSnapshot
     private let osBuild: @Sendable () -> String?
     /// Writes confirmed answers off the main actor; tests gate the write or fail it after the content stage.
     private let saveConfirmedSettings: @Sendable (ConfirmedSettings, URL) throws -> Void
     /// When set, status announcements go here even with monitoring off (tests); otherwise VoiceOver posts.
     private let announcementSink: ((String, MessageSeverity) -> Void)?
-    private let readSiriPreference: @Sendable () -> Bool?
-    private let writeSiriPreference: @Sendable (Bool) throws -> Void
+    let readSiriPreference: @Sendable () -> Bool?
+    let writeSiriPreference: @Sendable (Bool) throws -> Void
     private let journalDirectory: URL
     private var baselineLoaded = false
     /// Initial observations wait for the ownership decision before trying to create a baseline.
@@ -1457,6 +1457,17 @@ final class AppModel: ObservableObject {
         guard busy, inferencePhase.canStop else { return }
         task?.cancel(); inferencePhase = .stopping; message = "Stop requested. Waiting for active work to settle…"
     }
+
+    // MARK: Several actions together (AppModel+ActionPlan.swift). The plan is ephemeral; only step records persist.
+    @Published var actionPlan: ActionPlanSession?
+    /// Tests replace the signal so no real process is ever signalled; the app uses the one reclamation path.
+    var planReclaimSignal: @Sendable ([ProcInfo]) -> [ReclaimResult] = { ProcessProbe.reclaim($0) }
+    /// Runs plan work on the shared task with `busy` held, so quitting cancels and awaits it like other work.
+    func runPlanWork(_ work: @escaping @MainActor () async -> Void) {
+        busy = true
+        task = Task { await work(); busy = false; refresh() }
+    }
+    func cancelPlanWork() { if busy, actionPlan?.isWorking == true { task?.cancel() } }
 
     private func receiveProgress(_ value: Double, detail: String) { progress = value; progressDetail = detail }
     private func receive(_ event: InferenceEvent) {
