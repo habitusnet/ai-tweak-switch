@@ -171,6 +171,79 @@ final class AgentAppsTests: XCTestCase {
         controller.stopAll()
     }
 
+    /// Two agents, each with one watched file that is also a hooks/MCP source.
+    private func twoAgentCatalogue() throws -> HarnessCatalogue {
+        func agent(_ id: String) -> String {
+            """
+            {"id":"\(id)","label":"\(id.uppercased())","executables":["\(id)"],"installPlaces":[],"officialSources":[],"teamID":null,
+             "extensionSources":[{"kind":"settingsHooksAndMCP","path":"~/\(id).json"}],
+             "routeSettings":[{"scope":"user","path":"~/\(id).json","keyPath":"env.URL"}]}
+            """
+        }
+        return try HarnessCatalogue.decode(Data("""
+            {"version":1,"oneOffRunnerRoots":[],"harnesses":[\(agent("a")),\(agent("b"))]}
+            """.utf8))
+    }
+
+    private func twoAgentController(_ factory: FakeWatchers) throws -> OversightController {
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: try twoAgentCatalogue(),
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        controller.updateFound(["a", "b"])
+        controller.set("a", on: true); controller.set("b", on: true)
+        return controller
+    }
+
+    /// R4 (eng review 2026-11-29, D22): turning an agent off drops its queued re-checks.
+    func testTurningAnAgentOffDropsItsQueuedChanges() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var readings = 0, integrity = 0
+        controller.onReadingsDue = { readings += 1 }
+        controller.onIntegrityDue = { integrity += 1 }
+        let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
+
+        a.fire("/Users/someone/a.json")
+        try await waitUntil { controller.isDraining }
+        controller.set("a", on: false)
+        XCTAssertFalse(controller.isDraining, "nothing else is pending, so both drains end at once")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(readings, 0, "no reading for an agent turned off")
+        XCTAssertEqual(integrity, 0, "and no harness check")
+    }
+
+    func testAnotherAgentsQueuedChangeStillFires() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var readings = 0
+        controller.onReadingsDue = { readings += 1 }
+        controller.onIntegrityDue = {}
+        let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
+        let b = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/b.json"] })
+
+        a.fire("/Users/someone/a.json"); b.fire("/Users/someone/b.json")
+        try await waitUntil { controller.isDraining }
+        controller.set("a", on: false)
+        try await waitUntil { readings == 1 }
+        controller.stopAll()
+        XCTAssertFalse(controller.isDraining)
+    }
+
+    func testTurningEveryAgentOffCancelsBothDrains() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var fired = 0
+        controller.onReadingsDue = { fired += 1 }
+        controller.onIntegrityDue = { fired += 1 }
+        for watcher in factory.made { watcher.fire(watcher.paths[0]) }
+        try await waitUntil { controller.isDraining }
+        controller.set("a", on: false); controller.set("b", on: false)
+        XCTAssertFalse(controller.isDraining)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(fired, 0)
+    }
+
     func testNoLiveWatcherInAnIsolatedModel() {
         let model = AppModel(journalDirectory: directory(), defaults: scratchDefaults(), automaticMonitoring: false)
         XCTAssertFalse(model.oversight.watchesFiles)

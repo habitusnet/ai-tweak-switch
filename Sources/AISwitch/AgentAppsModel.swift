@@ -25,6 +25,10 @@ final class OversightController: ObservableObject {
 
     var readingsDebouncer = ChangeDebouncer.readings
     var integrityDebouncer = ChangeDebouncer.integrity
+    /// Which agents each pending change came from. A drain fires only while its set isn't empty, so an agent turned off
+    /// (or no longer found) drops its queued re-checks (eng review R4/D22).
+    private var pendingReadings: Set<String> = []
+    private var pendingIntegrity: Set<String> = []
     var onReadingsDue: (() -> Void)?
     var onIntegrityDue: (() -> Void)?
 
@@ -75,12 +79,21 @@ final class OversightController: ObservableObject {
         reconcile()
     }
 
+    /// Stops every watcher and drops every pending change. Called when AI Switch quits.
     func stopAll() {
         watchers.values.forEach { $0.stop() }
         watchers = [:]
-        readingsTask?.cancel(); readingsTask = nil
-        integrityTask?.cancel(); integrityTask = nil
-        readingsDebouncer.reset(); integrityDebouncer.reset()
+        pendingReadings = []; pendingIntegrity = []
+        cancelEmptyDrains()
+    }
+
+    /// True while a reading or integrity re-check is waiting to fire.
+    var isDraining: Bool { readingsTask != nil || integrityTask != nil }
+
+    /// Ends a drain whose pending set is empty and drops its timing, keeping the last firing time.
+    private func cancelEmptyDrains() {
+        if pendingReadings.isEmpty { readingsTask?.cancel(); readingsTask = nil; readingsDebouncer.reset() }
+        if pendingIntegrity.isEmpty { integrityTask?.cancel(); integrityTask = nil; integrityDebouncer.reset() }
     }
 
     private func reconcile() {
@@ -89,6 +102,8 @@ final class OversightController: ObservableObject {
             watcher.stop()
             watchers[id] = nil
         }
+        pendingReadings.formIntersection(wanted); pendingIntegrity.formIntersection(wanted)
+        cancelEmptyDrains()
         guard let makeWatcher else { return }
         for entry in catalogue.harnesses where wanted.contains(entry.id) && watchers[entry.id] == nil {
             let paths = OversightWatchPlan.paths(for: entry, home: home)
@@ -106,26 +121,34 @@ final class OversightController: ObservableObject {
         guard isActive(harnessID), let entry = catalogue.harnesses.first(where: { $0.id == harnessID }) else { return }
         let time = now()
         lastChange[harnessID] = time
-        readingsDebouncer.note(time)
+        readingsDebouncer.note(time); pendingReadings.insert(harnessID)
         if readingsTask == nil {
-            readingsTask = Task { [weak self] in await self?.drain(\.readingsDebouncer) { $0.onReadingsDue?() }; self?.readingsTask = nil }
+            readingsTask = Task { [weak self] in
+                await self?.drain(\.readingsDebouncer, pending: \.pendingReadings) { $0.onReadingsDue?() }
+                if !Task.isCancelled { self?.readingsTask = nil }
+            }
         }
         guard OversightWatchPlan.affectsIntegrity(path: path, entry: entry, home: home) else { return }
-        integrityDebouncer.note(time)
+        integrityDebouncer.note(time); pendingIntegrity.insert(harnessID)
         if integrityTask == nil {
-            integrityTask = Task { [weak self] in await self?.drain(\.integrityDebouncer) { $0.onIntegrityDue?() }; self?.integrityTask = nil }
+            integrityTask = Task { [weak self] in
+                await self?.drain(\.integrityDebouncer, pending: \.pendingIntegrity) { $0.onIntegrityDue?() }
+                if !Task.isCancelled { self?.integrityTask = nil }
+            }
         }
     }
 
-    /// Sleeps until the debouncer is due, fires once, and ends when nothing is pending.
+    /// Sleeps until the debouncer is due, fires once for every agent pending, and ends when nothing is pending.
     private func drain(_ debouncer: ReferenceWritableKeyPath<OversightController, ChangeDebouncer>,
+                       pending: ReferenceWritableKeyPath<OversightController, Set<String>>,
                        fire: (OversightController) -> Void) async {
-        while !Task.isCancelled, let due = self[keyPath: debouncer].dueDate {
+        while !Task.isCancelled, !self[keyPath: pending].isEmpty, let due = self[keyPath: debouncer].dueDate {
             let wait = due.timeIntervalSince(now())
             if wait > 0 {
                 do { try await Task.sleep(for: .seconds(wait)) } catch { return }
             }
-            if self[keyPath: debouncer].fireIfDue(now()) { fire(self) }
+            guard !Task.isCancelled, !self[keyPath: pending].isEmpty else { return }
+            if self[keyPath: debouncer].fireIfDue(now()) { self[keyPath: pending] = []; fire(self) }
         }
     }
 }

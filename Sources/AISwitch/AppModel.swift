@@ -1875,6 +1875,7 @@ final class AppModel: ObservableObject {
         let activeTask = task
         activeTask?.cancel()
         harnessSchedule?.cancel()
+        oversight.stopAll()
         quitting = true
         busy = true
         Task {
