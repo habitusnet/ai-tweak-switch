@@ -45,7 +45,7 @@ brew trust --cask habitusnet/tap/ai-switch
 brew install --cask habitusnet/tap/ai-switch
 \`\`\`
 
-From 0.8.0, AI Switch can update itself once you allow update checks in Settings › Updates; it asks before every install. To move up from 0.7.0 or earlier, quit it and replace the app in Applications; your history, answers and models are kept. See the [website](https://aiswitch.toolman.ch/support) for recovery and removal.
+From 0.8.0, AI Switch can update itself once you allow update checks in Settings › Updates; it asks before every install. With Homebrew, \`brew upgrade --cask ai-switch\` updates it too. To move up from 0.7.0 or earlier, quit it and replace the app in Applications; your history, answers and models are kept. See the [website](https://aiswitch.toolman.ch/support) for recovery and removal.
 
 ## What's new
 $SECTION

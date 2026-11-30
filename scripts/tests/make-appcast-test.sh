@@ -118,6 +118,48 @@ FAILING="$TMP/bin/failing_sign_update"
 printf '#!/bin/bash\nif [ "$1" = "-p" ]; then echo "%s"; exit 0; fi\nexit 3\n' "$SIG" > "$FAILING"; chmod +x "$FAILING"
 expect_refusal failed_feed_signing_writes_nothing 1 "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --sign-update "$FAILING"
 
+# The live feed, site/appcast.xml, is never left unsigned. The cases run a copy of the script in a scratch
+# tree, so "site/appcast.xml" is that tree's file and the repository's own feed is never the target.
+LIVE_ROOT="$TMP/tree"; LIVE="$LIVE_ROOT/site/appcast.xml"
+mkdir -p "$LIVE_ROOT/scripts" "$LIVE_ROOT/site" "$TMP/elsewhere"
+cp "$SCRIPT" "$LIVE_ROOT/scripts/make-appcast.sh"
+LIVE_SCRIPT="$LIVE_ROOT/scripts/make-appcast.sh"
+cp "$OUT_C" "$TMP/signed-two.xml"   # two items, unsigned after the case above
+"$LIVE_SCRIPT" "$TMP/AI Switch-0.8.0.dmg" "$URL" --build 21 --sign-update "$FAKE" --date "$DATE" >/dev/null 2>&1
+if grep -qF 'edSignature: FAKE' "$LIVE" 2>/dev/null; then pass sign_update_writes_live_feed; else fail sign_update_writes_live_feed; fi
+cp "$LIVE" "$TMP/live-before.xml" 2>/dev/null
+ln -s "$LIVE" "$TMP/elsewhere/link.xml"
+
+expect_live_refusal() { # name, then the --out arguments (none for the default)
+  local name="$1"; shift
+  local err; err="$("$LIVE_SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" "$@" 2>&1 >/dev/null)"; local got=$?
+  if [ "$got" = 1 ] && cmp -s "$LIVE" "$TMP/live-before.xml" && printf '%s' "$err" | grep -q 'unsigned'; then
+    pass "$name"
+  else
+    fail "$name" "exit $got, feed $(cmp -s "$LIVE" "$TMP/live-before.xml" && echo unchanged || echo changed)"
+  fi
+}
+expect_live_refusal unsigned_refuses_default_live_feed
+expect_live_refusal unsigned_refuses_explicit_live_feed --out "$LIVE"
+expect_live_refusal unsigned_refuses_live_feed_by_other_path --out "$LIVE_ROOT/scripts/../site/appcast.xml"
+expect_live_refusal unsigned_refuses_live_feed_by_symlink --out "$TMP/elsewhere/link.xml"
+(cd "$LIVE_ROOT/site" && expect_live_refusal unsigned_refuses_live_feed_by_relative_path --out appcast.xml)
+
+# unsigned_refuses_absent_live_feed: the refusal doesn't depend on the feed existing, and creates nothing
+rm -f "$TMP/elsewhere/link.xml"; mv "$LIVE" "$TMP/live-moved.xml"
+"$LIVE_SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" >/dev/null 2>&1; got=$?
+if [ "$got" = 1 ] && [ ! -e "$LIVE" ] && [ -z "$(ls -A "$LIVE_ROOT/site")" ]; then pass unsigned_refuses_absent_live_feed; else fail unsigned_refuses_absent_live_feed "exit $got"; fi
+mv "$TMP/live-moved.xml" "$LIVE"
+
+# unsigned_scratch_copy_then_sign: the documented separate-signing path keeps the earlier items
+SCRATCH="$TMP/scratch/appcast.xml"; mkdir -p "$TMP/scratch"; cp "$LIVE" "$SCRATCH"
+if "$LIVE_SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" --out "$SCRATCH" >/dev/null 2>&1 \
+   && [ "$(grep -c '<item>' "$SCRATCH")" = 2 ] && ! grep -q 'sparkle-signatures' "$SCRATCH" && cmp -s "$LIVE" "$TMP/live-before.xml"; then
+  pass unsigned_scratch_copy_then_sign
+else
+  fail unsigned_scratch_copy_then_sign
+fi
+
 # no_network_or_key_generation: the script never fetches, uploads, or generates keys
 if ! grep -Eq '\b(curl|wget|generate_keys|nc|scp|gh)\b' "$SCRIPT"; then pass no_network_or_key_generation; else fail no_network_or_key_generation; fi
 

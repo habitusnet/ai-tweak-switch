@@ -41,7 +41,20 @@ The built-in updater (Sparkle 2, from 0.8.0) checks a signed feed and verifies e
      --sign-update .build/artifacts/sparkle/Sparkle/bin/sign_update
    ```
 
-   This adds the release to `site/appcast.xml` (newest first: version, build from `build/AI Switch.app`, length, `sparkle:edSignature`, minimum macOS 27.0, Apple silicon, and a link to the GitHub Release notes), then has `sign_update` sign the feed, both with the Keychain key. To sign the DMG separately, pass `--ed-signature "$(sign_update -p <dmg>)"` instead and run `sign_update site/appcast.xml` afterwards: the app refuses an unsigned feed (`SURequireSignedFeed`). Check that `sign_update --verify site/appcast.xml` succeeds, and commit the feed with the website changes. It goes live with the merge in the next step, never before the release is published, because the feed points at the release's download.
+   This adds the release to `site/appcast.xml` (newest first: version, build from `build/AI Switch.app`, length, `sparkle:edSignature`, minimum macOS 27.0, Apple silicon, and a link to the GitHub Release notes), then has `sign_update` sign the feed, both with the Keychain key (account `ch.habitusnet.aiswitch`, the script's `--key-account` default). Check that `sign_update --account ch.habitusnet.aiswitch --verify site/appcast.xml` succeeds, and commit the feed with the website changes.
+
+   To sign the DMG separately, work on a copy. `--ed-signature` leaves the feed unsigned and the app refuses an unsigned feed (`SURequireSignedFeed`), so in that mode the script refuses to write `site/appcast.xml`, by default or by name:
+
+   ```sh
+   SIGN=.build/artifacts/sparkle/Sparkle/bin/sign_update
+   cp site/appcast.xml build/appcast.xml        # start from the published feed, or the earlier releases are lost
+   scripts/make-appcast.sh "build/AI Switch-<version>.dmg" <download-url> \
+     --ed-signature "$("$SIGN" --account ch.habitusnet.aiswitch -p "build/AI Switch-<version>.dmg")" --out build/appcast.xml
+   "$SIGN" --account ch.habitusnet.aiswitch build/appcast.xml
+   "$SIGN" --account ch.habitusnet.aiswitch --verify build/appcast.xml && mv build/appcast.xml site/appcast.xml
+   ```
+
+   The copy must be named `.xml`, because `sign_update` treats only `.xml` files as feeds. It goes live with the merge in the next step, never before the release is published, because the feed points at the release's download.
 9. **Publish.** With owner approval: publish the release (this creates the tag), update `site/download.html` and `README.md`, and merge to `main` (merging publishes the website and the appcast).
 10. **Homebrew.** `scripts/make-cask.sh "build/AI Switch-<version>.dmg" https://github.com/habitusnet/ai-tweak-switch/releases/download/v<version>/AI.Switch-<version>.dmg`, then `scripts/tests/cask-audit.sh packaging/homebrew/ai-switch.rb`. Commit the cask; with owner approval copy it to the tap. `brew fetch --cask habitusnet/tap/ai-switch` must download the file and pass its checksum. The cask's download needs the repository to be public.
 

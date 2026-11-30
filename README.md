@@ -31,7 +31,7 @@ brew install --cask habitusnet/tap/ai-switch
 
 It installs the same signed, notarized DMG and checks the same SHA-256.
 
-**Update.** From 0.8.0, AI Switch can update itself once you allow update checks in Settings › Updates; it asks before every install and waits while a change, download or generation is running. To update by hand instead (and from 0.7.0, which can't update itself): stop any generation in Local AI, open History and decide any pending change, quit, then replace the app (or run `brew upgrade --cask ai-switch`). Keep the data folder; your history, answers and models carry over.
+**Update.** From 0.8.0, AI Switch can update itself once you allow update checks in Settings › Updates; it asks before every install and waits while a change, download or generation is running. To update by hand instead (and from 0.7.0, which can't update itself): stop any generation in Local AI, open History and decide any pending change, quit, then replace the app (or run `brew upgrade --cask ai-switch`, which works whether or not you allow update checks; if the app has already updated itself, Homebrew may install the same version once more). Keep the data folder; your history, answers and models carry over.
 
 **Remove.** Decide any pending Siri change in History first, because deleting the app doesn’t restore preferences. Turn off Launch at login if you turned it on, quit, and move the app to the Trash (or run `brew uninstall --cask ai-switch`). To remove its data too, delete `~/Library/Application Support/AI Switch/`, or use `brew uninstall --zap --cask ai-switch`, which moves that folder to the Trash.
 

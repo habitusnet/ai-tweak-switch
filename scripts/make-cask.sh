@@ -47,6 +47,8 @@ SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 CASK_URL="$(V="$VERSION" U="$URL" perl -e '$u = $ENV{U}; $v = quotemeta $ENV{V}; $u =~ s/(?<![0-9])(?<![0-9]\.)$v(?![0-9])(?!\.[0-9])/#{version}/g; print $u')"
 
 # No `verified:` parameter: Homebrew 7 deprecates it and warns on every install.
+# No `auto_updates`: the app updates itself only after the person allows update checks, and that starts off,
+# so `brew upgrade` must keep offering new versions.
 URL_STANZA="  url \"$CASK_URL\""
 
 mkdir -p "$(dirname "$OUT")"
@@ -67,7 +69,6 @@ $URL_STANZA
     strategy :github_latest
   end
 
-  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :golden_gate
 
