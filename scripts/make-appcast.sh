@@ -55,9 +55,12 @@ same_file() {
   [ "$a/$(basename "$1")" = "$b/$(basename "$2")" ]
 }
 LIVE="$ROOT/site/appcast.xml"
-if [ -z "$SIGN_UPDATE" ] && same_file "$OUT" "$LIVE"; then
-  refuse "--ed-signature leaves the feed unsigned, and the app refuses an unsigned feed, so it never writes $LIVE. Use --sign-update, or copy the feed, pass the copy with --out, sign and verify it, then move it into place."
-fi
+refuse_unsigned_live_feed() {
+  if [ -z "$SIGN_UPDATE" ] && same_file "$OUT" "$LIVE"; then
+    refuse "--ed-signature leaves the feed unsigned, and the app refuses an unsigned feed, so it never writes $LIVE. Use --sign-update, or copy the feed, pass the copy with --out, sign and verify it, then move it into place."
+  fi
+}
+refuse_unsigned_live_feed
 
 [ -f "$DMG" ] || refuse "no file at $DMG"
 NAME="$(basename "$DMG")"
@@ -95,6 +98,9 @@ fi
   || refuse "the EdDSA signature must be base64 of 64 bytes"
 
 mkdir -p "$(dirname "$OUT")"
+# Again now that the folder exists: a path through a folder that didn't exist (missing/../site/appcast.xml)
+# only resolves to the live feed after mkdir.
+refuse_unsigned_live_feed
 # Staged next to the output as appcast.xml (sign_update treats only .xml files as feeds), then moved into place.
 STAGE="$(mktemp -d "$(dirname "$OUT")/.appcast.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT

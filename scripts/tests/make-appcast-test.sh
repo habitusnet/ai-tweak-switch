@@ -143,7 +143,10 @@ expect_live_refusal unsigned_refuses_default_live_feed
 expect_live_refusal unsigned_refuses_explicit_live_feed --out "$LIVE"
 expect_live_refusal unsigned_refuses_live_feed_by_other_path --out "$LIVE_ROOT/scripts/../site/appcast.xml"
 expect_live_refusal unsigned_refuses_live_feed_by_symlink --out "$TMP/elsewhere/link.xml"
-(cd "$LIVE_ROOT/site" && expect_live_refusal unsigned_refuses_live_feed_by_relative_path --out appcast.xml)
+# Not in a subshell, so a failure here reaches FAILED.
+cd "$LIVE_ROOT/site"; expect_live_refusal unsigned_refuses_live_feed_by_relative_path --out appcast.xml; cd "$ROOT"
+# A path through a folder that doesn't exist yet only names the live feed once the script creates that folder.
+expect_live_refusal unsigned_refuses_live_feed_through_missing_folder --out "$LIVE_ROOT/missing/../site/appcast.xml"
 
 # unsigned_refuses_absent_live_feed: the refusal doesn't depend on the feed existing, and creates nothing
 rm -f "$TMP/elsewhere/link.xml"; mv "$LIVE" "$TMP/live-moved.xml"
