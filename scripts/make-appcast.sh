@@ -61,7 +61,7 @@ refuse_unsigned_live_feed() {
   fi
 }
 # mv into a folder would keep the staged file's name, appcast.xml, so a folder could stand in for the live feed.
-case "$OUT" in */) refuse "--out must name a file, not a folder: $OUT" ;; esac
+case "$OUT" in */|.|..|*/.|*/..) refuse "--out must name a file, not a folder: $OUT" ;; esac
 [ ! -d "$OUT" ] || refuse "--out must name a file, not a folder: $OUT"
 refuse_unsigned_live_feed
 
@@ -101,8 +101,10 @@ fi
   || refuse "the EdDSA signature must be base64 of 64 bytes"
 
 mkdir -p "$(dirname "$OUT")"
-# Again now that the folder exists: a path through a folder that didn't exist (missing/../site/appcast.xml)
-# only resolves to the live feed after mkdir.
+# From here on OUT is the folder's physical path plus a file name, so a path through a folder that didn't
+# exist before mkdir (missing/../site/appcast.xml) is checked as what it now names.
+OUT="$(cd "$(dirname "$OUT")" && pwd -P)/$(basename "$OUT")" || refuse "cannot resolve --out"
+[ ! -d "$OUT" ] || refuse "--out must name a file, not a folder: $OUT"
 refuse_unsigned_live_feed
 # Staged next to the output as appcast.xml (sign_update treats only .xml files as feeds), then moved into place.
 STAGE="$(mktemp -d "$(dirname "$OUT")/.appcast.XXXXXX")"
