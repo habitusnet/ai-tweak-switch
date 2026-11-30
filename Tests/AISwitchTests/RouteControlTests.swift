@@ -170,6 +170,7 @@ final class RouteControlTests: XCTestCase {
         XCTAssertEqual(model.records.first { $0.id == record.id }?.state, .applied, "The record stays for review")
 
         model.routeControl = nil  // The same explanation when routing control isn't available at all.
+        model.message = ""
         model.restoreRoute(record)
         XCTAssertTrue(model.message.contains("can no longer be restored automatically"), model.message)
     }
