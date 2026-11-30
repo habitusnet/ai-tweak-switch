@@ -223,6 +223,8 @@ extension AppModel {
         case .blocked: return (.warning, "The plan stopped before a step whose check didn't pass. \(completed) of \(total) steps ran.")
         case .failed: return (.failure, "The plan stopped at a failed step. \(completed) of \(total) steps finished; review History.")
         case .recordingUnavailable: return (.failure, "Recovery history can't record new changes, so the plan stopped. \(completed) of \(total) steps finished.")
+        case .cancelledByPerson: return (.warning, "You cancelled step \(completed + 1). Nothing after it ran.")
+        case .skipped: return (.warning, "Step \(completed + 1) was skipped: the helper changed or isn't eligible.")
         }
     }
 

@@ -110,10 +110,38 @@ final class PlanAdapterTests: XCTestCase {
         var review = await reviewed(plan)
         review[later.id] = PreflightReading(fingerprint: "", summary: "")
         let result = await PlanRunner.run(plan, reviewed: review, recorder: recorder)
-        XCTAssertEqual(result.stop, .failed(first.id))
-        XCTAssertEqual(result.states[later.id], .notRun("Not run: an earlier step failed."))
+        XCTAssertEqual(result.stop, .cancelledByPerson(first.id), "a cancelled prompt reads as cancelled, not failed (R9)")
+        XCTAssertEqual(result.states[later.id], .notRun("Not run: an earlier step was cancelled."))
         let states = await service.snapshot().records.map(\.state)
         XCTAssertEqual(states, [.cancelled])
+    }
+
+    /// R9: the helper changed between the plan's check and its run, so the step is skipped, not failed.
+    func testHelperChangedAtRunTimeReadsAsSkipped() async throws {
+        let auth = ScriptedAuthorizer(.completed(output: ""))
+        let box = IdentityBox(system)
+        let name = helper.name
+        let step = AdminQuitStep(target: helper, dependencies: [], allowlist: allow, currentUID: 501, authorizer: auth,
+                                 lookup: ProcessLookup(identity: { _ in box.value }, name: { _ in name }))
+        let later = HelperReclaimStep(dependencies: [step.id], sample: { [] }, signal: { _ in XCTFail("must not signal"); return [] })
+        let plan = try ActionPlan([step, later])
+        var (_, recorder) = try await journal()
+        var review = await reviewed(plan)
+        review[later.id] = PreflightReading(fingerprint: "", summary: "")
+        // Changes after the runner's own preflight, right before the step's fresh check.
+        recorder.begin = { [begin = recorder.begin] record in box.value = ProcessIdentity(uid: 262, startedSeconds: 999, startedMicroseconds: 0); try await begin(record) }
+        let result = await PlanRunner.run(plan, reviewed: review, recorder: recorder)
+        XCTAssertEqual(result.stop, .skipped(step.id))
+        XCTAssertEqual(result.states[later.id], .notRun("Not run: an earlier step was skipped."))
+        XCTAssertTrue(auth.commands.isEmpty, "nothing was run")
+    }
+
+    func testAdminOutcomesThatEndAPlanWithoutFailing() {
+        XCTAssertEqual(AdminQuitStep.ending(for: .cancelled), .cancelledByPerson)
+        XCTAssertEqual(AdminQuitStep.ending(for: .stale), .skipped)
+        XCTAssertEqual(AdminQuitStep.ending(for: .notEligible), .skipped)
+        XCTAssertNil(AdminQuitStep.ending(for: .failed("x")))
+        XCTAssertNil(AdminQuitStep.ending(for: .requested))
     }
 
     // MARK: Routing control
@@ -195,5 +223,15 @@ final class PlanAdapterTests: XCTestCase {
         XCTAssertEqual(try text(), edited)
         let conflictState = await service.snapshot().records.first?.state
         XCTAssertEqual(conflictState, .conflict)
+    }
+}
+
+private final class IdentityBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: ProcessIdentity
+    init(_ value: ProcessIdentity) { current = value }
+    var value: ProcessIdentity {
+        get { lock.lock(); defer { lock.unlock() }; return current }
+        set { lock.lock(); current = newValue; lock.unlock() }
     }
 }

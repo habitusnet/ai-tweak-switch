@@ -132,6 +132,14 @@ public struct PlanRecorder: Sendable {
 }
 
 /// The one record a step may create (or, when restoring, the existing record it updates).
+/// How a step that didn't succeed ended, when that wasn't a failure.
+public enum StepEnding: Equatable, Sendable {
+    /// The person cancelled it (for example at the password prompt). Nothing ran.
+    case cancelledByPerson
+    /// Its fresh check found the target changed or no longer eligible. Nothing ran.
+    case skipped
+}
+
 public actor StepRecorder {
     private let base: PlanRecorder
     private let prefix: String
@@ -148,6 +156,11 @@ public actor StepRecorder {
         try await base.begin(next)
         record = next
     }
+
+    public private(set) var ending: StepEnding?
+
+    /// Set by a step that ends without succeeding but without failing, before it finishes its record.
+    public func end(_ ending: StepEnding) { self.ending = ending }
 
     public func finish(_ state: OperationRecord.State, detail: String) async {
         guard let record, finishedState == nil else { return }
@@ -176,6 +189,10 @@ public enum PlanStopReason: Equatable, Sendable {
     case blocked(PlanStepID)
     case cancelled
     case recordingUnavailable
+    /// The person cancelled this step; nothing after it ran.
+    case cancelledByPerson(PlanStepID)
+    /// This step's target changed or isn't eligible, so it was skipped; nothing after it ran.
+    case skipped(PlanStepID)
 }
 
 public struct CompletedStep: Equatable, Sendable {
@@ -244,8 +261,17 @@ public enum PlanRunner {
                 let state = await stepRecorder.finishedState ?? .needsReview
                 let shown = await recorder.current(record.id)?.detail ?? "The outcome could not be read back from History."
                 guard state == .applied || state == .completed else {
-                    await set(step.id, .failed(shown))
-                    return await stop(.failed(step.id), from: index + 1, note: "Not run: an earlier step failed.")
+                    switch await stepRecorder.ending {
+                    case .cancelledByPerson?:
+                        await set(step.id, .done(state, shown))
+                        return await stop(.cancelledByPerson(step.id), from: index + 1, note: "Not run: an earlier step was cancelled.")
+                    case .skipped?:
+                        await set(step.id, .done(state, shown))
+                        return await stop(.skipped(step.id), from: index + 1, note: "Not run: an earlier step was skipped.")
+                    case nil:
+                        await set(step.id, .failed(shown))
+                        return await stop(.failed(step.id), from: index + 1, note: "Not run: an earlier step failed.")
+                    }
                 }
                 completed.append(CompletedStep(id: step.id, recordID: record.id))
                 await set(step.id, .done(state, shown))

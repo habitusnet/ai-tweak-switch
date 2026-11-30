@@ -202,6 +202,15 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertFalse(model.canWrite)
     }
 
+    /// R9: a cancelled prompt and a skipped step are warnings with their own words, never failures.
+    func testCancelledAndSkippedStepMessages() {
+        let id = SiriPreferenceStep.stepID
+        XCTAssertEqual(AppModel.planMessage(.cancelledByPerson(id), completed: 1, total: 3).0, .warning)
+        XCTAssertEqual(AppModel.planMessage(.cancelledByPerson(id), completed: 1, total: 3).1, "You cancelled step 2. Nothing after it ran.")
+        XCTAssertEqual(AppModel.planMessage(.skipped(id), completed: 0, total: 2).0, .warning)
+        XCTAssertEqual(AppModel.planMessage(.skipped(id), completed: 0, total: 2).1, "Step 1 was skipped: the helper changed or isn't eligible.")
+    }
+
     func testValueChangedAfterReviewStopsThePlanWithoutWriting() async throws {
         let spy = PlanSpy(true)
         let model = makeModel(spy)

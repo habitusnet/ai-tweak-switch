@@ -171,7 +171,17 @@ public struct AdminQuitStep: PlannableAction {
             AdminReclaimer.quit(target, allowlist: allowlist, currentUID: uid, authorizer: authorizer, lookup: lookup)
         }.value
         await report(outcome)
+        if let ending = Self.ending(for: outcome) { await recorder.end(ending) }
         await recorder.finish(outcome.state, detail: "\(target.name): \(outcome.description)")
+    }
+
+    /// A cancelled prompt and a target that changed or isn't eligible end the plan without counting as failures (R9).
+    public static func ending(for outcome: AdminQuitOutcome) -> StepEnding? {
+        switch outcome {
+        case .cancelled: .cancelledByPerson
+        case .stale, .notEligible: .skipped
+        case .requested, .gone, .replaced, .failed: nil
+        }
     }
 }
 
