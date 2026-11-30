@@ -19,7 +19,7 @@ jobs:
     # A normal run takes about 3 minutes; a hung test (one hung for 28 minutes on 2026-11-18) stops here.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain
         run: |
           swift --version
