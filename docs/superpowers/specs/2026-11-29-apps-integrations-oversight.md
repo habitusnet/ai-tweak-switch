@@ -34,6 +34,8 @@ Sourced today: `ollama launch claude` for Claude Code, from Ollama's quickstart 
 
 `ChangeDebouncer` (pure, injectable clock): a change fires after 2 s of quiet, no later than 10 s after the first pending change, and at most once per 15 s. The integrity re-check uses 5 s quiet, 60 s cap, and at most once per 15 minutes. These values are conservative choices, not measured against the idle-CPU target.
 
+Claude Code rewrites `~/.claude.json` while it runs (account state, history), and the same file holds its user-scope MCP servers, so it stays an integrity source behind a digest gate (`IntegrityDigestGate`, eng review R17/D28). A change to it counts only when a digest of its redacted `hooks`, `mcpServers` and `projects.*.mcpServers` entries differs from the last counted one. The digest is read through `BoundedFile` off the main actor, and the content isn't kept. The first change after launch counts and sets that digest; a file that can't be read, parsed or is over 1 MiB always counts. A change to a secret value alone (one the baseline redacts) doesn't count, matching what the baseline itself can see. `settings.json` and instruction files still count on any change.
+
 ## Evidence-gated
 
 - Which in-agent and launch commands exist for each agent beyond `ollama launch claude` (owner gate: add `sourceURL` and a THIRD_PARTY_FACTS entry for each).

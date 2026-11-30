@@ -171,6 +171,40 @@ final class AgentAppsTests: XCTestCase {
         controller.stopAll()
     }
 
+    /// R17 (eng review 2026-11-29, D28): ~/.claude.json, which Claude Code rewrites for account state and history,
+    /// triggers a harness check only when its hooks or MCP entries change; settings.json still does on any change.
+    func testClaudeJSONRewritesWithoutHookOrMCPChangesRunNoCheck() async throws {
+        let home = directory()
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        let claudeJSON = home.appendingPathComponent(".claude.json").path
+        let settings = home.appendingPathComponent(".claude/settings.json").path
+        func put(_ text: String) throws { try Data(text.utf8).write(to: URL(fileURLWithPath: claudeJSON)) }
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue, home: home,
+                                             makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        var integrity = 0
+        controller.onIntegrityDue = { integrity += 1 }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+
+        try put(#"{"numStartups": 1, "mcpServers": {"a": {"command": "a"}}}"#)
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 1 }
+        try put(#"{"numStartups": 2, "mcpServers": {"a": {"command": "a"}}}"#)
+        watcher.fire(claudeJSON)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(integrity, 1, "a rewrite with the same hooks and MCP entries runs no check")
+        try put(#"{"numStartups": 2, "mcpServers": {"a": {"command": "b"}}}"#)
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 2 }
+        watcher.fire(settings)
+        try await waitUntil { integrity == 3 }
+        controller.stopAll()
+    }
+
     /// Two agents, each with one watched file that is also a hooks/MCP source.
     private func twoAgentCatalogue() throws -> HarnessCatalogue {
         func agent(_ id: String) -> String {

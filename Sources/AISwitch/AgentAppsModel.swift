@@ -29,6 +29,7 @@ final class OversightController: ObservableObject {
     /// (or no longer found) drops its queued re-checks (eng review R4/D22).
     private var pendingReadings: Set<String> = []
     private var pendingIntegrity: Set<String> = []
+    private var integrityGate = IntegrityDigestGate()
     var onReadingsDue: (() -> Void)?
     var onIntegrityDue: (() -> Void)?
 
@@ -129,7 +130,16 @@ final class OversightController: ObservableObject {
             }
         }
         guard OversightWatchPlan.affectsIntegrity(path: path, entry: entry, home: home) else { return }
-        integrityDebouncer.note(time); pendingIntegrity.insert(harnessID)
+        guard IntegrityDigestGate.isGated(path: path, home: home) else { return noteIntegrity(harnessID) }
+        Task { [weak self] in
+            let digest = await Task.detached { IntegrityDigestGate.digest(path: path) }.value
+            guard let self, self.isActive(harnessID), self.integrityGate.counts(path: path, digest: digest) else { return }
+            self.noteIntegrity(harnessID)
+        }
+    }
+
+    private func noteIntegrity(_ harnessID: String) {
+        integrityDebouncer.note(now()); pendingIntegrity.insert(harnessID)
         if integrityTask == nil {
             integrityTask = Task { [weak self] in
                 await self?.drain(\.integrityDebouncer, pending: \.pendingIntegrity) { $0.onIntegrityDue?() }

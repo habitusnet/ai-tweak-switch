@@ -100,6 +100,38 @@ public enum OversightWatchPlan {
     }
 }
 
+// MARK: - ~/.claude.json digest gate
+
+/// Claude Code rewrites `~/.claude.json` while it runs (account state, history), and the same file holds its user-scope
+/// MCP servers, so it stays an integrity source. A change to it counts only when its hooks and MCP entries
+/// (`hooks`, `mcpServers`, `projects.*.mcpServers`, as the baseline keeps them, redacted) differ from the last
+/// counted read. The first change after launch counts and sets that point; a file that can't be read, parsed or is over
+/// the size limit always counts. Other sources count on any change (eng review R17/D28).
+public struct IntegrityDigestGate: Sendable {
+    private var last: [String: String] = [:]
+
+    public init() {}
+
+    public static func isGated(path: String, home: URL) -> Bool {
+        path == home.appendingPathComponent(".claude.json").path
+    }
+
+    /// A digest of the redacted hooks and MCP entries; nil when the file can't be read or parsed. Reads through
+    /// `BoundedFile`; the content never leaves this function. Call it off the main actor.
+    public static func digest(path: String) -> String? {
+        guard case .success(let data) = BoundedFile.read(path, cap: RouteReader.settingsCap),
+              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { return nil }
+        return BaselineItem.digest(SettingsExtractor.extractJSON(data) ?? "")
+    }
+
+    /// Whether this change counts; a counted digest becomes the comparison point.
+    public mutating func counts(path: String, digest: String?) -> Bool {
+        guard let digest else { return true }
+        defer { last[path] = digest }
+        return last[path] != digest
+    }
+}
+
 // MARK: - Debounce
 
 /// Coalesces bursts of file changes into one action: it fires after `quiet` seconds without a change, never later

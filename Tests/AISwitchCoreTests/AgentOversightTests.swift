@@ -139,6 +139,37 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertEqual(OversightChoices(stored: nil, known: ["a"]).overseen, [], "off by default")
     }
 
+    // MARK: ~/.claude.json digest gate (eng review R17/D28)
+
+    func testClaudeJSONCountsOnlyWhenItsHooksOrMCPEntriesChange() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gate-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent(".claude.json").path
+        func put(_ text: String) throws { try Data(text.utf8).write(to: URL(fileURLWithPath: path)) }
+        var gate = IntegrityDigestGate()
+        func counts() -> Bool { gate.counts(path: path, digest: IntegrityDigestGate.digest(path: path)) }
+
+        try put(#"{"numStartups": 1, "mcpServers": {"a": {"command": "a"}}}"#)
+        XCTAssertTrue(counts(), "the first change after launch counts and sets the comparison point")
+        try put(#"{"numStartups": 2, "history": ["x"], "mcpServers": {"a": {"command": "a"}}}"#)
+        XCTAssertFalse(counts(), "account state and history alone don't count")
+        try put(#"{"numStartups": 2, "mcpServers": {"a": {"command": "b"}}}"#)
+        XCTAssertTrue(counts(), "a user-scope MCP server changed")
+        try put(#"{"numStartups": 3, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertTrue(counts(), "a project's MCP servers changed")
+        try put(#"{"numStartups": 4, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"lastCost": 1, "mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertFalse(counts(), "other project keys don't count")
+        try put(#"{"numStartups": 4, "hooks": {"Stop": []}, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertTrue(counts(), "hooks changed")
+        try put("{ not json")
+        XCTAssertTrue(counts(), "a file that can't be parsed counts")
+        try FileManager.default.removeItem(atPath: path)
+        XCTAssertTrue(counts(), "a file that can't be read counts")
+        XCTAssertTrue(IntegrityDigestGate.isGated(path: path, home: folder))
+        XCTAssertFalse(IntegrityDigestGate.isGated(path: folder.appendingPathComponent(".claude/settings.json").path, home: folder))
+    }
+
     // MARK: Live watcher
 
     func testLiveWatcherReportsWriteAndAtomicReplace() throws {
