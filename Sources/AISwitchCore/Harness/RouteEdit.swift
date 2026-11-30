@@ -169,6 +169,13 @@ public enum RouteEditor {
     public static func write(path: String, keyPath: String, expected: String?, value: String?,
                              expectedCreatedDepth: Int?? = nil, removeCreatedFrom: Int? = nil,
                              uid: uid_t = getuid()) -> RouteWriteOutcome {
+        write(path: path, keyPath: keyPath, expected: expected, value: value, expectedCreatedDepth: expectedCreatedDepth,
+              removeCreatedFrom: removeCreatedFrom, uid: uid, beforeFinalCheck: { _ in })
+    }
+
+    static func write(path: String, keyPath: String, expected: String?, value: String?,
+                      expectedCreatedDepth: Int?? = nil, removeCreatedFrom: Int? = nil,
+                      uid: uid_t = getuid(), beforeFinalCheck: (URL) -> Void) -> RouteWriteOutcome {
         let keys = components(keyPath)
         let file: LoadedFile
         switch load(path: path, uid: uid) {
@@ -199,11 +206,9 @@ public enum RouteEditor {
               let editedObject = try? JSONSerialization.jsonObject(with: Data(edited)) as? NSDictionary,
               editedObject.isEqual(expectedObject) else { return .refused(.unexpectedLayout) }
 
-        let url = URL(fileURLWithPath: path)
         do {
-            try DurableFile.replace(url, with: Data(edited)) { temporary in
-                guard chmod(temporary.path, file.mode & 0o777) == 0 else { throw RouteEditError.writeFailed }
-                // Last check before the rename: the same file, with the same bytes, is still there.
+            try replace(path: path, with: edited, mode: file.mode & 0o777, beforeFinalCheck: beforeFinalCheck) {
+                // Last check, right before the rename: the same file, with the same bytes, is still there.
                 guard case .success(let again) = load(path: path, uid: uid), again.device == file.device,
                       again.inode == file.inode, again.bytes == file.bytes else { throw RouteEditError.changedSinceCheck }
             }
@@ -221,6 +226,39 @@ public enum RouteEditor {
               case .success(let readback) = locate(keyPath: keys, in: after.bytes), readback.value == value
         else { return .uncertain(.readbackMismatch) }
         return .written(createdDepth: value == nil ? nil : located.createdDepth)
+    }
+
+    /// Like `DurableFile.replace`, but `finalCheck` runs after the temporary file is written, given `mode`, flushed
+    /// and closed, immediately before the rename. `DurableFile` runs its hook before the flush, which can take a
+    /// noticeable time (`F_FULLFSYNC`); a save another program makes during it would be lost. Moving the check here
+    /// narrows that window to the check's own read and the rename; without a lock both programs honour, nothing
+    /// closes it. Every failure before the rename removes the temporary file and leaves `path` untouched.
+    static func replace(path: String, with bytes: [UInt8], mode: mode_t,
+                        beforeFinalCheck: (URL) -> Void, finalCheck: () throws -> Void) throws {
+        let url = URL(fileURLWithPath: path)
+        let directory = url.deletingLastPathComponent()
+        let temporary = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        let fd = open(temporary.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw DurableFile.Failure.create(errno) }
+        var descriptor: Int32? = fd
+        do {
+            guard fchmod(fd, mode) == 0 else { throw RouteEditError.writeFailed }
+            try DurableFile.writeAll(fd, Data(bytes))
+            guard DurableFile.flush(fd) else { throw DurableFile.Failure.sync(errno) }
+            descriptor = nil
+            guard close(fd) == 0 else { throw DurableFile.Failure.write(errno) }
+            beforeFinalCheck(temporary)
+            try finalCheck()
+            guard rename(temporary.path, url.path) == 0 else { throw DurableFile.Failure.rename(errno) }
+        } catch {
+            if let descriptor { close(descriptor) }
+            unlink(temporary.path)
+            throw error
+        }
+        let parent = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard parent >= 0 else { throw DurableFile.Failure.directorySync(errno) }
+        defer { close(parent) }
+        guard DurableFile.flush(parent) else { throw DurableFile.Failure.directorySync(errno) }
     }
 
     // MARK: Loading

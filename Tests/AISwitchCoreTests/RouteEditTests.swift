@@ -178,6 +178,67 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(try text(), "{\"env\": {}}")
     }
 
+    /// R1 (eng review 2026-11-29, D19): the last same-file, same-bytes check runs after the temporary file is
+    /// written, given its mode, flushed and closed, so a save that lands during the slow flush is caught.
+    func testFinalCheckRunsAfterTheTemporaryFileIsComplete() throws {
+        try put("{\"model\": \"opus\"}")
+        chmod(path, 0o644)
+        var seen: (bytes: Data, mode: mode_t, open: Bool)?
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local, beforeFinalCheck: { temporary in
+            var info = stat()
+            if lstat(temporary.path, &info) == 0, let bytes = try? Data(contentsOf: temporary) {
+                seen = (bytes, info.st_mode & 0o777, Self.openFiles().contains(temporary.resolvingSymlinksInPath().path))
+            }
+        })
+        XCTAssertTrue(outcome.isWritten)
+        let final = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertEqual(seen?.bytes, final, "the temporary file already held the whole new document")
+        XCTAssertEqual(seen?.mode, 0o644, "and already had the original file's permissions")
+        XCTAssertEqual(seen?.open, false, "and was already flushed and closed")
+    }
+
+    /// The paths of the regular files this process has open (libproc).
+    private static func openFiles() -> Set<String> {
+        let pid = getpid()
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return [] }
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride)
+        let used = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, size)
+        var paths = Set<String>()
+        for fd in fds.prefix(Int(used) / MemoryLayout<proc_fdinfo>.stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+            var info = vnode_fdinfowithpath()
+            let got = proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, Int32(MemoryLayout<vnode_fdinfowithpath>.size))
+            guard got == Int32(MemoryLayout<vnode_fdinfowithpath>.size) else { continue }
+            let path = withUnsafeBytes(of: info.pvip.vip_path) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+            paths.insert(URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
+        }
+        return paths
+    }
+
+    func testASaveInPlaceDuringTheFlushIsKept() throws {
+        try put("{\"model\": \"opus\"}")
+        let theirs = "{\"model\": \"sonnet\"}"
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        beforeFinalCheck: { _ in try? self.put(theirs) })
+        XCTAssertEqual(outcome, .refused(.changedSinceCheck))
+        XCTAssertEqual(try text(), theirs, "the other program's save is what remains")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
+    func testAnAtomicSaveDuringTheFlushIsKeptEvenWithTheSameBytes() throws {
+        let original = "{\"model\": \"opus\"}"
+        try put(original)
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local, beforeFinalCheck: { _ in
+            // Another program replaces the file by rename with identical bytes: a new inode.
+            let other = self.folder.appendingPathComponent("other.json")
+            try? Data(original.utf8).write(to: other)
+            _ = rename(other.path, self.path)
+        })
+        XCTAssertEqual(outcome, .refused(.changedSinceCheck))
+        XCTAssertEqual(try text(), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
     func testRecordableValuesAreExactOrigins() {
         XCTAssertTrue(RouteEditor.isRecordable("http://127.0.0.1:1234"))
         XCTAssertTrue(RouteEditor.isRecordable("https://api.example.com"))
