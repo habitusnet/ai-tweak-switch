@@ -10,7 +10,18 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 ### Coding agents
 
+- Use Local Server and a plan's endpoint step read the managed settings file again right before acting, so managed settings that appeared after the last reading still stop the change before anything is recorded.
+- Restore Original says why when it can't read the setting (for example, the settings file became a symbolic link). It gives back the same value, not always the same bytes: escapes inside the edited setting may come back in plain form.
+- Turning Oversee off for an agent also drops a re-read or harness check its last change had queued. Rewrites of `~/.claude.json` start a harness check only when its hooks or MCP servers changed, not for account state or history. A check that comes due while another check runs now runs after it instead of being dropped. A watched file's folder can be removed and made again, and the card's caption follows what is being watched.
 - Use Local Server and Restore Original now make their last check that `~/.claude/settings.json` is unchanged after the new file has been written to disk, right before it replaces the old one. Before, the check came before that write finished, so if Claude Code saved the file during it, Claude Code's save could be overwritten. A much smaller window remains: the check's own read and the replacement.
+
+### Plans and helpers
+
+- A plan stops when History can't record a step's outcome, instead of reporting the step, and the plan, as finished.
+- In a plan, a cancelled password prompt reads "You cancelled step n. Nothing after it ran." and a helper that changed reads as skipped, neither as a failure. After a restore whose result isn't confirmed, the sheet says the settings file was replaced and to review that step in History.
+- While Show Profile Names… waits for the administrator password, plans don't run, an update doesn't install, and quitting waits for it.
+- A report value with a line break stays on one line in the Markdown and PDF report.
+- When an update is postponed because AI Switch is quitting, the message says it will be offered again at the next update check after AI Switch reopens.
 
 ### Release tooling
 
