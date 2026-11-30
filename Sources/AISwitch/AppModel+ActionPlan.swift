@@ -241,8 +241,7 @@ extension AppModel {
             try await self.begin(record)
         }, finish: { [weak self] record, state, detail in
             guard let self else { return false }
-            await self.finish(record, state: state, detail: detail)
-            return await self.records.contains { $0.id == record.id && $0.state == state }
+            return await self.finish(record, state: state, detail: detail)
         }, current: { [weak self] id in
             await self?.records.first { $0.id == id }
         }, canStart: { [weak self] in

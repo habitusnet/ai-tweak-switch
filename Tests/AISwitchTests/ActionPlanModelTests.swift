@@ -127,6 +127,81 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertNil(model.actionPlan)
     }
 
+    /// Replaces the history file for real, then reports a failed folder flush on chosen writes: the file and the
+    /// in-memory records hold the new state, but the write is not durable (OperationJournal.persist).
+    private final class FlakyFolderFlush: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        private let failing: Set<Int>
+        init(failing: Set<Int>) { self.failing = failing }
+        var writes: Int { lock.lock(); defer { lock.unlock() }; return count }
+        func replace(_ url: URL, _ data: Data) throws {
+            try DurableFile.replace(url, with: data)
+            lock.lock(); count += 1; let fail = failing.contains(count); lock.unlock()
+            if fail { throw DurableFile.Failure.directorySync(EIO) }
+        }
+    }
+
+    private func makeModel(_ spy: PlanSpy, flaky: FlakyFolderFlush) -> AppModel {
+        let helper = ProcInfo(pid: 999_999, name: Catalog.reclaimable.sorted().first!, feature: .siri, footprint: nil,
+                              identity: ProcessIdentity(uid: getuid(), startedSeconds: 1, startedMicroseconds: 2))
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureSnapshot: { _ in
+                                 SystemSnapshot(date: Date(), processes: [helper], siri: spy.value, intelligence: false,
+                                                pressure: .normal, physicalMemory: 0, appFootprint: nil)
+                             },
+                             captureExposure: { _ in
+                                 ExposureState(appleIntelligence: false, siri: spy.value, siriAIBeta: nil, siriAIAppInstalled: false,
+                                               providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [])
+                             },
+                             readSiriPreference: { spy.value },
+                             writeSiriPreference: { spy.write($0) },
+                             journal: JournalService(directory: directory, replaceFile: { try flaky.replace($0, $1) }))
+        model.planReclaimSignal = { spy.signal($0) }
+        return model
+    }
+
+    /// R18: write 1 begins the Siri step's record, write 2 finishes it.
+    func testFailedHistoryWriteAfterAMiddleStepStopsThePlan() async throws {
+        let spy = PlanSpy(true)
+        let flaky = FlakyFolderFlush(failing: [2])
+        let model = makeModel(spy, flaky: flaky)
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.togglePlanStep(HelperReclaimStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(spy.value, false, "the Siri step itself ran")
+        XCTAssertEqual(model.records.first?.state, .applied, "memory already holds the new state")
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.recordingUnavailable), "but the write wasn't durable, so the plan stops")
+        XCTAssertEqual(spy.signalled, [], "the next step never ran")
+        XCTAssertEqual(model.records.map(\.capability), ["siri.preference"])
+        XCTAssertFalse(model.canWrite)
+        XCTAssertEqual(flaky.writes, 2)
+    }
+
+    func testFailedHistoryWriteAfterTheFinalStepIsNotReportedAsSuccess() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy, flaky: FlakyFolderFlush(failing: [2]))
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.recordingUnavailable))
+        XCTAssertNotEqual(model.pendingSeverity, .success)
+        XCTAssertFalse(model.message.hasPrefix("All "), "no success line: \(model.message)")
+        XCTAssertFalse(model.recoveryStatus.isEmpty, "the storage warning stays")
+        XCTAssertFalse(model.canWrite)
+    }
+
     func testValueChangedAfterReviewStopsThePlanWithoutWriting() async throws {
         let spy = PlanSpy(true)
         let model = makeModel(spy)

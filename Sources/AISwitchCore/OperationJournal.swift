@@ -50,10 +50,16 @@ public final class OperationJournal {
     public private(set) var canWrite: Bool
     public private(set) var records: [OperationRecord]
     private let descriptor: Int32
+    private let replaceFile: ReplaceFile
     private var file: URL { directory.appendingPathComponent("operations.json") }
 
-    public init(directory: URL = OperationJournal.defaultDirectory) throws {
+    /// How the history file is replaced. Tests inject a failure; the app always uses `DurableFile.replace`.
+    public typealias ReplaceFile = @Sendable (URL, Data) throws -> Void
+    public static let durableReplace: ReplaceFile = { try DurableFile.replace($0, with: $1) }
+
+    public init(directory: URL = OperationJournal.defaultDirectory, replaceFile: @escaping ReplaceFile = OperationJournal.durableReplace) throws {
         self.directory = directory
+        self.replaceFile = replaceFile
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
         guard (try directory.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true else {
@@ -119,7 +125,7 @@ public final class OperationJournal {
     private func persist(_ next: [OperationRecord]) throws {
         let encoded = try JSONEncoder().encode(Envelope(version: 1, uid: getuid(), records: next))
         do {
-            try DurableFile.replace(file, with: encoded)
+            try replaceFile(file, encoded)
         } catch DurableFile.Failure.directorySync {
             // The new history is already in place, so memory follows the file; its rename may not survive
             // power loss, so the caller still fails closed.
