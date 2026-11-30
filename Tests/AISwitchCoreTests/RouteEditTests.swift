@@ -265,7 +265,7 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success(nil)), .alreadyRestored)
         XCTAssertEqual(RouteRestoration.evaluate(original: "https://a.example", applied: local, current: .success("https://a.example")), .alreadyRestored)
         XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success("http://localhost:11434")), .conflict)
-        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .failure(.unsupportedValue)), .unavailable)
+        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .failure(.unsupportedValue)), .unavailable(.unsupportedValue))
     }
 
     // MARK: Targets and catalogue

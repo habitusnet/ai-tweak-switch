@@ -124,6 +124,24 @@ final class RouteControlTests: XCTestCase {
         XCTAssertEqual(try text(), edited)
     }
 
+    /// R12 (eng review 2026-11-29): a restore that can't read the setting says why.
+    func testRestoreThatCantReadTheFileSaysWhy() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.pendingRouteRecord(for: "claude-code")?.state == .applied }
+        let record = try XCTUnwrap(model.pendingRouteRecord(for: "claude-code"))
+
+        let real = home.appendingPathComponent("real-settings.json").path
+        try FileManager.default.moveItem(atPath: settingsPath, toPath: real)
+        try FileManager.default.createSymbolicLink(atPath: settingsPath, withDestinationPath: real)
+        model.restoreRoute(record)
+        try await wait { !model.busy && model.records.first { $0.id == record.id }?.state == .conflict }
+        XCTAssertTrue(model.message.contains("The settings file is a symbolic link. AI Switch doesn't follow it."), model.message)
+        XCTAssertNotNil(model.pendingRouteRecord(for: "claude-code"), "still recoverable")
+    }
+
     func testRestoreWhenTheOriginalIsAlreadyBack() async throws {
         let original = "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.example\"}}"
         try put(original)

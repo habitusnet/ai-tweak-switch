@@ -108,10 +108,16 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
 
 /// `RestorationDecision` for a text value that may be absent: restore only while the file still holds what AI Switch wrote.
 public enum RouteRestoration: Equatable, Sendable {
-    case restore, alreadyRestored, conflict, unavailable
+    case restore, alreadyRestored, conflict
+    /// The current value couldn't be read; the error says why (eng review R12).
+    case unavailable(RouteEditError)
 
     public static func evaluate(original: String?, applied: String, current: Result<String?, RouteEditError>) -> Self {
-        guard case .success(let value) = current else { return .unavailable }
+        let value: String?
+        switch current {
+        case .failure(let error): return .unavailable(error)
+        case .success(let read): value = read
+        }
         if value == original { return .alreadyRestored }
         if value == applied { return .restore }
         return .conflict

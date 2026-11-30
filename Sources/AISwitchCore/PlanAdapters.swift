@@ -287,10 +287,14 @@ public struct RouteEditStep: PlannableAction {
             let detail = "Cannot safely restore the endpoint. Nothing was changed. \(error.message)"
             await recorder.finish(.conflict, detail: detail)
             return .conflict(detail)
-        default:
-            let detail = "The endpoint no longer reads what AI Switch wrote, or couldn't be read. Nothing was changed. Review \(edit.file)."
+        case (.unavailable(let error), _):
+            let detail = "Cannot read the endpoint to restore it. Nothing was changed. \(error.message) Review \(edit.file)."
             await recorder.finish(.conflict, detail: detail)
-            return decision == .unavailable ? .unavailable(detail) : .conflict(detail)
+            return .unavailable(detail)
+        default:
+            let detail = "The endpoint no longer reads what AI Switch wrote. Nothing was changed. Review \(edit.file)."
+            await recorder.finish(.conflict, detail: detail)
+            return .conflict(detail)
         }
     }
 }

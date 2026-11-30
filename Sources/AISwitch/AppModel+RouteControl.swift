@@ -150,9 +150,13 @@ extension AppModel {
             case (.restore, .refused(let error)?):
                 pendingSeverity = .warning; message = "Cannot safely restore the endpoint. Nothing was changed. \(error.message)"
                 await finish(record, state: .conflict, detail: message)
+            case (.unavailable(let error), _):
+                pendingSeverity = .warning
+                message = "Cannot read the endpoint to restore it. Nothing was changed. \(error.message) Review \(edit.file)."
+                await finish(record, state: .conflict, detail: message)
             default:
                 pendingSeverity = .warning
-                message = "The endpoint no longer reads what AI Switch wrote, or couldn't be read. Nothing was changed. Review \(edit.file)."
+                message = "The endpoint no longer reads what AI Switch wrote. Nothing was changed. Review \(edit.file)."
                 await finish(record, state: .conflict, detail: message)
             }
             requestRoutingSnapshot()
