@@ -140,6 +140,12 @@ public enum RouteEditor {
     public static let cap = 1 << 20
 
     /// `~/x` against `home`; absolute paths unchanged.
+    /// A fresh read of the managed settings, which take precedence over the user file: true when one sets the endpoint
+    /// or can't be read. The same rule as the routing reading, taken now rather than from the last snapshot.
+    public static func managedSetsEndpoint(_ settings: [RouteSetting], home: URL) -> Bool {
+        settings.contains { $0.scope == .managed && RouteReader.setsOrMaySet($0, home: home) }
+    }
+
     public static func expandedPath(_ setting: RouteSetting, home: URL) -> String { RoutingPaths.expand(setting.path, home: home) }
 
     /// A recordable value is exactly `scheme://host[:port]`: anything else (a path, query, user info, other case or

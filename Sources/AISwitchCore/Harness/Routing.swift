@@ -250,6 +250,12 @@ enum RouteReader {
         return .readings(managed + readings.filter { $0.scope != .managed })
     }
 
+    /// True when the file sets the key, or couldn't be read and so may set it: the rule the reading uses for a managed file.
+    static func setsOrMaySet(_ setting: RouteSetting, home: URL) -> Bool {
+        if case .notSet = outcome(setting, home: home, servers: [], scan: ServerScan(listeners: [], someUnreadable: false)) { return false }
+        return true
+    }
+
     private static func outcome(_ setting: RouteSetting, home: URL, servers: [LocalServerSpec], scan: ServerScan) -> Outcome {
         switch value(at: setting.keyPath, in: RoutingPaths.expand(setting.path, home: home)) {
         case .failure(let failure): return .set(.unknown(reason: failure.reason))

@@ -238,6 +238,41 @@ final class RouteControlTests: XCTestCase {
         XCTAssertEqual(try text(), "{}")
     }
 
+    /// R3 (eng review 2026-11-29, D21): the managed file is read again at the action, not taken from the routing
+    /// reading, which the periodic refresh never retakes.
+    func testManagedSettingsAppearingAfterTheReadingStillRefuseBeforeAnyRecord() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        XCTAssertNil(model.routeControlDisabledReason(for: claude), "nothing managed when the reading was taken")
+        let target = try XCTUnwrap(model.routeTargets(for: claude).first)
+
+        try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.corp.example\"}}", managedPath)
+        model.useLocalServer(target, for: claude)
+        try await wait { !model.busy && model.message.contains("Managed settings") }
+        XCTAssertTrue(model.records.isEmpty, "refused before any record")
+        XCTAssertEqual(try text(), "{}")
+    }
+
+    func testManagedSettingsAppearingBetweenReviewAndRunStopThePlanStep() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        model.openActionPlan()
+        let target = try XCTUnwrap(model.routeTargets(for: claude).first)
+        model.togglePlanStep(RouteEditStep.stepID(harnessID: claude.id, target: target))
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        XCTAssertEqual(model.actionPlan?.readyToRun, true)
+
+        try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.corp.example\"}}", managedPath)
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertNotEqual(model.actionPlan?.phase, .finished(.completed))
+        XCTAssertTrue(model.records.isEmpty, "the step's preflight refuses before its record")
+        XCTAssertEqual(try text(), "{}")
+    }
+
     func testRefusedWithoutWritableRecoveryHistoryOrAListeningServer() async throws {
         try put("{}")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

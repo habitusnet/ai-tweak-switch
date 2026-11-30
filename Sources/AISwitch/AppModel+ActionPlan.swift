@@ -126,7 +126,7 @@ extension AppModel {
                                                  path: RouteEditor.expandedPath(setting, home: environment.home),
                                                  servers: environment.catalogue.localServers ?? [], sockets: environment.sockets,
                                                  uid: environment.uid,
-                                                 blockedReason: { [weak self] in await self?.routePlanBlockedReason(entry) }))
+                                                 blockedReason: { [weak self] in await self?.liveRouteBlockedReason(entry) }))
                 }
             }
         }
@@ -144,14 +144,6 @@ extension AppModel {
                                          report: { @MainActor outcome in admin.quitResults[pid] = outcome }))
         }
         return actions
-    }
-
-    /// The single action's refusals that a check can't see from the file: a pending change for this tool, or a
-    /// managed reading. Asked again at every check.
-    private func routePlanBlockedReason(_ entry: HarnessEntry) -> String? {
-        if pendingRouteRecord(for: entry.id) != nil { return "Restore or dismiss the recorded endpoint change first." }
-        if managedSetsEndpoint(entry) { return "Managed settings set the endpoint, so a change to your settings wouldn't apply." }
-        return nil
     }
 
     /// Orders the chosen steps and runs each one's read-only check. Writes nothing.

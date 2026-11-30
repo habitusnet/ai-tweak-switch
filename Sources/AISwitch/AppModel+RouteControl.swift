@@ -46,6 +46,18 @@ extension AppModel {
         return readings.contains { $0.scope == .managed }
     }
 
+    /// The refusals the file check can't see, read now: a pending change for this tool, then the managed files (off the
+    /// main actor). Shared by Use Local Server and a plan's endpoint step, before any record (eng review R3/D21).
+    func liveRouteBlockedReason(_ entry: HarnessEntry) async -> String? {
+        if pendingRouteRecord(for: entry.id) != nil { return "Restore or dismiss the recorded endpoint change first." }
+        guard let environment = routeControl else { return "AI Switch can't change this tool's endpoint." }
+        let settings = entry.routeSettings ?? [], home = environment.home
+        if await Task.detached(operation: { RouteEditor.managedSetsEndpoint(settings, home: home) }).value {
+            return "Managed settings set the endpoint, so a change to your settings wouldn't apply."
+        }
+        return nil
+    }
+
     func routeControlDisabledReason(for entry: HarnessEntry) -> String? {
         if let reason = mutationDisabledReason { return reason }
         guard routeControl != nil, Self.editableRouteSetting(entry) != nil else { return "AI Switch can't change this tool's endpoint." }
@@ -64,6 +76,9 @@ extension AppModel {
         let label = entry.label
         message = "Checking and recording \(label)'s current endpoint…"
         runMutation { [self] in
+            if let reason = await liveRouteBlockedReason(entry) {
+                pendingSeverity = .warning; message = "\(label)'s endpoint wasn't changed. \(reason)"; return
+            }
             let checked = await Task.detached { () -> Result<RouteInspection, RouteEditError> in
                 guard target.stillListening(servers: servers, sockets: environment.sockets) else { return .failure(.targetNotListening) }
                 return RouteEditor.inspect(path: path, keyPath: setting.keyPath, uid: environment.uid)
