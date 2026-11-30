@@ -234,6 +234,8 @@ final class AppModel: ObservableObject {
     /// The Skills & agents segment count, computed once per check result rather than on every redraw.
     private(set) var harnessSkillsAttention = 0
     @Published private(set) var harnessChecking = false
+    /// The profile-name read while its password prompt is open; quitting waits for it.
+    var profileReadTask: Task<Void, Never>?
     /// Which Harnesses pane shows; session only, never persisted.
     @Published var harnessPane: HarnessPane = .copies
     /// Where each harness's settings point and which local model servers listen (routing spec). Ephemeral.
@@ -1881,8 +1883,10 @@ final class AppModel: ObservableObject {
         oversight.stopAll()
         quitting = true
         busy = true
+        let profileRead = profileReadTask
         Task {
             await activeTask?.value
+            await profileRead?.value
             await runtime.unload()
             do { try assertion.stop() } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false; return }
             quitApproved = true; NSApp.terminate(nil)

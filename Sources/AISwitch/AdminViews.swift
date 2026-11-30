@@ -53,7 +53,7 @@ struct ProfileNamesPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button("Show Profile Names…") { Task { await admin.readProfileNames(allowed: model.canRelease) } }
+                Button("Show Profile Names…") { model.readProfileNames() }
                     .disabled(because: admin.readingProfiles ? "Waiting for the administrator password."
                               : model.canRelease ? nil : "Wait for active work to finish.")
                 if case .shown = admin.profileNames {

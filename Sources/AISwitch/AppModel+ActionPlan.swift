@@ -175,7 +175,7 @@ extension AppModel {
     }
 
     func runActionPlan() {
-        guard canAct, var session = actionPlan, session.readyToRun, let plan = session.plan else { return }
+        guard canAct, !admin.readingProfiles, var session = actionPlan, session.readyToRun, let plan = session.plan else { return }
         var reviewed: [PlanStepID: PreflightReading] = [:]
         for (id, result) in session.reviewed { if case .ready(let reading) = result { reviewed[id] = reading } }
         session.phase = .running
@@ -197,7 +197,7 @@ extension AppModel {
 
     /// Restores completed restorable steps in reverse order, each by updating its own record.
     func restoreActionPlan() {
-        guard canAct, let session = actionPlan, session.canRestore, let plan = session.plan else { return }
+        guard canAct, !admin.readingProfiles, let session = actionPlan, session.canRestore, let plan = session.plan else { return }
         actionPlan?.phase = .restoring
         message = "Restoring completed changes, newest first…"
         let recorder = planRecorder(), completed = session.completed

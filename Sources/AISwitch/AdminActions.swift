@@ -70,6 +70,16 @@ final class AdminActions: ObservableObject {
 }
 
 extension AppModel {
+    /// Reads the profile names once, tracked so plans, quitting and update install wait for it (eng review R6).
+    func readProfileNames() {
+        guard profileReadTask == nil else { return }
+        let admin = admin, allowed = canRelease
+        profileReadTask = Task { [weak self] in
+            await admin.readProfileNames(allowed: allowed)
+            self?.profileReadTask = nil
+        }
+    }
+
     /// Running helpers that may be asked to quit with the administrator password.
     var adminQuitTargets: [ProcInfo] { processList.filter { admin.isEligible($0) } }
 

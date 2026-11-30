@@ -142,7 +142,7 @@ final class ActionPlanModelTests: XCTestCase {
         }
     }
 
-    private func makeModel(_ spy: PlanSpy, flaky: FlakyFolderFlush) -> AppModel {
+    private func makeInjectedModel(_ spy: PlanSpy, flaky: FlakyFolderFlush? = nil, admin: AdminActions? = nil) -> AppModel {
         let helper = ProcInfo(pid: 999_999, name: Catalog.reclaimable.sorted().first!, feature: .siri, footprint: nil,
                               identity: ProcessIdentity(uid: getuid(), startedSeconds: 1, startedMicroseconds: 2))
         let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
@@ -156,7 +156,8 @@ final class ActionPlanModelTests: XCTestCase {
                              },
                              readSiriPreference: { spy.value },
                              writeSiriPreference: { spy.write($0) },
-                             journal: JournalService(directory: directory, replaceFile: { try flaky.replace($0, $1) }))
+                             adminActions: admin,
+                             journal: flaky.map { flaky in JournalService(directory: directory, replaceFile: { try flaky.replace($0, $1) }) })
         model.planReclaimSignal = { spy.signal($0) }
         return model
     }
@@ -165,7 +166,7 @@ final class ActionPlanModelTests: XCTestCase {
     func testFailedHistoryWriteAfterAMiddleStepStopsThePlan() async throws {
         let spy = PlanSpy(true)
         let flaky = FlakyFolderFlush(failing: [2])
-        let model = makeModel(spy, flaky: flaky)
+        let model = makeInjectedModel(spy, flaky: flaky)
         try await ready(model)
         model.openActionPlan()
         model.togglePlanStep(SiriPreferenceStep.stepID)
@@ -186,7 +187,7 @@ final class ActionPlanModelTests: XCTestCase {
 
     func testFailedHistoryWriteAfterTheFinalStepIsNotReportedAsSuccess() async throws {
         let spy = PlanSpy(true)
-        let model = makeModel(spy, flaky: FlakyFolderFlush(failing: [2]))
+        let model = makeInjectedModel(spy, flaky: FlakyFolderFlush(failing: [2]))
         try await ready(model)
         model.openActionPlan()
         model.togglePlanStep(SiriPreferenceStep.stepID)
@@ -200,6 +201,34 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertFalse(model.message.hasPrefix("All "), "no success line: \(model.message)")
         XCTAssertFalse(model.recoveryStatus.isEmpty, "the storage warning stays")
         XCTAssertFalse(model.canWrite)
+    }
+
+    /// R6 (eng review 2026-11-29): while the profile names are being read (a password prompt is open), a plan
+    /// doesn't run and an update doesn't install.
+    func testAProfileReadHoldsPlansAndUpdateInstall() async throws {
+        let spy = PlanSpy(true)
+        let prompt = HeldPrompt()
+        let model = makeInjectedModel(spy, admin: AdminActions(authorizer: prompt))
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        XCTAssertNil(model.updateInstallBlocker)
+
+        model.readProfileNames()
+        try await wait { model.admin.readingProfiles }
+        model.runActionPlan()
+        XCTAssertEqual(model.actionPlan?.phase, .reviewed, "the plan waits for the profile read")
+        XCTAssertEqual(spy.writes, 0)
+        XCTAssertEqual(model.updateInstallBlocker, "The update waits until the profile read finishes. AI Switch doesn't quit for an update while a change, download or generation is in progress.")
+
+        prompt.release()
+        try await wait { !model.admin.readingProfiles && model.profileReadTask == nil }
+        XCTAssertNil(model.updateInstallBlocker)
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.completed))
     }
 
     /// R9: a cancelled prompt and a skipped step are warnings with their own words, never failures.
@@ -322,5 +351,15 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertEqual(other.actionPlan?.readyToRun, false)
         other.runActionPlan()
         XCTAssertFalse(other.busy)
+    }
+}
+
+/// A password prompt that stays open until the test releases it.
+private final class HeldPrompt: AdminAuthorizing, @unchecked Sendable {
+    private let gate = DispatchSemaphore(value: 0)
+    func release() { gate.signal() }
+    func run(_ command: AdminCommand) -> AdminRunResult {
+        gate.wait()
+        return .cancelled
     }
 }

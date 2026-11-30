@@ -5,7 +5,7 @@ extension AppModel {
     /// every journaled operation (Siri change or restore, reclamation, model download, load and generation)
     /// and the other work that sets it (validation, unload, clear, login registration).
     var updateInstallBlocker: String? {
-        UpdatePostponement.reason(busy: busy, quitting: availability.quitting,
-                                  work: inferencePhase.isWorking ? inferencePhase.rawValue : nil)
+        UpdatePostponement.reason(busy: busy || admin.readingProfiles, quitting: availability.quitting,
+                                  work: admin.readingProfiles ? "The profile read" : inferencePhase.isWorking ? inferencePhase.rawValue : nil)
     }
 }
