@@ -223,16 +223,28 @@ public enum ExposureReport {
             switch span.style {
             case .plain: escape(span.text)
             case .bold: "**" + escape(span.text) + "**"
-            case .code: span.text.contains("`") ? "`` " + span.text + " ``" : "`" + span.text + "`"
+            case .code: code(flatten(span.text))
             }
         }.joined()
+    }
+
+    private static func code(_ text: String) -> String {
+        text.contains("`") ? "`` " + text + " ``" : "`" + text + "`"
+    }
+
+    /// Replaces control characters (line breaks, tabs) and the Unicode line and paragraph separators with a space, so a
+    /// reading can't start a new line, block or list item in the report (eng review R8). Markdown and PDF both use it.
+    public static func flatten(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { scalar in
+            CharacterSet.controlCharacters.contains(scalar) || scalar == "\u{2028}" || scalar == "\u{2029}" ? " " : scalar
+        }))
     }
 
     /// Escapes the characters that would let a reading (a provider name, an app identifier) add Markdown
     /// structure: emphasis, links, headings, HTML, tables and code.
     public static func escape(_ text: String) -> String {
         var out = ""
-        for character in text {
+        for character in flatten(text) {
             if "\\`*_[]#<>|".contains(character) { out.append("\\") }
             out.append(character)
         }

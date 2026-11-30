@@ -48,6 +48,16 @@ final class ExposureReportTests: XCTestCase {
         XCTAssertTrue(missing.contains("AI Switch version Unknown"))
     }
 
+    /// R8 (eng review 2026-11-29): a reading with a line break can't add a line, list item or heading.
+    func testLineBreaksInAReadingStayOnOneLine() {
+        let value = "Provider\n- injected item\r\n# heading\u{2028}x\u{2029}y\tz"
+        let text = ExposureReport.markdown([.bullet([.init("Name: "), .init(value, .bold), .init(" "), .init(value, .code)], level: 0)])
+        XCTAssertEqual(text.split(separator: "\n", omittingEmptySubsequences: false).count, 2, text)  // one line, then the final newline
+        XCTAssertFalse(text.contains("\u{2028}") || text.contains("\u{2029}") || text.contains("\t"))
+        XCTAssertTrue(text.contains("Provider - injected item"))
+        XCTAssertEqual(ExposureReport.flatten("a\nb\u{2028}c"), "a b c")
+    }
+
     func testUnknownStaysUnknownAndNeverOff() {
         let state = unreadable()
         let text = ExposureReport.markdown(input(state))

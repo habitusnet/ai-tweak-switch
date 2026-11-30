@@ -88,9 +88,11 @@ public enum ExposureReportPDF {
         var headings: [NSRange] = []
         for block in blocks {
             switch block {
-            case .title(let text):
+            case .title(let raw):
+                let text = ExposureReport.flatten(raw)
                 out.append(NSAttributedString(string: text + "\n", attributes: attributes(font: font(.emphasizedSystem, 20), style: style(after: 6))))
-            case .heading(let text):
+            case .heading(let raw):
+                let text = ExposureReport.flatten(raw)
                 headings.append(NSRange(location: out.length, length: (text as NSString).length + 1))
                 out.append(NSAttributedString(string: text + "\n", attributes: attributes(font: font(.emphasizedSystem, 14), style: style(before: 14, after: 4))))
             case .paragraph(let spans):
@@ -113,7 +115,7 @@ public enum ExposureReportPDF {
             case .bold: font(.emphasizedSystem, 10.5)
             case .code: font(.userFixedPitch, 9)
             }
-            out.append(NSAttributedString(string: span.text, attributes: attributes(font: font, style: style, gray: span.style == .code ? 0.3 : gray)))
+            out.append(NSAttributedString(string: ExposureReport.flatten(span.text), attributes: attributes(font: font, style: style, gray: span.style == .code ? 0.3 : gray)))
         }
         out.append(NSAttributedString(string: "\n", attributes: attributes(font: font(.system, 10.5), style: style)))
     }
