@@ -306,14 +306,22 @@ final class HarnessFlowTests: XCTestCase {
         let items = Self.realisticItems()
         let findings = items.prefix(40).map { finding(.changed, [$0.id]) }
         // One read of the captured text per check, then a build per redraw (filter, search, agent) from the shared entries.
-        let start = Date()
-        let entries = HarnessFlow.entriesByItem(items)
+        // The budget applies to the fastest of three runs, so a pause from other work on the machine (parallel test
+        // bundles, a CI runner) can't fail it, while a real slowdown makes every run slow.
         var flow: HarnessFlow?
-        for filter in [FlowFilter.needsAttention, .worthReading, .all, .needsAttention, .all, .worthReading, .all, .needsAttention, .all, .all] {
-            flow = HarnessFlow.build(harnessID: claude, items: items, findings: findings, enablement: PluginEnablement(readable: true, values: [:]),
-                                     updates: [], filter: filter, search: "", entries: entries)
+        var fastest = Duration.seconds(60)
+        for _ in 0..<3 {
+            let clock = ContinuousClock()
+            let elapsed = clock.measure {
+                let entries = HarnessFlow.entriesByItem(items)
+                for filter in [FlowFilter.needsAttention, .worthReading, .all, .needsAttention, .all, .worthReading, .all, .needsAttention, .all, .all] {
+                    flow = HarnessFlow.build(harnessID: claude, items: items, findings: findings, enablement: PluginEnablement(readable: true, values: [:]),
+                                             updates: [], filter: filter, search: "", entries: entries)
+                }
+            }
+            fastest = min(fastest, elapsed)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.25)
+        XCTAssertLessThan(fastest, .milliseconds(250), "fastest of three runs")
         XCTAssertEqual(flow?.itemCount, 504)
         XCTAssertEqual(flow?.columns[.plugin]?.count, 60)
     }
