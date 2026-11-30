@@ -250,6 +250,10 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .failed(id), completed: [], states: [:])).1,
                        "Restoring stopped. Review History; no write was made for the step that stopped.")
         XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .completed, completed: [], states: [:])).0, .success)
+        // A restore that was applied but couldn't be recorded doesn't claim that nothing was written.
+        let unrecorded = AppModel.restoreMessage(PlanRunResult(stop: .recordingUnavailable, completed: [], states: [:]))
+        XCTAssertEqual(unrecorded.0, .failure)
+        XCTAssertEqual(unrecorded.1, "Recovery history can't record changes, so restoring stopped. Steps marked Restored were changed; the last one may not be recorded in History.")
     }
 
     func testValueChangedAfterReviewStopsThePlanWithoutWriting() async throws {

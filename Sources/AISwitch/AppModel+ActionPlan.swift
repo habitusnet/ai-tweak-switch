@@ -216,6 +216,9 @@ extension AppModel {
         if result.stop == .completed {
             return (.success, "Completed changes were restored where AI Switch could verify them. Steps that can't be undone were left as they are.")
         }
+        if result.stop == .recordingUnavailable {
+            return (.failure, "Recovery history can't record changes, so restoring stopped. Steps marked Restored were changed; the last one may not be recorded in History.")
+        }
         if result.stoppedMayHaveWritten {
             return (.failure, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
         }
