@@ -244,6 +244,43 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertEqual(watcher.states[fifo], .notWatchable, "A FIFO is not a regular file")
     }
 
+    /// R10 (eng review 2026-11-29): the folder fallback survives the folder being removed and made again, and a
+    /// missing folder is watched through its nearest existing ancestor, never above the ceiling (the home folder).
+    func testWatcherSurvivesItsFolderBeingRemovedAndRecreated() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile)
+
+        try FileManager.default.removeItem(at: folder)
+        Thread.sleep(forTimeInterval: 0.6)  // past the first re-arm, while the folder is missing
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile, "the ancestor is watched while the folder is gone")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        Thread.sleep(forTimeInterval: 0.3)
+        try Data("{}".utf8).write(to: file)
+        let end = Date().addingTimeInterval(5)
+        while watcher.states[file.path] != .watching, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertEqual(watcher.states[file.path], .watching)
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the file appearing counts as a change")
+    }
+
+    func testMissingFolderOutsideTheCeilingIsNotWatched() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ceiling = root.appendingPathComponent("home").path
+        let watcher = StateFileWatcher(paths: [root.appendingPathComponent("elsewhere/missing/x.json").path], ceiling: ceiling) { _ in }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states.values.first, .notWatchable, "never climbs above the ceiling")
+    }
+
     func testWatcherIsBounded() {
         let paths = (0..<40).map { "/nonexistent-\($0)/x.json" }
         let watcher = StateFileWatcher(paths: paths) { _ in }

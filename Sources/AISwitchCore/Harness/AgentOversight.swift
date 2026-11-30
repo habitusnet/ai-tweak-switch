@@ -214,11 +214,14 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     private var sources: [String: DispatchSourceFileSystemObject] = [:]
     private var currentStates: [String: WatchState] = [:]
     private var running = false
+    /// A missing folder is watched through its nearest existing ancestor, never above this one.
+    private let ceiling: String
 
-    public init(paths: [String], onChange: @escaping @Sendable (String) -> Void) {
+    public init(paths: [String], ceiling: String = NSHomeDirectory(), onChange: @escaping @Sendable (String) -> Void) {
         var unique: [String] = []
         for path in paths where !unique.contains(path) { unique.append(path) }
         self.paths = Array(unique.prefix(Self.maxPaths))
+        self.ceiling = (ceiling as NSString).standardizingPath
         self.onChange = onChange
         queue.setSpecific(key: queueKey, value: true)
     }
@@ -276,12 +279,21 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
             return
         }
         guard errno == ENOENT else { currentStates[path] = .notWatchable; return }
-        let parent = (path as NSString).deletingLastPathComponent
-        let dfd = open(parent, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        // The file's folder, or while that is missing its nearest existing ancestor within the ceiling (eng review R10).
+        var folder = (path as NSString).deletingLastPathComponent
+        var dfd = open(folder, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        while dfd < 0, errno == ENOENT {
+            let up = (folder as NSString).deletingLastPathComponent
+            guard up != folder, up == ceiling || up.hasPrefix(ceiling + "/") else { break }
+            folder = up
+            dfd = open(folder, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        }
         guard dfd >= 0 else { currentStates[path] = .notWatchable; return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.write], queue: queue)
-        source.setEventHandler { [weak self] in
-            guard let self, self.running else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.write, .delete, .rename], queue: queue)
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let source, self.running else { return }
+            // The watched folder itself went away or moved: look again shortly from what is there then.
+            if source.data.contains(.delete) || source.data.contains(.rename) { return self.rearmSoon(path) }
             self.arm(path)
             if self.currentStates[path] == .watching { self.onChange(path) }
         }
