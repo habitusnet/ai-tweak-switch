@@ -126,7 +126,8 @@ public struct IntegrityDigestGate: Sendable {
 
     /// Whether this change counts; a counted digest becomes the comparison point.
     public mutating func counts(path: String, digest: String?) -> Bool {
-        guard let digest else { return true }
+        // An unreadable file forgets the comparison point, so the next readable content counts even if it matches.
+        guard let digest else { last[path] = nil; return true }
         defer { last[path] = digest }
         return last[path] != digest
     }
@@ -321,6 +322,8 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self, self.running else { return }
             self.arm(path)
+            // A file already back in place is reported, as when the folder watch sees it appear.
+            if self.currentStates[path] == .watching { self.onChange(path) }
         }
     }
 }

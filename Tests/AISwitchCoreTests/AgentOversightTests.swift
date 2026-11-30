@@ -166,6 +166,8 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertTrue(counts(), "a file that can't be parsed counts")
         try FileManager.default.removeItem(atPath: path)
         XCTAssertTrue(counts(), "a file that can't be read counts")
+        try put(#"{"numStartups": 4, "hooks": {"Stop": []}, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertTrue(counts(), "content restored after an unreadable read counts, though it matches the last counted digest")
         XCTAssertTrue(IntegrityDigestGate.isGated(path: path, home: folder))
         XCTAssertFalse(IntegrityDigestGate.isGated(path: folder.appendingPathComponent(".claude/settings.json").path, home: folder))
     }
@@ -268,6 +270,32 @@ final class AgentOversightTests: XCTestCase {
         while watcher.states[file.path] != .watching, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
         XCTAssertEqual(watcher.states[file.path], .watching)
         XCTAssertGreaterThanOrEqual(seen.value, 1, "the file appearing counts as a change")
+    }
+
+    /// A folder removed and made again with the file already inside, within the re-arm pause, still reports a change.
+    func testFolderRecreatedWithItsFileDuringTheRearmPauseCounts() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile)
+
+        // Swapped in one step: the folder-watch sees its folder go away and re-arms after a pause, by which time the
+        // replacement, file included, is already there.
+        let staged = root.appendingPathComponent(".tool-new")
+        try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: staged.appendingPathComponent("state.json"))
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: staged, to: folder)
+        let end = Date().addingTimeInterval(5)
+        while (watcher.states[file.path] != .watching || seen.value == 0), Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertEqual(watcher.states[file.path], .watching)
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the file found by the re-arm counts as a change")
     }
 
     func testMissingFolderOutsideTheCeilingIsNotWatched() throws {
