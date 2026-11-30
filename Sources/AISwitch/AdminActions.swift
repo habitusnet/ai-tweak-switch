@@ -73,10 +73,12 @@ extension AppModel {
     /// Reads the profile names once, tracked so plans, quitting and update install wait for it (eng review R6).
     func readProfileNames() {
         guard profileReadTask == nil else { return }
-        let admin = admin, allowed = canRelease
+        // Availability is read when the task runs, not when it is created, so a plan or quit started in between
+        // stops the prompt; `readProfileNames` marks the read as running before its first suspension.
         profileReadTask = Task { [weak self] in
-            await admin.readProfileNames(allowed: allowed)
-            self?.profileReadTask = nil
+            guard let self else { return }
+            await self.admin.readProfileNames(allowed: self.canRelease)
+            self.profileReadTask = nil
         }
     }
 
