@@ -272,7 +272,7 @@ final class RoutingTests: XCTestCase {
             socket(4300, parent: 4100, name: "ollama", "127.0.0.1", 53003),  // an `ollama runner` child
         ])
         let scan = try snapshot(sockets).servers
-        XCTAssertEqual(scan.listeners, [ServerListener(serverID: "ollama", name: "Ollama", port: 11434, scope: .loopbackOnly, family: .ipv4)])
+        XCTAssertEqual(scan.listeners, [ServerListener(serverID: "ollama", name: "Ollama", port: 11434, scope: .loopbackOnly, family: .ipv4, address: "127.0.0.1")])
         XCTAssertFalse(scan.someUnreadable)
     }
 

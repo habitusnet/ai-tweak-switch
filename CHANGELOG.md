@@ -10,6 +10,8 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 ### Coding agents
 
+- Use Local Server points Claude Code at the loopback address the server actually listens on. A server bound only to another 127.x address (such as `127.0.0.2`) was offered as `127.0.0.1`, where nothing listens; an IPv6-only server now gets `http://[::1]:<port>` instead of `localhost`. The check right before writing also looks for that address, not just the port.
+- Use Local Server and Restore Original keep `~/.claude/settings.json`'s group, as they already kept its permissions. Before, the new copy took its folder's group, so a group that could read the file might lose access. When the group can't be kept, the change is refused and the file is left as it was.
 - Use Local Server and a plan's endpoint step read the managed settings file again right before acting, so managed settings that appeared after the last reading still stop the change before anything is recorded.
 - Restore Original says why when it can't read the setting (for example, the settings file became a symbolic link). It gives back the same value, not always the same bytes: escapes inside the edited setting may come back in plain form.
 - Turning Oversee off for an agent also drops a re-read or harness check its last change had queued. Rewrites of `~/.claude.json` start a harness check only when its hooks or MCP servers changed, not for account state or history. A check that comes due while another check runs now runs after it instead of being dropped. A watched file's folder can be removed and made again, and the card's caption follows what is being watched.

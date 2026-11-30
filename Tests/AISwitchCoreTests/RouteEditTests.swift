@@ -124,6 +124,47 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
     }
 
+    /// Issue #45: the replaced file keeps the original's group, through the edit and the restore.
+    func testKeepsTheFileGroup() throws {
+        try put("{}")
+        var folderInfo = stat()
+        XCTAssertEqual(stat(folder.path, &folderInfo), 0)
+        var groups = [gid_t](repeating: 0, count: 64)
+        let count = Int(getgroups(Int32(groups.count), &groups))
+        guard let other = groups.prefix(max(count, 0)).first(where: { $0 != folderInfo.st_gid }) else {
+            throw XCTSkip("this account belongs to no group other than the folder's")
+        }
+        XCTAssertEqual(chown(path, uid_t.max, other), 0)
+        chmod(path, 0o640)
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local).isWritten)
+        var info = stat()
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_gid, other, "the group is kept, not the folder's")
+        XCTAssertEqual(info.st_mode & 0o777, 0o640)
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: local, value: nil).isWritten)
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_gid, other, "and kept by the restore")
+    }
+
+    /// Issue #45: a group this account can't set (not a member) refuses the edit and leaves the file as it was.
+    func testRefusesWhenTheGroupCantBeKept() throws {
+        // A file made in /tmp takes its group (wheel) and keeps it when moved into the test folder.
+        let outside = "/private/tmp/route-edit-group-\(UUID().uuidString).json"
+        try put("{}", at: outside)
+        defer { unlink(outside) }
+        var info = stat()
+        XCTAssertEqual(stat(outside, &info), 0)
+        var groups = [gid_t](repeating: 0, count: 64)
+        let count = Int(getgroups(Int32(groups.count), &groups))
+        guard !groups.prefix(max(count, 0)).contains(info.st_gid) else { throw XCTSkip("this account belongs to /tmp's group") }
+        guard rename(outside, path) == 0 else { throw XCTSkip("/tmp is on another volume, so the group can't be carried over") }
+        let before = try text()
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.groupNotKept))
+        XCTAssertEqual(try text(), before)
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
     // MARK: Refusals (nothing written)
 
     func testRefusesUnsafeFiles() throws {
@@ -315,13 +356,43 @@ final class RouteEditTests: XCTestCase {
         ], someUnreadable: false)
         let setting = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/.claude/settings.json","keyPath":"env.ANTHROPIC_BASE_URL","api":"anthropic"}"#.utf8))
         let targets = RouteTarget.targets(for: setting, servers: servers, scan: scan)
-        XCTAssertEqual(targets.map(\.url), ["http://localhost:11434", "http://127.0.0.1:1234"])
+        XCTAssertEqual(targets.map(\.url), ["http://[::1]:11434", "http://127.0.0.1:1234"])
         XCTAssertEqual(targets.map(\.documentationOnly), [false, true])
 
         let managed = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"managed","path":"/x.json","keyPath":"env.A","api":"anthropic"}"#.utf8))
         XCTAssertTrue(RouteTarget.targets(for: managed, servers: servers, scan: scan).isEmpty, "managed settings are never edited")
         let noAPI = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/a.json","keyPath":"env.A"}"#.utf8))
         XCTAssertTrue(RouteTarget.targets(for: noAPI, servers: servers, scan: scan).isEmpty)
+    }
+
+    /// Issue #44: the URL names the loopback address the server is bound to, and the check before writing looks for
+    /// that address, not just the port.
+    func testTargetsUseTheBoundLoopbackAddress() throws {
+        let servers = try spec(#"[{"id":"ollama","label":"Ollama","processNames":["ollama"],"defaultPort":11434,"apis":["anthropic"]}]"#)
+        let setting = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/.claude/settings.json","keyPath":"env.ANTHROPIC_BASE_URL","api":"anthropic"}"#.utf8))
+        func url(_ sockets: [(String, AddressFamily)]) -> [String] {
+            let scan = ServerScanner.scan(servers: servers, source: Sockets(sockets: sockets.enumerated().map {
+                ListeningSocket(pid: Int32(10 + $0.offset), parentPID: 1, processName: "ollama", address: $0.element.0, port: 11434, family: $0.element.1)
+            }))
+            return RouteTarget.targets(for: setting, servers: servers, scan: scan).map(\.url)
+        }
+        XCTAssertEqual(url([("127.0.0.2", .ipv4)]), ["http://127.0.0.2:11434"])
+        XCTAssertEqual(url([("127.0.0.10", .ipv4), ("127.0.0.9", .ipv4)]), ["http://127.0.0.9:11434"], "the lowest 127.x address, numerically")
+        XCTAssertEqual(url([("127.0.0.2", .ipv4), ("127.0.0.1", .ipv4)]), ["http://127.0.0.1:11434"])
+        XCTAssertEqual(url([("0.0.0.0", .ipv4)]), ["http://127.0.0.1:11434"])
+        XCTAssertEqual(url([("::1", .ipv6)]), ["http://[::1]:11434"])
+        XCTAssertEqual(url([("::", .ipv6)]), ["http://[::1]:11434"])
+        XCTAssertEqual(url([("::1", .ipv6), ("127.0.0.3", .ipv4)]), ["http://127.0.0.3:11434"])
+        XCTAssertEqual(url([("192.168.1.5", .ipv4)]), [])
+
+        let target = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://127.0.0.2:11434", documentationOnly: false)
+        let moved = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "127.0.0.3", port: 11434, family: .ipv4)])
+        XCTAssertFalse(target.stillListening(servers: servers, sockets: moved), "the same port on another address isn't the target")
+        let wildcard = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "0.0.0.0", port: 11434, family: .ipv4)])
+        XCTAssertTrue(target.stillListening(servers: servers, sockets: wildcard), "all interfaces still takes 127.0.0.2")
+        let v6 = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://[::1]:11434", documentationOnly: false)
+        XCTAssertTrue(v6.stillListening(servers: servers, sockets: Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "::1", port: 11434, family: .ipv6)])))
+        XCTAssertFalse(v6.stillListening(servers: servers, sockets: moved))
     }
 
     func testStillListeningUsesAFreshScan() throws {

@@ -36,7 +36,7 @@ public struct RouteEditRecord: Codable, Sendable, Equatable {
 public enum RouteEditError: Error, Equatable, Sendable {
     case notEditable, missing, symbolicLink, folderNotPlain, notRegularFile, notOwner, hardLinked, tooLarge, unreadable
     case notJSON, unexpectedLayout, duplicateKey, unsupportedValue
-    case changedSinceCheck, targetNotListening, writeFailed, readbackMismatch
+    case changedSinceCheck, targetNotListening, writeFailed, readbackMismatch, groupNotKept
 
     /// A short reason; never a path or file content.
     public var message: String {
@@ -58,6 +58,7 @@ public enum RouteEditError: Error, Equatable, Sendable {
         case .targetNotListening: "The local server is no longer listening."
         case .writeFailed: "The settings file couldn't be written."
         case .readbackMismatch: "Reading the file back didn't show the expected value."
+        case .groupNotKept: "The settings file's group couldn't be kept on the new copy, so nothing was changed."
         }
     }
 }
@@ -69,7 +70,8 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
     public let serverID: String
     public let serverName: String
     public let port: Int
-    /// `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+    /// `http://<loopback address>:<port>`: `127.0.0.1` when the server takes it, else the 127.x address it is bound to,
+    /// else `[::1]` (issue #44).
     public let url: String
     public let documentationOnly: Bool
     public var id: String { url + "|" + serverID }
@@ -85,10 +87,11 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         for listener in scan.distinctListeners where listener.scope == .loopbackOnly || listener.scope == .allInterfaces {
             guard let server = servers.first(where: { $0.id == listener.serverID }), (server.apis ?? []).contains(api),
                   !server.processNames.isEmpty else { continue }
-            let families = scan.listeners.filter {
+            let bound = scan.listeners.filter {
                 $0.serverID == listener.serverID && $0.port == listener.port && ($0.scope == .loopbackOnly || $0.scope == .allInterfaces)
-            }.map(\.family)
-            let url = families.contains(.ipv4) ? "http://127.0.0.1:\(listener.port)" : "http://localhost:\(listener.port)"
+            }
+            guard let host = loopbackHost(bound) else { continue }
+            let url = "http://\(host):\(listener.port)"
             let target = RouteTarget(serverID: server.id, serverName: server.label, port: listener.port, url: url,
                                      documentationOnly: server.documentationOnly == true)
             if !out.contains(target) { out.append(target) }
@@ -96,10 +99,38 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         return out
     }
 
-    /// A fresh scan still shows this server listening on this port (checked off the main actor before writing).
+    /// A fresh scan still shows this server listening on this port at the address the URL names (checked off the main
+    /// actor before writing).
     public func stillListening(servers: [LocalServerSpec], sockets: SocketSource) -> Bool {
         ServerScanner.scan(servers: servers, source: sockets).listeners.contains {
-            $0.serverID == serverID && $0.port == port && ($0.scope == .loopbackOnly || $0.scope == .allInterfaces)
+            $0.serverID == serverID && $0.port == port && Self.reaches($0, host: host)
+        }
+    }
+
+    /// The URL's host as written: `127.0.0.2` or `[::1]`.
+    var host: String {
+        let rest = url.dropFirst("http://".count)
+        return rest.hasPrefix("[") ? String(rest.prefix { $0 != "]" }) + "]" : String(rest.prefix { $0 != ":" })
+    }
+
+    /// The host to write for a server's loopback and all-interface listeners on one port: `127.0.0.1` when one of them
+    /// takes it, else the lowest 127.x address bound, else `[::1]`; nil when none is on loopback.
+    static func loopbackHost(_ listeners: [ServerListener]) -> String? {
+        if listeners.contains(where: { reaches($0, host: "127.0.0.1") }) { return "127.0.0.1" }
+        let v4 = listeners.filter { $0.family == .ipv4 && $0.scope == .loopbackOnly }.compactMap(\.address)
+        if let lowest = v4.min(by: { $0.split(separator: ".").compactMap { Int($0) }.lexicographicallyPrecedes($1.split(separator: ".").compactMap { Int($0) }) }) {
+            return lowest
+        }
+        return listeners.contains(where: { reaches($0, host: "[::1]") }) ? "[::1]" : nil
+    }
+
+    /// Whether a connection to `host` (`127.x.x.x` or `[::1]`) reaches this listener.
+    static func reaches(_ listener: ServerListener, host: String) -> Bool {
+        switch (listener.family, listener.scope) {
+        case (.ipv4, .allInterfaces): return host.hasPrefix("127.")
+        case (.ipv4, .loopbackOnly): return (listener.address ?? "127.0.0.1") == host
+        case (.ipv6, .allInterfaces), (.ipv6, .loopbackOnly): return host == "[::1]"
+        default: return false
         }
     }
 }
@@ -219,7 +250,7 @@ public enum RouteEditor {
               editedObject.isEqual(expectedObject) else { return .refused(.unexpectedLayout) }
 
         do {
-            try replace(path: path, with: edited, mode: file.mode & 0o777, beforeFinalCheck: beforeFinalCheck) {
+            try replace(path: path, with: edited, mode: file.mode & 0o777, group: file.group, beforeFinalCheck: beforeFinalCheck) {
                 // Last check, right before the rename: the same file, with the same bytes, is still there.
                 guard case .success(let again) = load(path: path, uid: uid), again.device == file.device,
                       again.inode == file.inode, again.bytes == file.bytes else { throw RouteEditError.changedSinceCheck }
@@ -240,12 +271,12 @@ public enum RouteEditor {
         return .written(createdDepth: value == nil ? nil : located.createdDepth)
     }
 
-    /// Like `DurableFile.replace`, but `finalCheck` runs after the temporary file is written, given `mode`, flushed
+    /// Like `DurableFile.replace`, but `finalCheck` runs after the temporary file is written, given `group` and `mode`, flushed
     /// and closed, immediately before the rename. `DurableFile` runs its hook before the flush, which can take a
     /// noticeable time (`F_FULLFSYNC`); a save another program makes during it would be lost. Moving the check here
     /// narrows that window to the check's own read and the rename; without a lock both programs honour, nothing
     /// closes it. Every failure before the rename removes the temporary file and leaves `path` untouched.
-    static func replace(path: String, with bytes: [UInt8], mode: mode_t,
+    static func replace(path: String, with bytes: [UInt8], mode: mode_t, group: gid_t,
                         beforeFinalCheck: (URL) -> Void, finalCheck: () throws -> Void) throws {
         let url = URL(fileURLWithPath: path)
         let directory = url.deletingLastPathComponent()
@@ -254,6 +285,10 @@ public enum RouteEditor {
         guard fd >= 0 else { throw DurableFile.Failure.create(errno) }
         var descriptor: Int32? = fd
         do {
+            // The new file takes the folder's group; give it the original's (issue #45). A group this user isn't a
+            // member of can't be set, and the edit is refused rather than changing it. Group first: changing it can
+            // clear mode bits, so the mode is set after.
+            guard fchown(fd, uid_t.max, group) == 0 else { throw RouteEditError.groupNotKept }
             guard fchmod(fd, mode) == 0 else { throw RouteEditError.writeFailed }
             try DurableFile.writeAll(fd, Data(bytes))
             guard DurableFile.flush(fd) else { throw DurableFile.Failure.sync(errno) }
@@ -279,6 +314,7 @@ public enum RouteEditor {
         let bytes: [UInt8]
         let object: NSDictionary
         let mode: mode_t
+        let group: gid_t
         let device: dev_t
         let inode: ino_t
     }
@@ -322,7 +358,7 @@ public enum RouteEditor {
         guard bytes.count <= cap else { return .failure(.tooLarge) }
         guard let parsed = try? JSONSerialization.jsonObject(with: Data(bytes)) else { return .failure(.notJSON) }
         guard let object = parsed as? NSDictionary else { return .failure(.unexpectedLayout) }
-        return .success(LoadedFile(bytes: bytes, object: object, mode: info.st_mode, device: info.st_dev, inode: info.st_ino))
+        return .success(LoadedFile(bytes: bytes, object: object, mode: info.st_mode, group: info.st_gid, device: info.st_dev, inode: info.st_ino))
     }
 
     struct Located: Equatable {
