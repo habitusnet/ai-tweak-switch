@@ -8,6 +8,10 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 - The Homebrew cask is no longer marked `auto_updates`. AI Switch updates itself only after you allow update checks, so with the mark `brew upgrade` skipped a copy that never updated itself unless you added `--greedy`. Now `brew upgrade --cask ai-switch` always offers the new version. If the app has already updated itself, Homebrew may install that same version once more, which changes nothing.
 
+### Coding agents
+
+- Use Local Server and Restore Original now make their last check that `~/.claude/settings.json` is unchanged after the new file has been written to disk, right before it replaces the old one. Before, the check came before that write finished, so if Claude Code saved the file during it, Claude Code's save could be overwritten. A much smaller window remains: the check's own read and the replacement.
+
 ### Release tooling
 
 - `scripts/make-appcast.sh` no longer writes the published feed, `site/appcast.xml`, unsigned. With `--ed-signature` it refuses that file, by default or by name, and leaves it untouched; the release runbook signs and verifies a copy first.

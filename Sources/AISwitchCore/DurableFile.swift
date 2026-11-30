@@ -54,11 +54,12 @@ public enum DurableFile {
         guard flush(parent) else { throw Failure.directorySync(errno) }
     }
 
-    private static func flush(_ fd: Int32) -> Bool {
+    /// `F_FULLFSYNC`, or `fsync` on a volume that refuses it. Shared with `RouteEditor.replace`.
+    static func flush(_ fd: Int32) -> Bool {
         fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0
     }
 
-    private static func writeAll(_ fd: Int32, _ data: Data) throws {
+    static func writeAll(_ fd: Int32, _ data: Data) throws {
         try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
             guard var pointer = buffer.baseAddress else { return }
             var remaining = buffer.count
