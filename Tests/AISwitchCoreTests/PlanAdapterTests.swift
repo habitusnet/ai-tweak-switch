@@ -147,6 +147,7 @@ final class PlanAdapterTests: XCTestCase {
         recorder.begin = { [begin = recorder.begin] record in box.value = ProcessIdentity(uid: 262, startedSeconds: 999, startedMicroseconds: 0); try await begin(record) }
         let result = await PlanRunner.run(plan, reviewed: review, recorder: recorder)
         XCTAssertEqual(result.stop, .skipped(step.id))
+        guard case .skipped = result.states[step.id] else { return XCTFail("the row reads as skipped, not cancelled: \(String(describing: result.states[step.id]))") }
         XCTAssertEqual(result.states[later.id], .notRun("Not run: an earlier step was skipped."))
         XCTAssertTrue(auth.commands.isEmpty, "nothing was run")
     }

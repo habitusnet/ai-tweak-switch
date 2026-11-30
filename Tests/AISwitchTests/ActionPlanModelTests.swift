@@ -240,6 +240,12 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertEqual(AppModel.planMessage(.skipped(id), completed: 0, total: 2).1, "Step 1 was skipped: the helper changed or isn't eligible.")
     }
 
+    /// A skipped step's row reads Skipped, matching the plan's message, though History records it as cancelled.
+    func testSkippedStepRowReadsSkipped() {
+        XCTAssertEqual(ActionPlanView.label(.skipped("Helper: Skipped: identity changed or unavailable. Nothing was run.")), "Skipped")
+        XCTAssertEqual(ActionPlanView.detail(.skipped("d")), "d")
+    }
+
     /// R20: after an uncertain restore the sheet doesn't claim nothing was written.
     func testRestoreMessageAfterAWriteThatMayHaveHappened() {
         let id = SiriPreferenceStep.stepID

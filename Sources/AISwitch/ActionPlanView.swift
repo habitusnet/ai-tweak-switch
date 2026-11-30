@@ -116,6 +116,7 @@ struct ActionPlanSheet: View {
         case .checking: "Checking"
         case .running: "Running"
         case .done(let state, _): state.label
+        case .skipped: "Skipped"
         case .blocked: "Didn't run"
         case .failed: "Failed"
         case .notRun: "Not run"
@@ -129,7 +130,7 @@ struct ActionPlanSheet: View {
 
     static func detail(_ state: PlanStepState) -> String? {
         switch state {
-        case .done(_, let text), .blocked(let text), .failed(let text), .notRun(let text), .restored(let text),
+        case .done(_, let text), .skipped(let text), .blocked(let text), .failed(let text), .notRun(let text), .restored(let text),
              .notRestorable(let text), .alreadyResolved(let text), .restoreStopped(let text): text
         case .waiting, .checking, .running, .restoring: nil
         }

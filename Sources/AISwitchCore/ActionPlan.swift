@@ -176,6 +176,9 @@ public enum PlanStepState: Equatable, Sendable {
     case waiting, checking, running
     /// The step finished with its record in this state; the text is the recorded detail.
     case done(OperationRecord.State, String)
+    /// The step ran nothing because its target changed or isn't eligible (R9). History records it as cancelled; the
+    /// plan shows it as skipped, matching the plan's message.
+    case skipped(String)
     case blocked(String)
     case failed(String)
     case notRun(String)
@@ -280,7 +283,7 @@ public enum PlanRunner {
                         await set(step.id, .done(state, shown))
                         return await stop(.cancelledByPerson(step.id), from: index + 1, note: "Not run: an earlier step was cancelled.")
                     case .skipped?:
-                        await set(step.id, .done(state, shown))
+                        await set(step.id, .skipped(shown))
                         return await stop(.skipped(step.id), from: index + 1, note: "Not run: an earlier step was skipped.")
                     case nil:
                         await set(step.id, .failed(shown))
