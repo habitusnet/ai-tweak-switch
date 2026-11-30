@@ -138,6 +138,67 @@ final class RouteControlTests: XCTestCase {
         XCTAssertEqual(try text(), original)
     }
 
+    func testPendingEndpointChangeLeadsTheOverview() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.pendingRouteRecord(for: "claude-code")?.state == .applied }
+        XCTAssertTrue(model.recoveryRecords.isEmpty, "No Siri change is recorded")
+        XCTAssertEqual(model.nextStep, .reviewRecovery, "A recorded endpoint change is the next step on its own")
+    }
+
+    func testRestoreExplainsWhenTheSettingIsNoLongerRecognized() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.pendingRouteRecord(for: "claude-code")?.state == .applied }
+        let record = try XCTUnwrap(model.pendingRouteRecord(for: "claude-code"))
+        let written = try text()
+
+        // A later catalogue no longer lists the setting the record names.
+        let json = #"{"version":1,"oneOffRunnerRoots":[],"harnesses":[{"id":"claude-code","label":"Claude Code","executables":["claude"],"installPlaces":[],"officialSources":[],"teamID":null,"extensionSources":[]}]}"#
+        let current = try XCTUnwrap(model.routeControl)
+        model.routeControl = RouteControlEnvironment(home: current.home, catalogue: try HarnessCatalogue.decode(Data(json.utf8)),
+                                                     sockets: current.sockets, uid: current.uid)
+        model.restoreRoute(record)
+        XCTAssertFalse(model.busy, "Nothing runs")
+        XCTAssertTrue(model.message.contains("can no longer be restored automatically"), model.message)
+        XCTAssertTrue(model.message.contains("~/.claude/settings.json"), "The message names the file to review")
+        XCTAssertEqual(try text(), written, "Nothing was changed")
+        XCTAssertEqual(model.records.first { $0.id == record.id }?.state, .applied, "The record stays for review")
+
+        model.routeControl = nil  // The same explanation when routing control isn't available at all.
+        model.message = ""
+        model.restoreRoute(record)
+        XCTAssertTrue(model.message.contains("can no longer be restored automatically"), model.message)
+    }
+
+    func testPlanReviewRefusesWhenAChosenServerStopped() async throws {
+        try put("{}")
+        let sockets = Sockets([ollama])
+        let (model, _, claude) = try await model(sockets: sockets)
+        try await ready(model)
+        model.openActionPlan()
+        let target = try XCTUnwrap(model.routeTargets(for: claude).first)
+        let stepID = RouteEditStep.stepID(harnessID: claude.id, target: target)
+        model.togglePlanStep(stepID)
+        XCTAssertEqual(model.actionPlan?.selected, [stepID])
+
+        sockets.set([])  // The server stops while the sheet is open.
+        let before = model.routing.takenAt
+        model.requestRoutingSnapshot()
+        try await wait { model.routing.takenAt != before && !model.routingReading }
+        model.reviewActionPlan()
+        XCTAssertEqual(model.actionPlan?.phase, .choosing, "Review doesn't start without the chosen step")
+        XCTAssertNil(model.actionPlan?.plan, "The chosen step is never dropped silently")
+        let problem = try XCTUnwrap(model.actionPlan?.problem)
+        XCTAssertTrue(problem.hasPrefix("No longer available: Point Claude Code at Ollama"), problem)
+        XCTAssertEqual(try text(), "{}")
+        XCTAssertTrue(model.records.isEmpty)
+    }
+
     // MARK: Refusals
 
     func testNoRecordAndNoWriteWhenTheServerStoppedBeforeWriting() async throws {

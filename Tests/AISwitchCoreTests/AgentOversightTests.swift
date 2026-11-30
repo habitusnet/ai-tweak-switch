@@ -192,6 +192,27 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertTrue(seen.wait(atLeast: 1, timeout: 5), "file appeared")
     }
 
+    func testWatcherNeverBlocksOnAFIFO() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("oversight-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fifo = folder.appendingPathComponent("state.json").path
+        XCTAssertEqual(mkfifo(fifo, 0o600), 0)
+
+        let watcher = StateFileWatcher(paths: [fifo]) { _ in }
+        let started = expectation(description: "start returns")
+        DispatchQueue.global().async { watcher.start(); started.fulfill() }
+        if XCTWaiter().wait(for: [started], timeout: 2) != .completed {
+            // Release a blocked open so the test run can finish, then fail.
+            let writer = open(fifo, O_WRONLY | O_NONBLOCK)
+            if writer >= 0 { close(writer) }
+            XCTFail("Opening a FIFO with no writer blocked the watcher")
+            return
+        }
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states[fifo], .notWatchable, "A FIFO is not a regular file")
+    }
+
     func testWatcherIsBounded() {
         let paths = (0..<40).map { "/nonexistent-\($0)/x.json" }
         let watcher = StateFileWatcher(paths: paths) { _ in }

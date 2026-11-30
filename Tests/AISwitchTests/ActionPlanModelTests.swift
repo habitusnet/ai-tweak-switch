@@ -167,6 +167,40 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertEqual(model.actionPlan?.canRestore, true)
     }
 
+    func testSiriTargetStaysWhatTheSheetOfferedAfterALaterReading() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy)
+        try await ready(model)
+        model.openActionPlan()
+        XCTAssertEqual(model.actionPlan?.siriTarget, false, "The sheet offers Off while Siri reads On")
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+
+        spy.value = false  // Changed in System Settings while the sheet is open.
+        model.refresh()
+        try await wait { model.snapshot?.siri == false && !model.refreshing }
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        let step = try XCTUnwrap(model.actionPlan?.plan?.steps.first as? SiriPreferenceStep)
+        XCTAssertEqual(step.target, false, "A later reading never flips the step the person chose")
+        XCTAssertEqual(spy.writes, 0)
+    }
+
+    func testNothingIsRecordedOrWrittenAfterQuitStarts() async throws {
+        let spy = PlanSpy(true)
+        let model = makeModel(spy)
+        try await ready(model)
+        model.quitting = true  // What Stop Work and Quit sets before it waits for active work.
+        let record = OperationRecord(capability: "siri.preference", title: "Siri preference Off", original: true, intended: false)
+        do {
+            try await model.begin(record)
+            XCTFail("begin must refuse while quitting")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "AI Switch is quitting, so nothing was changed.")
+        }
+        XCTAssertTrue(model.records.isEmpty, "No record is begun after quitting starts")
+        XCTAssertEqual(spy.writes, 0)
+    }
+
     func testUnavailableOptionsCantBeChosenAndBlockedChecksKeepRunDisabled() async throws {
         let spy = PlanSpy(nil)
         let model = makeModel(spy, helpers: false)
