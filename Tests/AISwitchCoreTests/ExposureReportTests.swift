@@ -163,11 +163,16 @@ final class ExposureReportTests: XCTestCase {
         XCTAssertFalse(text.contains("/Users/"))
         XCTAssertFalse(text.contains("FM_GenerativeModels"), "asset folder names stay out; the row carries the count")
         XCTAssertFalse(text.contains("uid"))
-        XCTAssertFalse(text.contains("\(getuid())"))
+        XCTAssertFalse(containsNumber(text, getuid()), "the UID as a whole number")
         XCTAssertFalse(text.contains(ProcessInfo.processInfo.hostName))
         XCTAssertFalse(text.contains(NSUserName()))
         XCTAssertFalse(text.contains("PID"))
-        XCTAssertFalse(text.contains("\(getpid())"))
+        // As a whole number: a short PID can occur inside the digits of a date or build (a flaky substring match).
+        XCTAssertFalse(containsNumber(text, getpid()), "the PID as a whole number")
+    }
+
+    private func containsNumber<N: BinaryInteger>(_ text: String, _ number: N) -> Bool {
+        text.range(of: "(?<![0-9])\(number)(?![0-9])", options: .regularExpression) != nil
     }
 
     func testSystemValuesAreEscaped() {

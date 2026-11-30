@@ -198,14 +198,21 @@ final class HarnessViewTests: XCTestCase {
                                       origin: ItemOrigin(marketplace: "m", plugin: "p\(index % 30)", version: "1")))
         }
         let result = checkResult([], items: items, findings: items.prefix(20).map { finding(.changed, $0.id) })
-        let start = Date()
-        for _ in 0..<5 {
-            _ = HarnessPresentation.skillsAttention(result)
-            _ = HarnessPresentation.landingHarness(result)
-            _ = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
-            _ = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "")
+        // The budget applies to the fastest of three runs, so a pause from other work on the machine (parallel test
+        // bundles, a CI runner) can't fail it, while a real slowdown makes every run slow.
+        var fastest = Duration.seconds(60)
+        for _ in 0..<3 {
+            let elapsed = ContinuousClock().measure {
+                for _ in 0..<5 {
+                    _ = HarnessPresentation.skillsAttention(result)
+                    _ = HarnessPresentation.landingHarness(result)
+                    _ = HarnessPresentation.FlowContext(result, harnessID: "claude-code")
+                    _ = HarnessPresentation.outline(result, harnessID: "claude-code", filter: .all, search: "")
+                }
+            }
+            fastest = min(fastest, elapsed)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.25, "no pass re-reads the captured text")
+        XCTAssertLessThan(fastest, .milliseconds(250), "no pass re-reads the captured text (fastest of three runs)")
     }
 
     // MARK: Flow map helpers
