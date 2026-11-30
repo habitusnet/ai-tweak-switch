@@ -209,6 +209,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     public static let maxPaths = 16
     public let paths: [String]
     private let onChange: @Sendable (String) -> Void
+    private let onStatesChange: @Sendable () -> Void
     private let queue = DispatchQueue(label: "ch.habitusnet.aiswitch.oversight-watcher")
     private let queueKey = DispatchSpecificKey<Bool>()
     private var sources: [String: DispatchSourceFileSystemObject] = [:]
@@ -217,12 +218,15 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     /// A missing folder is watched through its nearest existing ancestor, never above this one.
     private let ceiling: String
 
-    public init(paths: [String], ceiling: String = NSHomeDirectory(), onChange: @escaping @Sendable (String) -> Void) {
+    /// `onStatesChange` is called on the watcher's queue whenever a path's `WatchState` changes (eng review R14).
+    public init(paths: [String], ceiling: String = NSHomeDirectory(), onChange: @escaping @Sendable (String) -> Void,
+                onStatesChange: @escaping @Sendable () -> Void = {}) {
         var unique: [String] = []
         for path in paths where !unique.contains(path) { unique.append(path) }
         self.paths = Array(unique.prefix(Self.maxPaths))
         self.ceiling = (ceiling as NSString).standardizingPath
         self.onChange = onChange
+        self.onStatesChange = onStatesChange
         queue.setSpecific(key: queueKey, value: true)
     }
 
@@ -255,6 +259,13 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     }
 
     /// On `queue`.
+    private func setState(_ path: String, _ state: WatchState) {
+        guard currentStates[path] != state else { return }
+        currentStates[path] = state
+        onStatesChange()
+    }
+
+    /// On `queue`.
     private func arm(_ path: String) {
         sources.removeValue(forKey: path)?.cancel()
         // O_NONBLOCK: opening a FIFO with no writer must not block the queue (the main actor reads `states` through it).
@@ -262,7 +273,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         if fd >= 0 {
             var info = stat()
             guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
-                close(fd); currentStates[path] = .notWatchable; return
+                close(fd); setState(path, .notWatchable); return
             }
             let source = DispatchSource.makeFileSystemObjectSource(
                 fileDescriptor: fd, eventMask: [.write, .extend, .attrib, .delete, .rename], queue: queue)
@@ -274,11 +285,11 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
             }
             source.setCancelHandler { close(fd) }
             sources[path] = source
-            currentStates[path] = .watching
+            setState(path, .watching)
             source.resume()
             return
         }
-        guard errno == ENOENT else { currentStates[path] = .notWatchable; return }
+        guard errno == ENOENT else { setState(path, .notWatchable); return }
         // The file's folder, or while that is missing its nearest existing ancestor within the ceiling (eng review R10).
         var folder = (path as NSString).deletingLastPathComponent
         var dfd = open(folder, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
@@ -288,7 +299,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
             folder = up
             dfd = open(folder, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
         }
-        guard dfd >= 0 else { currentStates[path] = .notWatchable; return }
+        guard dfd >= 0 else { setState(path, .notWatchable); return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.write, .delete, .rename], queue: queue)
         source.setEventHandler { [weak self, weak source] in
             guard let self, let source, self.running else { return }
@@ -299,14 +310,14 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         }
         source.setCancelHandler { close(dfd) }
         sources[path] = source
-        currentStates[path] = .waitingForFile
+        setState(path, .waitingForFile)
         source.resume()
     }
 
     /// A writer that replaces the file may not have put the new one in place yet; look again shortly.
     private func rearmSoon(_ path: String) {
         sources.removeValue(forKey: path)?.cancel()
-        currentStates[path] = .waitingForFile
+        setState(path, .waitingForFile)
         queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self, self.running else { return }
             self.arm(path)

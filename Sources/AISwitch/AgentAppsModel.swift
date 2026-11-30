@@ -11,17 +11,22 @@ import Foundation
 /// readings stay ephemeral, as before.
 @MainActor
 final class OversightController: ObservableObject {
-    typealias MakeWatcher = @Sendable ([String], @escaping @Sendable (String) -> Void) -> any StateWatching
+    /// Paths, a change callback, and a callback for when any path's watch state changes.
+    typealias MakeWatcher = @Sendable ([String], @escaping @Sendable (String) -> Void, @escaping @Sendable () -> Void) -> any StateWatching
 
     static let defaultsKey = "harnessOversight"
 
     /// The live watcher. Tests inject a fake; an isolated model (`automaticMonitoring: false`) gets none.
-    static let liveWatcher: MakeWatcher = { paths, onChange in StateFileWatcher(paths: paths, onChange: onChange) }
+    static let liveWatcher: MakeWatcher = { paths, onChange, onStates in
+        StateFileWatcher(paths: paths, onChange: onChange, onStatesChange: onStates)
+    }
 
     @Published private(set) var choices: OversightChoices
     /// When a watched file of each agent last changed, this run only.
     @Published private(set) var lastChange: [String: Date] = [:]
     @Published private(set) var found: Set<String> = []
+    /// Bumped when a watcher's states change, so the card caption redraws (eng review R14).
+    @Published private(set) var watchRevision = 0
 
     var readingsDebouncer = ChangeDebouncer.readings
     var integrityDebouncer = ChangeDebouncer.integrity
@@ -113,9 +118,11 @@ final class OversightController: ObservableObject {
             let paths = OversightWatchPlan.paths(for: entry, home: home)
             guard !paths.isEmpty else { continue }
             let id = entry.id
-            let watcher = makeWatcher(paths) { [weak self] path in
+            let watcher = makeWatcher(paths, { [weak self] path in
                 Task { @MainActor in self?.changed(harnessID: id, path: path) }
-            }
+            }, { [weak self] in
+                Task { @MainActor in self?.watchRevision += 1 }
+            })
             watchers[id] = watcher
             watcher.start()
         }

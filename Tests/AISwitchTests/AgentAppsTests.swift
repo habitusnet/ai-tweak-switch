@@ -309,6 +309,25 @@ final class AgentAppsTests: XCTestCase {
         XCTAssertEqual(fired, 0)
     }
 
+    /// R14 (eng review 2026-11-29): the caption follows the watcher's state, for example right after an atomic
+    /// replace leaves the path briefly without a file.
+    func testCaptionFollowsTheWatchersState() async throws {
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue,
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+        XCTAssertEqual(AgentAppsPresentation.watchCaption(controller.watchStates("claude-code")), "Watching 3 files for changes")
+
+        let revision = controller.watchRevision
+        watcher.setState("/Users/someone/.claude.json", .waitingForFile)
+        try await waitUntil { controller.watchRevision > revision }
+        XCTAssertEqual(AgentAppsPresentation.watchCaption(controller.watchStates("claude-code")),
+                       "Watching 2 files for changes · 1 not there yet")
+        controller.stopAll()
+    }
+
     func testNoLiveWatcherInAnIsolatedModel() {
         let model = AppModel(journalDirectory: directory(), defaults: scratchDefaults(), automaticMonitoring: false)
         XCTAssertFalse(model.oversight.watchesFiles)
@@ -331,20 +350,26 @@ final class AgentAppsTests: XCTestCase {
 final class FakeWatcher: StateWatching, @unchecked Sendable {
     let paths: [String]
     private let onChange: @Sendable (String) -> Void
+    private let onStates: @Sendable () -> Void
     private(set) var started = false
     private(set) var stopped = false
-    init(paths: [String], onChange: @escaping @Sendable (String) -> Void) { self.paths = paths; self.onChange = onChange }
+    private var current: [String: WatchState]
+    init(paths: [String], onChange: @escaping @Sendable (String) -> Void, onStates: @escaping @Sendable () -> Void) {
+        self.paths = paths; self.onChange = onChange; self.onStates = onStates
+        current = Dictionary(uniqueKeysWithValues: paths.map { ($0, .watching) })
+    }
     func start() { started = true }
     func stop() { stopped = true }
-    var states: [String: WatchState] { Dictionary(uniqueKeysWithValues: paths.map { ($0, .watching) }) }
+    var states: [String: WatchState] { current }
     func fire(_ path: String) { onChange(path) }
+    func setState(_ path: String, _ state: WatchState) { current[path] = state; onStates() }
 }
 
 final class FakeWatchers: @unchecked Sendable {
     private(set) var made: [FakeWatcher] = []
     var make: OversightController.MakeWatcher {
-        { [self] paths, onChange in
-            let watcher = FakeWatcher(paths: paths, onChange: onChange)
+        { [self] paths, onChange, onStates in
+            let watcher = FakeWatcher(paths: paths, onChange: onChange, onStates: onStates)
             made.append(watcher)
             return watcher
         }
