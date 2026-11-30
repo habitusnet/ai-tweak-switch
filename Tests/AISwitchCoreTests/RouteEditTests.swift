@@ -315,13 +315,43 @@ final class RouteEditTests: XCTestCase {
         ], someUnreadable: false)
         let setting = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/.claude/settings.json","keyPath":"env.ANTHROPIC_BASE_URL","api":"anthropic"}"#.utf8))
         let targets = RouteTarget.targets(for: setting, servers: servers, scan: scan)
-        XCTAssertEqual(targets.map(\.url), ["http://localhost:11434", "http://127.0.0.1:1234"])
+        XCTAssertEqual(targets.map(\.url), ["http://[::1]:11434", "http://127.0.0.1:1234"])
         XCTAssertEqual(targets.map(\.documentationOnly), [false, true])
 
         let managed = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"managed","path":"/x.json","keyPath":"env.A","api":"anthropic"}"#.utf8))
         XCTAssertTrue(RouteTarget.targets(for: managed, servers: servers, scan: scan).isEmpty, "managed settings are never edited")
         let noAPI = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/a.json","keyPath":"env.A"}"#.utf8))
         XCTAssertTrue(RouteTarget.targets(for: noAPI, servers: servers, scan: scan).isEmpty)
+    }
+
+    /// Issue #44: the URL names the loopback address the server is bound to, and the check before writing looks for
+    /// that address, not just the port.
+    func testTargetsUseTheBoundLoopbackAddress() throws {
+        let servers = try spec(#"[{"id":"ollama","label":"Ollama","processNames":["ollama"],"defaultPort":11434,"apis":["anthropic"]}]"#)
+        let setting = try JSONDecoder().decode(RouteSetting.self, from: Data(#"{"scope":"user","path":"~/.claude/settings.json","keyPath":"env.ANTHROPIC_BASE_URL","api":"anthropic"}"#.utf8))
+        func url(_ sockets: [(String, AddressFamily)]) -> [String] {
+            let scan = ServerScanner.scan(servers: servers, source: Sockets(sockets: sockets.enumerated().map {
+                ListeningSocket(pid: Int32(10 + $0.offset), parentPID: 1, processName: "ollama", address: $0.element.0, port: 11434, family: $0.element.1)
+            }))
+            return RouteTarget.targets(for: setting, servers: servers, scan: scan).map(\.url)
+        }
+        XCTAssertEqual(url([("127.0.0.2", .ipv4)]), ["http://127.0.0.2:11434"])
+        XCTAssertEqual(url([("127.0.0.10", .ipv4), ("127.0.0.9", .ipv4)]), ["http://127.0.0.9:11434"], "the lowest 127.x address, numerically")
+        XCTAssertEqual(url([("127.0.0.2", .ipv4), ("127.0.0.1", .ipv4)]), ["http://127.0.0.1:11434"])
+        XCTAssertEqual(url([("0.0.0.0", .ipv4)]), ["http://127.0.0.1:11434"])
+        XCTAssertEqual(url([("::1", .ipv6)]), ["http://[::1]:11434"])
+        XCTAssertEqual(url([("::", .ipv6)]), ["http://[::1]:11434"])
+        XCTAssertEqual(url([("::1", .ipv6), ("127.0.0.3", .ipv4)]), ["http://127.0.0.3:11434"])
+        XCTAssertEqual(url([("192.168.1.5", .ipv4)]), [])
+
+        let target = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://127.0.0.2:11434", documentationOnly: false)
+        let moved = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "127.0.0.3", port: 11434, family: .ipv4)])
+        XCTAssertFalse(target.stillListening(servers: servers, sockets: moved), "the same port on another address isn't the target")
+        let wildcard = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "0.0.0.0", port: 11434, family: .ipv4)])
+        XCTAssertTrue(target.stillListening(servers: servers, sockets: wildcard), "all interfaces still takes 127.0.0.2")
+        let v6 = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://[::1]:11434", documentationOnly: false)
+        XCTAssertTrue(v6.stillListening(servers: servers, sockets: Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "::1", port: 11434, family: .ipv6)])))
+        XCTAssertFalse(v6.stillListening(servers: servers, sockets: moved))
     }
 
     func testStillListeningUsesAFreshScan() throws {

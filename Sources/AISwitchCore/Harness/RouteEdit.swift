@@ -69,7 +69,8 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
     public let serverID: String
     public let serverName: String
     public let port: Int
-    /// `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+    /// `http://<loopback address>:<port>`: `127.0.0.1` when the server takes it, else the 127.x address it is bound to,
+    /// else `[::1]` (issue #44).
     public let url: String
     public let documentationOnly: Bool
     public var id: String { url + "|" + serverID }
@@ -85,10 +86,11 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         for listener in scan.distinctListeners where listener.scope == .loopbackOnly || listener.scope == .allInterfaces {
             guard let server = servers.first(where: { $0.id == listener.serverID }), (server.apis ?? []).contains(api),
                   !server.processNames.isEmpty else { continue }
-            let families = scan.listeners.filter {
+            let bound = scan.listeners.filter {
                 $0.serverID == listener.serverID && $0.port == listener.port && ($0.scope == .loopbackOnly || $0.scope == .allInterfaces)
-            }.map(\.family)
-            let url = families.contains(.ipv4) ? "http://127.0.0.1:\(listener.port)" : "http://localhost:\(listener.port)"
+            }
+            guard let host = loopbackHost(bound) else { continue }
+            let url = "http://\(host):\(listener.port)"
             let target = RouteTarget(serverID: server.id, serverName: server.label, port: listener.port, url: url,
                                      documentationOnly: server.documentationOnly == true)
             if !out.contains(target) { out.append(target) }
@@ -96,10 +98,38 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         return out
     }
 
-    /// A fresh scan still shows this server listening on this port (checked off the main actor before writing).
+    /// A fresh scan still shows this server listening on this port at the address the URL names (checked off the main
+    /// actor before writing).
     public func stillListening(servers: [LocalServerSpec], sockets: SocketSource) -> Bool {
         ServerScanner.scan(servers: servers, source: sockets).listeners.contains {
-            $0.serverID == serverID && $0.port == port && ($0.scope == .loopbackOnly || $0.scope == .allInterfaces)
+            $0.serverID == serverID && $0.port == port && Self.reaches($0, host: host)
+        }
+    }
+
+    /// The URL's host as written: `127.0.0.2` or `[::1]`.
+    var host: String {
+        let rest = url.dropFirst("http://".count)
+        return rest.hasPrefix("[") ? String(rest.prefix { $0 != "]" }) + "]" : String(rest.prefix { $0 != ":" })
+    }
+
+    /// The host to write for a server's loopback and all-interface listeners on one port: `127.0.0.1` when one of them
+    /// takes it, else the lowest 127.x address bound, else `[::1]`; nil when none is on loopback.
+    static func loopbackHost(_ listeners: [ServerListener]) -> String? {
+        if listeners.contains(where: { reaches($0, host: "127.0.0.1") }) { return "127.0.0.1" }
+        let v4 = listeners.filter { $0.family == .ipv4 && $0.scope == .loopbackOnly }.compactMap(\.address)
+        if let lowest = v4.min(by: { $0.split(separator: ".").compactMap { Int($0) }.lexicographicallyPrecedes($1.split(separator: ".").compactMap { Int($0) }) }) {
+            return lowest
+        }
+        return listeners.contains(where: { reaches($0, host: "[::1]") }) ? "[::1]" : nil
+    }
+
+    /// Whether a connection to `host` (`127.x.x.x` or `[::1]`) reaches this listener.
+    static func reaches(_ listener: ServerListener, host: String) -> Bool {
+        switch (listener.family, listener.scope) {
+        case (.ipv4, .allInterfaces): return host.hasPrefix("127.")
+        case (.ipv4, .loopbackOnly): return (listener.address ?? "127.0.0.1") == host
+        case (.ipv6, .allInterfaces), (.ipv6, .loopbackOnly): return host == "[::1]"
+        default: return false
         }
     }
 }

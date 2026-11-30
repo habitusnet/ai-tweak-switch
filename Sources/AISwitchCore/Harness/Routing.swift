@@ -130,9 +130,11 @@ public struct ServerListener: Sendable, Equatable, Hashable {
     public let port: Int
     public let scope: ListenScope
     public let family: AddressFamily
+    /// The bound address as libproc reports it (`127.0.0.2`, `::1`); nil when not known (taken as `127.0.0.1` or `::1`).
+    public let address: String?
 
-    public init(serverID: String, name: String, port: Int, scope: ListenScope, family: AddressFamily) {
-        self.serverID = serverID; self.name = name; self.port = port; self.scope = scope; self.family = family
+    public init(serverID: String, name: String, port: Int, scope: ListenScope, family: AddressFamily, address: String? = nil) {
+        self.serverID = serverID; self.name = name; self.port = port; self.scope = scope; self.family = family; self.address = address
     }
 }
 
@@ -383,7 +385,8 @@ enum ServerScanner {
         for socket in listing.sockets where !matched.contains(socket.parentPID) || socket.parentPID == socket.pid {
             guard let server = servers.first(where: { $0.processNames.contains(socket.processName) }) else { continue }
             let listener = ServerListener(serverID: server.id, name: server.label, port: socket.port,
-                                          scope: scope(of: socket.address, family: socket.family), family: socket.family)
+                                          scope: scope(of: socket.address, family: socket.family), family: socket.family,
+                                          address: socket.address)
             if seen.insert(listener).inserted { listeners.append(listener) }
         }
         return ServerScan(listeners: listeners, someUnreadable: listing.someUnreadable)
