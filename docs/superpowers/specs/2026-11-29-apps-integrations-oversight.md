@@ -36,6 +36,8 @@ Sourced today: `ollama launch claude` for Claude Code, from Ollama's quickstart 
 
 Claude Code rewrites `~/.claude.json` while it runs (account state, history), and the same file holds its user-scope MCP servers, so it stays an integrity source behind a digest gate (`IntegrityDigestGate`, eng review R17/D28). A change to it counts only when a digest of its redacted `hooks`, `mcpServers` and `projects.*.mcpServers` entries differs from the last counted one. The digest is read through `BoundedFile` off the main actor, and the content isn't kept. The first change after launch counts and sets that digest; a file that can't be read, parsed or is over 1 MiB always counts. A change to a secret value alone (one the baseline redacts) doesn't count, matching what the baseline itself can see. `settings.json` and instruction files still count on any change.
 
+A change to an integrity source goes through three steps in this order (eng review 2026-11-29): the digest gate above decides whether it counts (R17); a counted change joins the agent's pending set, which turning Oversee off or the agent no longer being found clears, and an empty set cancels the wait (R4); when the wait is over, the drain asks for a harness check and keeps the change pending if none started because one was already running or AI Switch is quitting, retrying every 2 s; the 15-minute minimum doesn't count that attempt (R13). Quitting stops every watcher and drops every pending change.
+
 ## Evidence-gated
 
 - Which in-agent and launch commands exist for each agent beyond `ollama launch claude` (owner gate: add `sourceURL` and a THIRD_PARTY_FACTS entry for each).

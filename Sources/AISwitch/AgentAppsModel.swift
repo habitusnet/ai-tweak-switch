@@ -31,7 +31,10 @@ final class OversightController: ObservableObject {
     private var pendingIntegrity: Set<String> = []
     private var integrityGate = IntegrityDigestGate()
     var onReadingsDue: (() -> Void)?
-    var onIntegrityDue: (() -> Void)?
+    /// Runs the harness check; returns false when it didn't start (one is already running, or AI Switch is quitting).
+    /// The change then stays pending and is retried after `integrityRetryDelay` (eng review R13/D27).
+    var onIntegrityDue: (() async -> Bool)?
+    var integrityRetryDelay: Duration = .seconds(2)
 
     private let defaults: UserDefaults
     private let catalogue: HarnessCatalogue
@@ -125,7 +128,7 @@ final class OversightController: ObservableObject {
         readingsDebouncer.note(time); pendingReadings.insert(harnessID)
         if readingsTask == nil {
             readingsTask = Task { [weak self] in
-                await self?.drain(\.readingsDebouncer, pending: \.pendingReadings) { $0.onReadingsDue?() }
+                await self?.drain(\.readingsDebouncer, pending: \.pendingReadings) { $0.onReadingsDue?(); return true }
                 if !Task.isCancelled { self?.readingsTask = nil }
             }
         }
@@ -142,23 +145,36 @@ final class OversightController: ObservableObject {
         integrityDebouncer.note(now()); pendingIntegrity.insert(harnessID)
         if integrityTask == nil {
             integrityTask = Task { [weak self] in
-                await self?.drain(\.integrityDebouncer, pending: \.pendingIntegrity) { $0.onIntegrityDue?() }
+                await self?.drain(\.integrityDebouncer, pending: \.pendingIntegrity) { await $0.onIntegrityDue?() ?? true }
                 if !Task.isCancelled { self?.integrityTask = nil }
             }
         }
     }
 
-    /// Sleeps until the debouncer is due, fires once for every agent pending, and ends when nothing is pending.
+    /// Sleeps until the debouncer is due, fires once for every agent pending, and ends when nothing is pending. When
+    /// `fire` reports that nothing started, the change stays pending and is tried again after `integrityRetryDelay`.
     private func drain(_ debouncer: ReferenceWritableKeyPath<OversightController, ChangeDebouncer>,
                        pending: ReferenceWritableKeyPath<OversightController, Set<String>>,
-                       fire: (OversightController) -> Void) async {
+                       fire: (OversightController) async -> Bool) async {
         while !Task.isCancelled, !self[keyPath: pending].isEmpty, let due = self[keyPath: debouncer].dueDate {
             let wait = due.timeIntervalSince(now())
             if wait > 0 {
                 do { try await Task.sleep(for: .seconds(wait)) } catch { return }
             }
-            guard !Task.isCancelled, !self[keyPath: pending].isEmpty else { return }
-            if self[keyPath: debouncer].fireIfDue(now()) { self[keyPath: pending] = []; fire(self) }
+            guard !Task.isCancelled, !self[keyPath: pending].isEmpty, self[keyPath: debouncer].isDue(now()) else { continue }
+            // Cleared before firing: a change noted while the action runs stays pending for the next round.
+            let served = self[keyPath: pending], time = now()
+            self[keyPath: pending] = []
+            let before = self[keyPath: debouncer]
+            self[keyPath: debouncer].markFired(time)
+            if await fire(self) { continue }
+            // Nothing started. A refusal returns before its first suspension, so nothing was noted meanwhile: undo the
+            // firing (the minimum interval must not count it), keep the agents still overseen, and retry after a pause.
+            guard !Task.isCancelled else { return }
+            self[keyPath: debouncer] = before
+            self[keyPath: pending] = served.intersection(choices.overseen.intersection(found))
+            cancelEmptyDrains()
+            do { try await Task.sleep(for: integrityRetryDelay) } catch { return }
         }
     }
 }

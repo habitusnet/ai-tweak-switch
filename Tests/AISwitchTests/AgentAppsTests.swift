@@ -154,7 +154,7 @@ final class AgentAppsTests: XCTestCase {
         controller.readingsDebouncer = fast
         controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 600)
         var integrity = 0
-        controller.onIntegrityDue = { integrity += 1 }
+        controller.onIntegrityDue = { integrity += 1; return true }
         controller.updateFound(["claude-code"])
         controller.set("claude-code", on: true)
         let watcher = try XCTUnwrap(factory.made.last)
@@ -185,7 +185,7 @@ final class AgentAppsTests: XCTestCase {
         controller.readingsDebouncer = fast
         controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
         var integrity = 0
-        controller.onIntegrityDue = { integrity += 1 }
+        controller.onIntegrityDue = { integrity += 1; return true }
         controller.updateFound(["claude-code"])
         controller.set("claude-code", on: true)
         let watcher = try XCTUnwrap(factory.made.last)
@@ -203,6 +203,37 @@ final class AgentAppsTests: XCTestCase {
         watcher.fire(settings)
         try await waitUntil { integrity == 3 }
         controller.stopAll()
+    }
+
+    /// R13 (eng review 2026-11-29, D27): a re-check that comes due while a check is running stays pending and runs
+    /// once after that check ends.
+    func testAChangeDuringARunningCheckRunsOneCheckAfterIt() async throws {
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue,
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        controller.integrityRetryDelay = .milliseconds(20)
+        var checking = true, attempts = 0, started = 0
+        controller.onIntegrityDue = {
+            attempts += 1
+            guard !checking else { return false }  // checkHarnesses returns early while a check runs
+            started += 1
+            return true
+        }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+
+        watcher.fire("/Users/someone/.claude/settings.json")
+        try await waitUntil { attempts >= 2 }
+        XCTAssertEqual(started, 0)
+        XCTAssertTrue(controller.isDraining, "still pending while the other check runs")
+        checking = false
+        try await waitUntil { started == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(started, 1, "exactly one check after the running one ends")
+        XCTAssertFalse(controller.isDraining)
     }
 
     /// Two agents, each with one watched file that is also a hooks/MCP source.
@@ -235,7 +266,7 @@ final class AgentAppsTests: XCTestCase {
         let controller = try twoAgentController(factory)
         var readings = 0, integrity = 0
         controller.onReadingsDue = { readings += 1 }
-        controller.onIntegrityDue = { integrity += 1 }
+        controller.onIntegrityDue = { integrity += 1; return true }
         let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
 
         a.fire("/Users/someone/a.json")
@@ -252,7 +283,7 @@ final class AgentAppsTests: XCTestCase {
         let controller = try twoAgentController(factory)
         var readings = 0
         controller.onReadingsDue = { readings += 1 }
-        controller.onIntegrityDue = {}
+        controller.onIntegrityDue = { true }
         let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
         let b = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/b.json"] })
 
@@ -269,7 +300,7 @@ final class AgentAppsTests: XCTestCase {
         let controller = try twoAgentController(factory)
         var fired = 0
         controller.onReadingsDue = { fired += 1 }
-        controller.onIntegrityDue = { fired += 1 }
+        controller.onIntegrityDue = { fired += 1; return true }
         for watcher in factory.made { watcher.fire(watcher.paths[0]) }
         try await waitUntil { controller.isDraining }
         controller.set("a", on: false); controller.set("b", on: false)

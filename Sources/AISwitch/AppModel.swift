@@ -1709,9 +1709,11 @@ final class AppModel: ObservableObject {
         return OnlineVerifier(session: URLSession(configuration: configuration))
     }
 
-    /// Runs one check now. App data is written only while recovery storage is writable.
-    func checkHarnesses() async {
-        guard !harnessChecking, !quitting else { return }
+    /// Runs one check now. App data is written only while recovery storage is writable. Returns false when it didn't
+    /// start because a check is already running or AI Switch is quitting.
+    @discardableResult
+    func checkHarnesses() async -> Bool {
+        guard !harnessChecking, !quitting else { return false }
         // Routing and account readings are taken with each harness check and on Check Now (routing D4).
         requestRoutingSnapshot(); requestAccountsSnapshot()
         harnessChecking = true; defer { harnessChecking = false }
@@ -1719,6 +1721,7 @@ final class AppModel: ObservableObject {
         let result = await service.check(online: harnessOnlineVerifier(), persist: canWrite)
         applyHarnessResult(result)
         await notifyHarnessFailures(result)
+        return true
     }
 
     func applyHarnessResult(_ result: HarnessCheckResult) { harness = result }

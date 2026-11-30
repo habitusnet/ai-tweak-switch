@@ -169,10 +169,15 @@ public struct ChangeDebouncer: Sendable, Equatable {
 
     /// Fires (and clears the pending change) when due.
     public mutating func fireIfDue(_ now: Date) -> Bool {
-        guard let due = dueDate, now >= due else { return false }
-        firstPending = nil; lastEvent = nil; lastFired = now
+        guard isDue(now) else { return false }
+        markFired(now)
         return true
     }
+
+    public func isDue(_ now: Date) -> Bool { dueDate.map { now >= $0 } ?? false }
+
+    /// Clears the pending change and records the firing. A caller whose action didn't start leaves the change pending.
+    public mutating func markFired(_ now: Date) { firstPending = nil; lastEvent = nil; lastFired = now }
 
     /// Drops a pending change; the last firing time is kept.
     public mutating func reset() { firstPending = nil; lastEvent = nil }
