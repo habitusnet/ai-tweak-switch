@@ -242,8 +242,8 @@ final class ActionPlanModelTests: XCTestCase {
 
     /// A skipped step's row reads Skipped, matching the plan's message, though History records it as cancelled.
     func testSkippedStepRowReadsSkipped() {
-        XCTAssertEqual(ActionPlanView.label(.skipped("Helper: Skipped: identity changed or unavailable. Nothing was run.")), "Skipped")
-        XCTAssertEqual(ActionPlanView.detail(.skipped("d")), "d")
+        XCTAssertEqual(ActionPlanSheet.label(.skipped("Helper: Skipped: identity changed or unavailable. Nothing was run.")), "Skipped")
+        XCTAssertEqual(ActionPlanSheet.detail(.skipped("d")), "d")
     }
 
     /// R20: after an uncertain restore the sheet doesn't claim nothing was written.
