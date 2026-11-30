@@ -108,10 +108,16 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
 
 /// `RestorationDecision` for a text value that may be absent: restore only while the file still holds what AI Switch wrote.
 public enum RouteRestoration: Equatable, Sendable {
-    case restore, alreadyRestored, conflict, unavailable
+    case restore, alreadyRestored, conflict
+    /// The current value couldn't be read; the error says why (eng review R12).
+    case unavailable(RouteEditError)
 
     public static func evaluate(original: String?, applied: String, current: Result<String?, RouteEditError>) -> Self {
-        guard case .success(let value) = current else { return .unavailable }
+        let value: String?
+        switch current {
+        case .failure(let error): return .unavailable(error)
+        case .success(let read): value = read
+        }
         if value == original { return .alreadyRestored }
         if value == applied { return .restore }
         return .conflict
@@ -140,6 +146,12 @@ public enum RouteEditor {
     public static let cap = 1 << 20
 
     /// `~/x` against `home`; absolute paths unchanged.
+    /// A fresh read of the managed settings, which take precedence over the user file: true when one sets the endpoint
+    /// or can't be read. The same rule as the routing reading, taken now rather than from the last snapshot.
+    public static func managedSetsEndpoint(_ settings: [RouteSetting], home: URL) -> Bool {
+        settings.contains { $0.scope == .managed && RouteReader.setsOrMaySet($0, home: home) }
+    }
+
     public static func expandedPath(_ setting: RouteSetting, home: URL) -> String { RoutingPaths.expand(setting.path, home: home) }
 
     /// A recordable value is exactly `scheme://host[:port]`: anything else (a path, query, user info, other case or

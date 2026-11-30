@@ -124,6 +124,24 @@ final class RouteControlTests: XCTestCase {
         XCTAssertEqual(try text(), edited)
     }
 
+    /// R12 (eng review 2026-11-29): a restore that can't read the setting says why.
+    func testRestoreThatCantReadTheFileSaysWhy() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.pendingRouteRecord(for: "claude-code")?.state == .applied }
+        let record = try XCTUnwrap(model.pendingRouteRecord(for: "claude-code"))
+
+        let real = home.appendingPathComponent("real-settings.json").path
+        try FileManager.default.moveItem(atPath: settingsPath, toPath: real)
+        try FileManager.default.createSymbolicLink(atPath: settingsPath, withDestinationPath: real)
+        model.restoreRoute(record)
+        try await wait { !model.busy && model.records.first { $0.id == record.id }?.state == .conflict }
+        XCTAssertTrue(model.message.contains("The settings file is a symbolic link. AI Switch doesn't follow it."), model.message)
+        XCTAssertNotNil(model.pendingRouteRecord(for: "claude-code"), "still recoverable")
+    }
+
     func testRestoreWhenTheOriginalIsAlreadyBack() async throws {
         let original = "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.example\"}}"
         try put(original)
@@ -238,6 +256,97 @@ final class RouteControlTests: XCTestCase {
         XCTAssertEqual(try text(), "{}")
     }
 
+    /// R16 (eng review 2026-11-29): the key changes after the record is begun, so the write is refused and the record
+    /// finishes Failed with nothing written. (A change elsewhere in the file is kept and doesn't refuse the edit.)
+    func testWriteRefusedAfterTheRecordIsBegunFinishesFailed() async throws {
+        try put("{}")
+        let catalogue = try catalogue()
+        let home = home!, settings = settingsPath
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let theirs = "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://other.example\"}}"
+        let writes = WriteCount()
+        let journal = JournalService(directory: directory, replaceFile: { url, data in
+            try DurableFile.replace(url, with: data)
+            // During the begin: the first history write that holds the route record.
+            if String(decoding: data, as: UTF8.self).contains(RouteEditRecord.capability), writes.next() == 1 {
+                try Data(theirs.utf8).write(to: URL(fileURLWithPath: settings))
+            }
+        })
+        let sockets = Sockets([ollama])
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             readRouting: { RoutingSnapshot.read(catalogue: catalogue, home: home, sockets: sockets) }, journal: journal)
+        model.routeControl = RouteControlEnvironment(home: home, catalogue: catalogue, sockets: sockets, uid: getuid())
+        model.requestRoutingSnapshot()
+        try await wait { model.routing.takenAt != .distantPast && !model.routingReading && model.canWrite }
+        let claude = catalogue.harnesses[0]
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.records.first?.state == .failed }
+        XCTAssertEqual(try text(), theirs, "nothing was written over the other change")
+        XCTAssertTrue(model.message.hasPrefix("No change was made."), model.message)
+        XCTAssertNil(model.pendingRouteRecord(for: "claude-code"))
+    }
+
+    /// R16: a record still Prepared when AI Switch quit (the write may have happened) is offered again after a relaunch.
+    func testPreparedRecordIsStillRestorableAfterARelaunch() async throws {
+        try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:11434\"}}")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        var record = OperationRecord(capability: RouteEditRecord.capability, title: "Claude Code endpoint: Ollama")
+        record.routeEdit = RouteEditRecord(harnessID: "claude-code", file: "~/.claude/settings.json", keyPath: "env.ANTHROPIC_BASE_URL",
+                                           original: "https://gateway.example", applied: "http://127.0.0.1:11434", createdDepth: nil)
+        do {
+            let earlier = JournalService(directory: directory)
+            _ = try await earlier.open()
+            _ = try await earlier.append(record)  // begun, never finished
+        }
+        let (model, _, _) = try await model(sockets: Sockets([ollama]), journal: directory)
+        try await ready(model)
+        let pending = try XCTUnwrap(model.pendingRouteRecord(for: "claude-code"))
+        XCTAssertEqual(pending.state, .prepared)
+        model.restoreRoute(pending)
+        try await wait { !model.busy && model.records.first { $0.id == record.id }?.state == .restored }
+        XCTAssertEqual(try object(), ["env": ["ANTHROPIC_BASE_URL": "https://gateway.example"]] as NSDictionary)
+    }
+
+    private func object() throws -> NSDictionary {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: settingsPath))) as? NSDictionary)
+    }
+
+    /// R3 (eng review 2026-11-29, D21): the managed file is read again at the action, not taken from the routing
+    /// reading, which the periodic refresh never retakes.
+    func testManagedSettingsAppearingAfterTheReadingStillRefuseBeforeAnyRecord() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        XCTAssertNil(model.routeControlDisabledReason(for: claude), "nothing managed when the reading was taken")
+        let target = try XCTUnwrap(model.routeTargets(for: claude).first)
+
+        try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.corp.example\"}}", managedPath)
+        model.useLocalServer(target, for: claude)
+        try await wait { !model.busy && model.message.contains("Managed settings") }
+        XCTAssertTrue(model.records.isEmpty, "refused before any record")
+        XCTAssertEqual(try text(), "{}")
+    }
+
+    func testManagedSettingsAppearingBetweenReviewAndRunStopThePlanStep() async throws {
+        try put("{}")
+        let (model, _, claude) = try await model(sockets: Sockets([ollama]))
+        try await ready(model)
+        model.openActionPlan()
+        let target = try XCTUnwrap(model.routeTargets(for: claude).first)
+        model.togglePlanStep(RouteEditStep.stepID(harnessID: claude.id, target: target))
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        XCTAssertEqual(model.actionPlan?.readyToRun, true)
+
+        try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.corp.example\"}}", managedPath)
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertNotEqual(model.actionPlan?.phase, .finished(.completed))
+        XCTAssertTrue(model.records.isEmpty, "the step's preflight refuses before its record")
+        XCTAssertEqual(try text(), "{}")
+    }
+
     func testRefusedWithoutWritableRecoveryHistoryOrAListeningServer() async throws {
         try put("{}")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -293,4 +402,10 @@ final class RouteControlTests: XCTestCase {
         for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition())
     }
+}
+
+private final class WriteCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
 }

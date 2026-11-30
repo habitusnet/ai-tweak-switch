@@ -139,6 +139,39 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertEqual(OversightChoices(stored: nil, known: ["a"]).overseen, [], "off by default")
     }
 
+    // MARK: ~/.claude.json digest gate (eng review R17/D28)
+
+    func testClaudeJSONCountsOnlyWhenItsHooksOrMCPEntriesChange() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gate-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent(".claude.json").path
+        func put(_ text: String) throws { try Data(text.utf8).write(to: URL(fileURLWithPath: path)) }
+        var gate = IntegrityDigestGate()
+        func counts() -> Bool { gate.counts(path: path, digest: IntegrityDigestGate.digest(path: path)) }
+
+        try put(#"{"numStartups": 1, "mcpServers": {"a": {"command": "a"}}}"#)
+        XCTAssertTrue(counts(), "the first change after launch counts and sets the comparison point")
+        try put(#"{"numStartups": 2, "history": ["x"], "mcpServers": {"a": {"command": "a"}}}"#)
+        XCTAssertFalse(counts(), "account state and history alone don't count")
+        try put(#"{"numStartups": 2, "mcpServers": {"a": {"command": "b"}}}"#)
+        XCTAssertTrue(counts(), "a user-scope MCP server changed")
+        try put(#"{"numStartups": 3, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertTrue(counts(), "a project's MCP servers changed")
+        try put(#"{"numStartups": 4, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"lastCost": 1, "mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertFalse(counts(), "other project keys don't count")
+        try put(#"{"numStartups": 4, "hooks": {"Stop": []}, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertTrue(counts(), "hooks changed")
+        try put("{ not json")
+        XCTAssertTrue(counts(), "a file that can't be parsed counts")
+        try FileManager.default.removeItem(atPath: path)
+        XCTAssertTrue(counts(), "a file that can't be read counts")
+        try put(#"{"numStartups": 4, "hooks": {"Stop": []}, "mcpServers": {"a": {"command": "b"}}, "projects": {"/p": {"mcpServers": {"p": {"url": "u"}}}}}"#)
+        XCTAssertTrue(counts(), "content restored after an unreadable read counts, though it matches the last counted digest")
+        XCTAssertTrue(IntegrityDigestGate.isGated(path: path, home: folder))
+        XCTAssertFalse(IntegrityDigestGate.isGated(path: folder.appendingPathComponent(".claude/settings.json").path, home: folder))
+    }
+
     // MARK: Live watcher
 
     func testLiveWatcherReportsWriteAndAtomicReplace() throws {
@@ -211,6 +244,69 @@ final class AgentOversightTests: XCTestCase {
         }
         defer { watcher.stop() }
         XCTAssertEqual(watcher.states[fifo], .notWatchable, "A FIFO is not a regular file")
+    }
+
+    /// R10 (eng review 2026-11-29): the folder fallback survives the folder being removed and made again, and a
+    /// missing folder is watched through its nearest existing ancestor, never above the ceiling (the home folder).
+    func testWatcherSurvivesItsFolderBeingRemovedAndRecreated() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile)
+
+        try FileManager.default.removeItem(at: folder)
+        Thread.sleep(forTimeInterval: 0.6)  // past the first re-arm, while the folder is missing
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile, "the ancestor is watched while the folder is gone")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        Thread.sleep(forTimeInterval: 0.3)
+        try Data("{}".utf8).write(to: file)
+        let end = Date().addingTimeInterval(5)
+        while watcher.states[file.path] != .watching, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertEqual(watcher.states[file.path], .watching)
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the file appearing counts as a change")
+    }
+
+    /// A folder removed and made again with the file already inside, within the re-arm pause, still reports a change.
+    func testFolderRecreatedWithItsFileDuringTheRearmPauseCounts() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile)
+
+        // Swapped in one step: the folder-watch sees its folder go away and re-arms after a pause, by which time the
+        // replacement, file included, is already there.
+        let staged = root.appendingPathComponent(".tool-new")
+        try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: staged.appendingPathComponent("state.json"))
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: staged, to: folder)
+        let end = Date().addingTimeInterval(5)
+        while (watcher.states[file.path] != .watching || seen.value == 0), Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertEqual(watcher.states[file.path], .watching)
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the file found by the re-arm counts as a change")
+    }
+
+    func testMissingFolderOutsideTheCeilingIsNotWatched() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ceiling = root.appendingPathComponent("home").path
+        let watcher = StateFileWatcher(paths: [root.appendingPathComponent("elsewhere/missing/x.json").path], ceiling: ceiling) { _ in }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states.values.first, .notWatchable, "never climbs above the ceiling")
     }
 
     func testWatcherIsBounded() {

@@ -66,11 +66,24 @@ public struct UpdatePolicy: Equatable, Sendable {
 /// Why an update may not quit and replace AI Switch right now.
 public enum UpdatePostponement {
     /// Nil when nothing is in progress. `work` is the current inference phase's label, when one runs.
+    public static let quittingReason = "AI Switch is stopping work before quitting."
+
     public static func reason(busy: Bool, quitting: Bool, work: String?) -> String? {
-        if quitting { return "AI Switch is stopping work before quitting. The update waits." }
+        if quitting { return quittingReason }
         guard busy else { return nil }
         let what = work.map { "\($0.lowercased()) finishes" } ?? "the current change finishes"
         return "The update waits until \(what). AI Switch doesn't quit for an update while a change, download or generation is in progress."
+    }
+}
+
+extension UpdatePostponement {
+    /// The postponed-install alert. While quitting, the held install ends with the app, so it says when the update
+    /// comes back rather than pointing to an Install button that won't be there (eng review R15).
+    public static func alertText(reason: String) -> String {
+        if reason == quittingReason {
+            return reason + " The update isn't installed now; it will be offered again at the next update check after AI Switch reopens."
+        }
+        return reason + " Install it from Settings or the menu bar once the work finishes."
     }
 }
 

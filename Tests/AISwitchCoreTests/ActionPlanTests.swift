@@ -22,7 +22,7 @@ private final class Box<Value>: @unchecked Sendable {
 
 private struct FakeStep: PlannableAction {
     enum Behavior: Sendable { case succeed, throwBeforeBegin, throwAfterBegin, finishFailed }
-    enum RestoreBehavior: Sendable { case restore, conflict }
+    enum RestoreBehavior: Sendable { case restore, conflict, uncertain }
     let id: PlanStepID
     var title: String { "Step \(id.rawValue)" }
     var dependencies: [PlanStepID] = []
@@ -60,6 +60,9 @@ private struct FakeStep: PlannableAction {
         case .conflict:
             await recorder.finish(.conflict, detail: "conflict \(id.rawValue)")
             return .conflict("conflict \(id.rawValue)")
+        case .uncertain:
+            await recorder.finish(.needsReview, detail: "uncertain \(id.rawValue)")
+            return .uncertain("uncertain \(id.rawValue)")
         }
     }
 }
@@ -281,6 +284,23 @@ final class ActionPlanTests: XCTestCase {
         guard case .notRun = restored.states["a"] else { return XCTFail() }
         let records = await service.snapshot().records
         XCTAssertEqual(records.map(\.state), [.applied, .conflict])
+    }
+
+    /// R20 (eng review 2026-11-29): a restore whose readback wasn't confirmed may have written, and the result says so.
+    func testRestoreThatMayHaveWrittenIsMarked() async throws {
+        let (_, recorder) = try await journal()
+        let log = StepLog()
+        let plan = try ActionPlan([FakeStep(id: "a", log: log), FakeStep(id: "b", restoreBehavior: .uncertain, log: log)])
+        let result = await run(plan, recorder: recorder)
+        let restored = await PlanRunner.restore(plan, completed: result.completed, recorder: recorder)
+        XCTAssertEqual(restored.stop, .failed("b"))
+        XCTAssertTrue(restored.stoppedMayHaveWritten)
+
+        let (_, other) = try await journal()
+        let conflict = try ActionPlan([FakeStep(id: "c", restoreBehavior: .conflict, log: log)])
+        let conflictRun = await run(conflict, recorder: other)
+        let conflictRestore = await PlanRunner.restore(conflict, completed: conflictRun.completed, recorder: other)
+        XCTAssertFalse(conflictRestore.stoppedMayHaveWritten, "a conflict writes nothing")
     }
 
     func testRestoreLeavesARecordResolvedElsewhereAlone() async throws {

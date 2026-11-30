@@ -83,14 +83,16 @@ public enum ExposureReportPDF {
     // MARK: - Layout
 
     /// The whole report as one attributed string, with the range of each heading for pagination.
-    private static func attributed(_ blocks: [ExposureReport.Block]) -> (CFAttributedString, [NSRange]) {
+    static func attributed(_ blocks: [ExposureReport.Block]) -> (CFAttributedString, [NSRange]) {
         let out = NSMutableAttributedString()
         var headings: [NSRange] = []
         for block in blocks {
             switch block {
-            case .title(let text):
+            case .title(let raw):
+                let text = ExposureReport.flatten(raw)
                 out.append(NSAttributedString(string: text + "\n", attributes: attributes(font: font(.emphasizedSystem, 20), style: style(after: 6))))
-            case .heading(let text):
+            case .heading(let raw):
+                let text = ExposureReport.flatten(raw)
                 headings.append(NSRange(location: out.length, length: (text as NSString).length + 1))
                 out.append(NSAttributedString(string: text + "\n", attributes: attributes(font: font(.emphasizedSystem, 14), style: style(before: 14, after: 4))))
             case .paragraph(let spans):
@@ -100,20 +102,23 @@ public enum ExposureReportPDF {
             case .bullet(let spans, let level):
                 let indent = CGFloat(level) * 16
                 let marker = level == 0 ? "•" : "–"
-                append([.init(marker + "\t")] + spans, to: out, style: style(indent: indent, hanging: 12, after: 2))
+                // The marker and its tab are the renderer's own, so they skip the flattening applied to report text.
+                append(spans, to: out, style: style(indent: indent, hanging: 12, after: 2), lead: marker + "\t")
             }
         }
         return (out as CFAttributedString, headings)
     }
 
-    private static func append(_ spans: [ExposureReport.Span], to out: NSMutableAttributedString, style: CTParagraphStyle, gray: CGFloat = 0) {
+    private static func append(_ spans: [ExposureReport.Span], to out: NSMutableAttributedString, style: CTParagraphStyle,
+                               gray: CGFloat = 0, lead: String? = nil) {
+        if let lead { out.append(NSAttributedString(string: lead, attributes: attributes(font: font(.system, 10.5), style: style, gray: gray))) }
         for span in spans {
             let font: CTFont = switch span.style {
             case .plain: font(.system, 10.5)
             case .bold: font(.emphasizedSystem, 10.5)
             case .code: font(.userFixedPitch, 9)
             }
-            out.append(NSAttributedString(string: span.text, attributes: attributes(font: font, style: style, gray: span.style == .code ? 0.3 : gray)))
+            out.append(NSAttributedString(string: ExposureReport.flatten(span.text), attributes: attributes(font: font, style: style, gray: span.style == .code ? 0.3 : gray)))
         }
         out.append(NSAttributedString(string: "\n", attributes: attributes(font: font(.system, 10.5), style: style)))
     }

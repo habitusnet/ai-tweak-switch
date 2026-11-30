@@ -11,22 +11,41 @@ import Foundation
 /// readings stay ephemeral, as before.
 @MainActor
 final class OversightController: ObservableObject {
-    typealias MakeWatcher = @Sendable ([String], @escaping @Sendable (String) -> Void) -> any StateWatching
+    /// Paths, a change callback, and a callback for when any path's watch state changes.
+    typealias MakeWatcher = @Sendable ([String], @escaping @Sendable (String) -> Void, @escaping @Sendable () -> Void) -> any StateWatching
 
     static let defaultsKey = "harnessOversight"
 
     /// The live watcher. Tests inject a fake; an isolated model (`automaticMonitoring: false`) gets none.
-    static let liveWatcher: MakeWatcher = { paths, onChange in StateFileWatcher(paths: paths, onChange: onChange) }
+    static let liveWatcher: MakeWatcher = { paths, onChange, onStates in
+        StateFileWatcher(paths: paths, onChange: onChange, onStatesChange: onStates)
+    }
 
     @Published private(set) var choices: OversightChoices
     /// When a watched file of each agent last changed, this run only.
     @Published private(set) var lastChange: [String: Date] = [:]
     @Published private(set) var found: Set<String> = []
+    /// Bumped when a watcher's states change, so the card caption redraws (eng review R14).
+    @Published private(set) var watchRevision = 0
 
     var readingsDebouncer = ChangeDebouncer.readings
     var integrityDebouncer = ChangeDebouncer.integrity
+    /// Which agents each pending change came from. A drain fires only while its set isn't empty, so an agent turned off
+    /// (or no longer found) drops its queued re-checks (eng review R4/D22).
+    private var pendingReadings: Set<String> = []
+    private var pendingIntegrity: Set<String> = []
+    private var integrityGate = IntegrityDigestGate()
+    /// The newest digest read started for each gated path; an older read finishing later is dropped.
+    private var digestRequests: [String: Int] = [:]
+    /// Reads the gated file's digest off the main actor. Tests inject a reader with controlled timing.
+    var readDigest: @Sendable (String) async -> String? = { path in
+        await Task.detached { IntegrityDigestGate.digest(path: path) }.value
+    }
     var onReadingsDue: (() -> Void)?
-    var onIntegrityDue: (() -> Void)?
+    /// Runs the harness check; returns false when it didn't start (one is already running, or AI Switch is quitting).
+    /// The change then stays pending and is retried after `integrityRetryDelay` (eng review R13/D27).
+    var onIntegrityDue: (() async -> Bool)?
+    var integrityRetryDelay: Duration = .seconds(2)
 
     private let defaults: UserDefaults
     private let catalogue: HarnessCatalogue
@@ -37,6 +56,9 @@ final class OversightController: ObservableObject {
     private var readingsTask: Task<Void, Never>?
     private var integrityTask: Task<Void, Never>?
     private var subscription: AnyCancellable?
+    /// Set by `stopAll` while AI Switch quits: late change callbacks, digest reads and check results start nothing
+    /// until `resume` (a quit that didn't finish).
+    private(set) var suspended = false
 
     init(defaults: UserDefaults, catalogue: HarnessCatalogue = HarnessPresentation.catalogue,
          home: URL = FileManager.default.homeDirectoryForCurrentUser, makeWatcher: MakeWatcher?, now: @escaping () -> Date = Date.init) {
@@ -58,7 +80,7 @@ final class OversightController: ObservableObject {
         defaults.set(choices.encoded, forKey: Self.defaultsKey)
         reconcile()
         // Turning it on brings the readings up to date at once.
-        if on, isActive(id) { onReadingsDue?() }
+        if on, !suspended, isActive(id) { onReadingsDue?() }
     }
 
     /// Follows each harness check's installed copies.
@@ -75,57 +97,125 @@ final class OversightController: ObservableObject {
         reconcile()
     }
 
+    /// Stops every watcher, drops every pending change, and keeps it that way until `resume`. Called when AI Switch quits.
     func stopAll() {
+        suspended = true
+        for id in watchers.keys { forgetDigests(of: id) }
         watchers.values.forEach { $0.stop() }
         watchers = [:]
-        readingsTask?.cancel(); readingsTask = nil
-        integrityTask?.cancel(); integrityTask = nil
-        readingsDebouncer.reset(); integrityDebouncer.reset()
+        pendingReadings = []; pendingIntegrity = []
+        cancelEmptyDrains()
+    }
+
+    /// Watches again after `stopAll`, for a quit that didn't finish.
+    func resume() {
+        guard suspended else { return }
+        suspended = false
+        reconcile()
+    }
+
+    /// True while a reading or integrity re-check is waiting to fire.
+    var isDraining: Bool { readingsTask != nil || integrityTask != nil }
+
+    /// Ends a drain whose pending set is empty and drops its timing, keeping the last firing time.
+    private func cancelEmptyDrains() {
+        if pendingReadings.isEmpty { readingsTask?.cancel(); readingsTask = nil; readingsDebouncer.reset() }
+        if pendingIntegrity.isEmpty { integrityTask?.cancel(); integrityTask = nil; integrityDebouncer.reset() }
     }
 
     private func reconcile() {
         let wanted = choices.overseen.intersection(found)
         for (id, watcher) in watchers where !wanted.contains(id) {
+            forgetDigests(of: id)
             watcher.stop()
             watchers[id] = nil
         }
-        guard let makeWatcher else { return }
+        pendingReadings.formIntersection(wanted); pendingIntegrity.formIntersection(wanted)
+        cancelEmptyDrains()
+        guard !suspended, let makeWatcher else { return }
         for entry in catalogue.harnesses where wanted.contains(entry.id) && watchers[entry.id] == nil {
             let paths = OversightWatchPlan.paths(for: entry, home: home)
             guard !paths.isEmpty else { continue }
             let id = entry.id
-            let watcher = makeWatcher(paths) { [weak self] path in
+            let watcher = makeWatcher(paths, { [weak self] path in
                 Task { @MainActor in self?.changed(harnessID: id, path: path) }
-            }
+            }, { [weak self] in
+                Task { @MainActor in self?.watchRevision += 1 }
+            })
             watchers[id] = watcher
             watcher.start()
         }
     }
 
-    func changed(harnessID: String, path: String) {
-        guard isActive(harnessID), let entry = catalogue.harnesses.first(where: { $0.id == harnessID }) else { return }
-        let time = now()
-        lastChange[harnessID] = time
-        readingsDebouncer.note(time)
-        if readingsTask == nil {
-            readingsTask = Task { [weak self] in await self?.drain(\.readingsDebouncer) { $0.onReadingsDue?() }; self?.readingsTask = nil }
-        }
-        guard OversightWatchPlan.affectsIntegrity(path: path, entry: entry, home: home) else { return }
-        integrityDebouncer.note(time)
-        if integrityTask == nil {
-            integrityTask = Task { [weak self] in await self?.drain(\.integrityDebouncer) { $0.onIntegrityDue?() }; self?.integrityTask = nil }
+    /// A watcher that stops may have dropped a queued check, so its gated files start over: the next read counts, and
+    /// a read still in flight is superseded.
+    private func forgetDigests(of id: String) {
+        guard let entry = catalogue.harnesses.first(where: { $0.id == id }) else { return }
+        for path in OversightWatchPlan.paths(for: entry, home: home) where IntegrityDigestGate.isGated(path: path, home: home) {
+            integrityGate.forget(path: path)
+            digestRequests[path, default: 0] += 1
         }
     }
 
-    /// Sleeps until the debouncer is due, fires once, and ends when nothing is pending.
+    func changed(harnessID: String, path: String) {
+        guard !suspended, isActive(harnessID), let entry = catalogue.harnesses.first(where: { $0.id == harnessID }) else { return }
+        let time = now()
+        lastChange[harnessID] = time
+        readingsDebouncer.note(time); pendingReadings.insert(harnessID)
+        if readingsTask == nil {
+            readingsTask = Task { [weak self] in
+                await self?.drain(\.readingsDebouncer, pending: \.pendingReadings) { $0.onReadingsDue?(); return true }
+                if !Task.isCancelled { self?.readingsTask = nil }
+            }
+        }
+        guard OversightWatchPlan.affectsIntegrity(path: path, entry: entry, home: home) else { return }
+        guard IntegrityDigestGate.isGated(path: path, home: home) else { return noteIntegrity(harnessID) }
+        let request = (digestRequests[path] ?? 0) + 1
+        digestRequests[path] = request
+        let readDigest = readDigest
+        Task { [weak self] in
+            let digest = await readDigest(path)
+            // A newer read of the same file supersedes this one, whichever finishes first.
+            guard let self, self.digestRequests[path] == request, !self.suspended, self.isActive(harnessID),
+                  self.integrityGate.counts(path: path, digest: digest) else { return }
+            self.noteIntegrity(harnessID)
+        }
+    }
+
+    private func noteIntegrity(_ harnessID: String) {
+        integrityDebouncer.note(now()); pendingIntegrity.insert(harnessID)
+        if integrityTask == nil {
+            integrityTask = Task { [weak self] in
+                await self?.drain(\.integrityDebouncer, pending: \.pendingIntegrity) { await $0.onIntegrityDue?() ?? true }
+                if !Task.isCancelled { self?.integrityTask = nil }
+            }
+        }
+    }
+
+    /// Sleeps until the debouncer is due, fires once for every agent pending, and ends when nothing is pending. When
+    /// `fire` reports that nothing started, the change stays pending and is tried again after `integrityRetryDelay`.
     private func drain(_ debouncer: ReferenceWritableKeyPath<OversightController, ChangeDebouncer>,
-                       fire: (OversightController) -> Void) async {
-        while !Task.isCancelled, let due = self[keyPath: debouncer].dueDate {
+                       pending: ReferenceWritableKeyPath<OversightController, Set<String>>,
+                       fire: (OversightController) async -> Bool) async {
+        while !Task.isCancelled, !self[keyPath: pending].isEmpty, let due = self[keyPath: debouncer].dueDate {
             let wait = due.timeIntervalSince(now())
             if wait > 0 {
                 do { try await Task.sleep(for: .seconds(wait)) } catch { return }
             }
-            if self[keyPath: debouncer].fireIfDue(now()) { fire(self) }
+            guard !Task.isCancelled, !self[keyPath: pending].isEmpty, self[keyPath: debouncer].isDue(now()) else { continue }
+            // Cleared before firing: a change noted while the action runs stays pending for the next round.
+            let served = self[keyPath: pending], time = now()
+            self[keyPath: pending] = []
+            let before = self[keyPath: debouncer]
+            self[keyPath: debouncer].markFired(time)
+            if await fire(self) { continue }
+            // Nothing started. A refusal returns before its first suspension, so nothing was noted meanwhile: undo the
+            // firing (the minimum interval must not count it), keep the agents still overseen, and retry after a pause.
+            guard !Task.isCancelled else { return }
+            self[keyPath: debouncer] = before
+            self[keyPath: pending] = served.intersection(choices.overseen.intersection(found))
+            cancelEmptyDrains()
+            do { try await Task.sleep(for: integrityRetryDelay) } catch { return }
         }
     }
 }

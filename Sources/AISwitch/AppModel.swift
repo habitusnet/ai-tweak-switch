@@ -234,6 +234,8 @@ final class AppModel: ObservableObject {
     /// The Skills & agents segment count, computed once per check result rather than on every redraw.
     private(set) var harnessSkillsAttention = 0
     @Published private(set) var harnessChecking = false
+    /// The profile-name read while its password prompt is open; quitting waits for it.
+    var profileReadTask: Task<Void, Never>?
     /// Which Harnesses pane shows; session only, never persisted.
     @Published var harnessPane: HarnessPane = .copies
     /// Where each harness's settings point and which local model servers listen (routing spec). Ephemeral.
@@ -369,7 +371,8 @@ final class AppModel: ObservableObject {
          readRouting: (@Sendable () -> RoutingSnapshot)? = nil,
          readAccounts: (@Sendable () -> AccountSnapshot)? = nil,
          adminActions: AdminActions? = nil,
-         makeOversightWatcher: OversightController.MakeWatcher? = nil) {
+         makeOversightWatcher: OversightController.MakeWatcher? = nil,
+         journal injectedJournal: JournalService? = nil) {
         harnessServiceOverride = harnessService
         // An isolated model never asks macOS for the administrator password unless a test injects an authorizer.
         admin = adminActions ?? AdminActions(authorizer: automaticMonitoring ? OsascriptAdminAuthorizer() : RefusingAdminAuthorizer())
@@ -386,7 +389,8 @@ final class AppModel: ObservableObject {
         self.saveConfirmedSettings = saveConfirmedSettings; self.announcementSink = announcementSink
         self.readSiriPreference = readSiriPreference; self.writeSiriPreference = writeSiriPreference
         self.journalDirectory = journalDirectory
-        journal = JournalService(directory: journalDirectory)
+        // A test may inject a journal for the same folder whose writes fail; the app always uses the default.
+        journal = injectedJournal ?? JournalService(directory: journalDirectory)
         keepOff = defaults.bool(forKey: "keepIntelligenceOff")
         harnessOnlineChecks = defaults.bool(forKey: "harnessOnlineChecks")
         if let data = defaults.data(forKey: "exposureAlertGate"), let gate = try? JSONDecoder().decode(ExposureAlertGate.self, from: data) {
@@ -1204,12 +1208,16 @@ final class AppModel: ObservableObject {
         do { applyJournal(try await journal.append(record)) }
         catch { applyJournal(await journal.snapshot()); throw error }
     }
-    func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async {
-        do { applyJournal(try await journal.update(record.id, state: state, detail: detail)) }
+    /// Records the outcome. Returns whether the history write succeeded: after a failed folder flush the in-memory
+    /// records already hold the new state, so a caller must not infer success from them (eng review R18).
+    @discardableResult
+    func finish(_ record: OperationRecord, state: OperationRecord.State, detail: String) async -> Bool {
+        do { applyJournal(try await journal.update(record.id, state: state, detail: detail)); return true }
         catch {
             applyJournal(await journal.snapshot())
             recoveryStatus = "Recovery history could not record the result. New changes are disabled; Unload and Clear remain available when work settles. \(error.localizedDescription)"
             pendingSeverity = .warning; message = recoveryStatus
+            return false
         }
     }
 
@@ -1703,9 +1711,11 @@ final class AppModel: ObservableObject {
         return OnlineVerifier(session: URLSession(configuration: configuration))
     }
 
-    /// Runs one check now. App data is written only while recovery storage is writable.
-    func checkHarnesses() async {
-        guard !harnessChecking, !quitting else { return }
+    /// Runs one check now. App data is written only while recovery storage is writable. Returns false when it didn't
+    /// start because a check is already running or AI Switch is quitting.
+    @discardableResult
+    func checkHarnesses() async -> Bool {
+        guard !harnessChecking, !quitting else { return false }
         // Routing and account readings are taken with each harness check and on Check Now (routing D4).
         requestRoutingSnapshot(); requestAccountsSnapshot()
         harnessChecking = true; defer { harnessChecking = false }
@@ -1713,6 +1723,7 @@ final class AppModel: ObservableObject {
         let result = await service.check(online: harnessOnlineVerifier(), persist: canWrite)
         applyHarnessResult(result)
         await notifyHarnessFailures(result)
+        return true
     }
 
     func applyHarnessResult(_ result: HarnessCheckResult) { harness = result }
@@ -1869,12 +1880,19 @@ final class AppModel: ObservableObject {
         let activeTask = task
         activeTask?.cancel()
         harnessSchedule?.cancel()
+        oversight.stopAll()
         quitting = true
         busy = true
+        let profileRead = profileReadTask
         Task {
             await activeTask?.value
+            await profileRead?.value
             await runtime.unload()
-            do { try assertion.stop() } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false; return }
+            do { try assertion.stop() } catch {
+                pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false
+                oversight.resume()
+                return
+            }
             quitApproved = true; NSApp.terminate(nil)
         }
     }

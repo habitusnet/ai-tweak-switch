@@ -154,7 +154,7 @@ final class AgentAppsTests: XCTestCase {
         controller.readingsDebouncer = fast
         controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 600)
         var integrity = 0
-        controller.onIntegrityDue = { integrity += 1 }
+        controller.onIntegrityDue = { integrity += 1; return true }
         controller.updateFound(["claude-code"])
         controller.set("claude-code", on: true)
         let watcher = try XCTUnwrap(factory.made.last)
@@ -168,6 +168,256 @@ final class AgentAppsTests: XCTestCase {
         watcher.fire("/Users/someone/.claude.json")
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(integrity, 1, "at most once per minimum interval")
+        controller.stopAll()
+    }
+
+    /// After `stopAll` (quitting), a late change callback, a new check result or a toggle starts nothing until `resume`.
+    func testStopAllHoldsUntilResume() async throws {
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue,
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        var readings = 0
+        controller.onReadingsDue = { readings += 1 }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        XCTAssertEqual(factory.made.count, 1)
+        let watcher = try XCTUnwrap(factory.made.last)
+        try await waitUntil { readings == 1 }
+
+        controller.stopAll()
+        XCTAssertTrue(watcher.stopped)
+        watcher.fire("/Users/someone/.claude/settings.json")
+        controller.updateFound([])
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(factory.made.count, 1, "no watcher is made while stopped")
+        XCTAssertEqual(readings, 1, "no reading is queued while stopped")
+        XCTAssertFalse(controller.isDraining)
+
+        controller.resume()
+        XCTAssertEqual(factory.made.count, 2, "resuming watches again")
+        controller.stopAll()
+    }
+
+    /// R17 (eng review 2026-11-29, D28): ~/.claude.json, which Claude Code rewrites for account state and history,
+    /// triggers a harness check only when its hooks or MCP entries change; settings.json still does on any change.
+    func testClaudeJSONRewritesWithoutHookOrMCPChangesRunNoCheck() async throws {
+        let home = directory()
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        let claudeJSON = home.appendingPathComponent(".claude.json").path
+        let settings = home.appendingPathComponent(".claude/settings.json").path
+        func put(_ text: String) throws { try Data(text.utf8).write(to: URL(fileURLWithPath: claudeJSON)) }
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue, home: home,
+                                             makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        var integrity = 0
+        controller.onIntegrityDue = { integrity += 1; return true }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+
+        try put(#"{"numStartups": 1, "mcpServers": {"a": {"command": "a"}}}"#)
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 1 }
+        try put(#"{"numStartups": 2, "mcpServers": {"a": {"command": "a"}}}"#)
+        watcher.fire(claudeJSON)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(integrity, 1, "a rewrite with the same hooks and MCP entries runs no check")
+        try put(#"{"numStartups": 2, "mcpServers": {"a": {"command": "b"}}}"#)
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 2 }
+        watcher.fire(settings)
+        try await waitUntil { integrity == 3 }
+        controller.stopAll()
+    }
+
+    /// Two reads of ~/.claude.json finishing in reverse order: the older one is dropped, so the gate keeps the newer
+    /// content and a later edit back to the older content still runs a check.
+    func testAnOlderDigestReadFinishingLastIsDropped() async throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        let claudeJSON = home.appendingPathComponent(".claude.json").path
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue, home: home,
+                                             makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        let reads = EventTally()
+        controller.readDigest = { _ in
+            switch reads.next() {
+            case 1: try? await Task.sleep(for: .milliseconds(400)); return "A"  // the first read is slow
+            case 2: return "B"
+            default: return "A"
+            }
+        }
+        var integrity = 0
+        controller.onIntegrityDue = { integrity += 1; return true }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+
+        watcher.fire(claudeJSON)
+        try await waitUntil { reads.count == 1 }
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 1 }
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(integrity, 1, "the superseded read doesn't count")
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 2 }
+        controller.stopAll()
+    }
+
+    /// Turning Oversee off drops a queued ~/.claude.json check; turned on again, the same content still runs one.
+    func testReenablingCountsTheSameClaudeJSONContentAgain() async throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        let claudeJSON = home.appendingPathComponent(".claude.json").path
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue, home: home,
+                                             makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.3, maxDelay: 1, minInterval: 0)
+        controller.readDigest = { _ in "A" }
+        var integrity = 0
+        controller.onIntegrityDue = { integrity += 1; return true }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        try XCTUnwrap(factory.made.last).fire(claudeJSON)
+        try await Task.sleep(for: .milliseconds(100))
+        controller.set("claude-code", on: false)  // before the check comes due: it is dropped
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(integrity, 0)
+        controller.set("claude-code", on: true)
+        try XCTUnwrap(factory.made.last).fire(claudeJSON)
+        try await waitUntil { integrity == 1 }
+        controller.stopAll()
+    }
+
+    /// R13 (eng review 2026-11-29, D27): a re-check that comes due while a check is running stays pending and runs
+    /// once after that check ends.
+    func testAChangeDuringARunningCheckRunsOneCheckAfterIt() async throws {
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue,
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        controller.integrityRetryDelay = .milliseconds(20)
+        var checking = true, attempts = 0, started = 0
+        controller.onIntegrityDue = {
+            attempts += 1
+            guard !checking else { return false }  // checkHarnesses returns early while a check runs
+            started += 1
+            return true
+        }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+
+        watcher.fire("/Users/someone/.claude/settings.json")
+        try await waitUntil { attempts >= 2 }
+        XCTAssertEqual(started, 0)
+        XCTAssertTrue(controller.isDraining, "still pending while the other check runs")
+        checking = false
+        try await waitUntil { started == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(started, 1, "exactly one check after the running one ends")
+        XCTAssertFalse(controller.isDraining)
+    }
+
+    /// Two agents, each with one watched file that is also a hooks/MCP source.
+    private func twoAgentCatalogue() throws -> HarnessCatalogue {
+        func agent(_ id: String) -> String {
+            """
+            {"id":"\(id)","label":"\(id.uppercased())","executables":["\(id)"],"installPlaces":[],"officialSources":[],"teamID":null,
+             "extensionSources":[{"kind":"settingsHooksAndMCP","path":"~/\(id).json"}],
+             "routeSettings":[{"scope":"user","path":"~/\(id).json","keyPath":"env.URL"}]}
+            """
+        }
+        return try HarnessCatalogue.decode(Data("""
+            {"version":1,"oneOffRunnerRoots":[],"harnesses":[\(agent("a")),\(agent("b"))]}
+            """.utf8))
+    }
+
+    private func twoAgentController(_ factory: FakeWatchers) throws -> OversightController {
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: try twoAgentCatalogue(),
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        controller.updateFound(["a", "b"])
+        controller.set("a", on: true); controller.set("b", on: true)
+        return controller
+    }
+
+    /// R4 (eng review 2026-11-29, D22): turning an agent off drops its queued re-checks.
+    func testTurningAnAgentOffDropsItsQueuedChanges() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var readings = 0, integrity = 0
+        controller.onReadingsDue = { readings += 1 }
+        controller.onIntegrityDue = { integrity += 1; return true }
+        let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
+
+        a.fire("/Users/someone/a.json")
+        try await waitUntil { controller.isDraining }
+        controller.set("a", on: false)
+        XCTAssertFalse(controller.isDraining, "nothing else is pending, so both drains end at once")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(readings, 0, "no reading for an agent turned off")
+        XCTAssertEqual(integrity, 0, "and no harness check")
+    }
+
+    func testAnotherAgentsQueuedChangeStillFires() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var readings = 0
+        controller.onReadingsDue = { readings += 1 }
+        controller.onIntegrityDue = { true }
+        let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
+        let b = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/b.json"] })
+
+        a.fire("/Users/someone/a.json"); b.fire("/Users/someone/b.json")
+        try await waitUntil { controller.isDraining }
+        controller.set("a", on: false)
+        try await waitUntil { readings == 1 }
+        controller.stopAll()
+        XCTAssertFalse(controller.isDraining)
+    }
+
+    func testTurningEveryAgentOffCancelsBothDrains() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var fired = 0
+        controller.onReadingsDue = { fired += 1 }
+        controller.onIntegrityDue = { fired += 1; return true }
+        // Long enough that a slow runner can't fire the drains between noting the changes and turning both agents off.
+        controller.readingsDebouncer = ChangeDebouncer(quiet: 2, maxDelay: 4, minInterval: 0)
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 2, maxDelay: 4, minInterval: 0)
+        for watcher in factory.made { watcher.fire(watcher.paths[0]) }
+        try await waitUntil { controller.isDraining }
+        controller.set("a", on: false); controller.set("b", on: false)
+        XCTAssertFalse(controller.isDraining)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(fired, 0)
+    }
+
+    /// R14 (eng review 2026-11-29): the caption follows the watcher's state, for example right after an atomic
+    /// replace leaves the path briefly without a file.
+    func testCaptionFollowsTheWatchersState() async throws {
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue,
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+        XCTAssertEqual(AgentAppsPresentation.watchCaption(controller.watchStates("claude-code")), "Watching 3 files for changes")
+
+        let revision = controller.watchRevision
+        watcher.setState("/Users/someone/.claude.json", .waitingForFile)
+        try await waitUntil { controller.watchRevision > revision }
+        XCTAssertEqual(AgentAppsPresentation.watchCaption(controller.watchStates("claude-code")),
+                       "Watching 2 files for changes · 1 not there yet")
         controller.stopAll()
     }
 
@@ -193,24 +443,37 @@ final class AgentAppsTests: XCTestCase {
 final class FakeWatcher: StateWatching, @unchecked Sendable {
     let paths: [String]
     private let onChange: @Sendable (String) -> Void
+    private let onStates: @Sendable () -> Void
     private(set) var started = false
     private(set) var stopped = false
-    init(paths: [String], onChange: @escaping @Sendable (String) -> Void) { self.paths = paths; self.onChange = onChange }
+    private var current: [String: WatchState]
+    init(paths: [String], onChange: @escaping @Sendable (String) -> Void, onStates: @escaping @Sendable () -> Void) {
+        self.paths = paths; self.onChange = onChange; self.onStates = onStates
+        current = Dictionary(uniqueKeysWithValues: paths.map { ($0, .watching) })
+    }
     func start() { started = true }
     func stop() { stopped = true }
-    var states: [String: WatchState] { Dictionary(uniqueKeysWithValues: paths.map { ($0, .watching) }) }
+    var states: [String: WatchState] { current }
     func fire(_ path: String) { onChange(path) }
+    func setState(_ path: String, _ state: WatchState) { current[path] = state; onStates() }
 }
 
 final class FakeWatchers: @unchecked Sendable {
     private(set) var made: [FakeWatcher] = []
     var make: OversightController.MakeWatcher {
-        { [self] paths, onChange in
-            let watcher = FakeWatcher(paths: paths, onChange: onChange)
+        { [self] paths, onChange, onStates in
+            let watcher = FakeWatcher(paths: paths, onChange: onChange, onStates: onStates)
             made.append(watcher)
             return watcher
         }
     }
+}
+
+private final class EventTally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return n }
 }
 
 private final class ReadCounter: @unchecked Sendable {

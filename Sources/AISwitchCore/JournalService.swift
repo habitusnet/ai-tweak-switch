@@ -10,15 +10,18 @@ public struct JournalSnapshot: Sendable {
 /// Methods don't suspend while persisting: intent, mutation results, and cleanup stay ordered.
 public actor JournalService {
     private let directory: URL
+    private let replaceFile: OperationJournal.ReplaceFile
     private var store: OperationJournal?
     private var revision: UInt64 = 0
 
-    public init(directory: URL = OperationJournal.defaultDirectory) { self.directory = directory }
+    public init(directory: URL = OperationJournal.defaultDirectory, replaceFile: @escaping OperationJournal.ReplaceFile = OperationJournal.durableReplace) {
+        self.directory = directory; self.replaceFile = replaceFile
+    }
 
     public func open(now: Date = Date()) throws -> JournalSnapshot {
         guard store == nil else { return snapshot() }
         revision += 1
-        store = try OperationJournal(directory: directory)
+        store = try OperationJournal(directory: directory, replaceFile: replaceFile)
         if let store, store.canWrite {
             // Siri and route edits stay restorable across launches: their restore re-reads the current value first.
             for record in store.records where record.state.needsRecovery && record.capability != "siri.preference"

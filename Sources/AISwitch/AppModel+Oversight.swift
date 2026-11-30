@@ -10,7 +10,7 @@ extension AppModel {
             self?.requestAccountsSnapshot()
         }
         oversight.onIntegrityDue = { [weak self] in
-            Task { await self?.checkHarnesses() }
+            await self?.checkHarnesses() ?? true
         }
         oversight.follow($harness)
     }

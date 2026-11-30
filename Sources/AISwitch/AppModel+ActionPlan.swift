@@ -126,7 +126,7 @@ extension AppModel {
                                                  path: RouteEditor.expandedPath(setting, home: environment.home),
                                                  servers: environment.catalogue.localServers ?? [], sockets: environment.sockets,
                                                  uid: environment.uid,
-                                                 blockedReason: { [weak self] in await self?.routePlanBlockedReason(entry) }))
+                                                 blockedReason: { [weak self] in await self?.liveRouteBlockedReason(entry) }))
                 }
             }
         }
@@ -144,14 +144,6 @@ extension AppModel {
                                          report: { @MainActor outcome in admin.quitResults[pid] = outcome }))
         }
         return actions
-    }
-
-    /// The single action's refusals that a check can't see from the file: a pending change for this tool, or a
-    /// managed reading. Asked again at every check.
-    private func routePlanBlockedReason(_ entry: HarnessEntry) -> String? {
-        if pendingRouteRecord(for: entry.id) != nil { return "Restore or dismiss the recorded endpoint change first." }
-        if managedSetsEndpoint(entry) { return "Managed settings set the endpoint, so a change to your settings wouldn't apply." }
-        return nil
     }
 
     /// Orders the chosen steps and runs each one's read-only check. Writes nothing.
@@ -183,7 +175,7 @@ extension AppModel {
     }
 
     func runActionPlan() {
-        guard canAct, var session = actionPlan, session.readyToRun, let plan = session.plan else { return }
+        guard canAct, !admin.readingProfiles, var session = actionPlan, session.readyToRun, let plan = session.plan else { return }
         var reviewed: [PlanStepID: PreflightReading] = [:]
         for (id, result) in session.reviewed { if case .ready(let reading) = result { reviewed[id] = reading } }
         session.phase = .running
@@ -205,7 +197,7 @@ extension AppModel {
 
     /// Restores completed restorable steps in reverse order, each by updating its own record.
     func restoreActionPlan() {
-        guard canAct, let session = actionPlan, session.canRestore, let plan = session.plan else { return }
+        guard canAct, !admin.readingProfiles, let session = actionPlan, session.canRestore, let plan = session.plan else { return }
         actionPlan?.phase = .restoring
         message = "Restoring completed changes, newest first…"
         let recorder = planRecorder(), completed = session.completed
@@ -213,16 +205,25 @@ extension AppModel {
         runPlanWork { [self] in
             let result = await PlanRunner.restore(plan, completed: completed, recorder: recorder, update: update)
             actionPlan?.phase = .restoreFinished(result.stop)
-            if result.stop == .completed {
-                pendingSeverity = .success; message = "Completed changes were restored where AI Switch could verify them. Steps that can't be undone were left as they are."
-            } else {
-                pendingSeverity = .warning; message = "Restoring stopped. Review History; no write was made for the step that stopped."
-            }
+            (pendingSeverity, message) = Self.restoreMessage(result)
             if plan.steps.contains(where: { $0 is RouteEditStep }) { requestRoutingSnapshot() }
         }
     }
 
     private func planStepChanged(_ id: PlanStepID, _ state: PlanStepState) { actionPlan?.states[id] = state }
+
+    static func restoreMessage(_ result: PlanRunResult) -> (MessageSeverity, String) {
+        if result.stop == .completed {
+            return (.success, "Completed changes were restored where AI Switch could verify them. Steps that can't be undone were left as they are.")
+        }
+        if result.stop == .recordingUnavailable {
+            return (.failure, "Recovery history can't record changes, so restoring stopped. Steps marked Restored were changed; the last one may not be recorded in History.")
+        }
+        if result.stoppedMayHaveWritten {
+            return (.failure, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
+        }
+        return (.warning, "Restoring stopped. Review History; no write was made for the step that stopped.")
+    }
 
     static func planMessage(_ stop: PlanStopReason, completed: Int, total: Int) -> (MessageSeverity, String) {
         switch stop {
@@ -231,6 +232,8 @@ extension AppModel {
         case .blocked: return (.warning, "The plan stopped before a step whose check didn't pass. \(completed) of \(total) steps ran.")
         case .failed: return (.failure, "The plan stopped at a failed step. \(completed) of \(total) steps finished; review History.")
         case .recordingUnavailable: return (.failure, "Recovery history can't record new changes, so the plan stopped. \(completed) of \(total) steps finished.")
+        case .cancelledByPerson: return (.warning, "You cancelled step \(completed + 1). Nothing after it ran.")
+        case .skipped: return (.warning, "Step \(completed + 1) was skipped: the helper changed or isn't eligible.")
         }
     }
 
@@ -241,8 +244,7 @@ extension AppModel {
             try await self.begin(record)
         }, finish: { [weak self] record, state, detail in
             guard let self else { return false }
-            await self.finish(record, state: state, detail: detail)
-            return await self.records.contains { $0.id == record.id && $0.state == state }
+            return await self.finish(record, state: state, detail: detail)
         }, current: { [weak self] id in
             await self?.records.first { $0.id == id }
         }, canStart: { [weak self] in

@@ -100,6 +100,42 @@ public enum OversightWatchPlan {
     }
 }
 
+// MARK: - ~/.claude.json digest gate
+
+/// Claude Code rewrites `~/.claude.json` while it runs (account state, history), and the same file holds its user-scope
+/// MCP servers, so it stays an integrity source. A change to it counts only when its hooks and MCP entries
+/// (`hooks`, `mcpServers`, `projects.*.mcpServers`, as the baseline keeps them, redacted) differ from the last
+/// counted read. The first change after launch counts and sets that point; a file that can't be read, parsed or is over
+/// the size limit always counts. Other sources count on any change (eng review R17/D28).
+public struct IntegrityDigestGate: Sendable {
+    private var last: [String: String] = [:]
+
+    public init() {}
+
+    public static func isGated(path: String, home: URL) -> Bool {
+        path == home.appendingPathComponent(".claude.json").path
+    }
+
+    /// A digest of the redacted hooks and MCP entries; nil when the file can't be read or parsed. Reads through
+    /// `BoundedFile`; the content never leaves this function. Call it off the main actor.
+    public static func digest(path: String) -> String? {
+        guard case .success(let data) = BoundedFile.read(path, cap: RouteReader.settingsCap),
+              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { return nil }
+        return BaselineItem.digest(SettingsExtractor.extractJSON(data) ?? "")
+    }
+
+    /// Drops the comparison point, so the next readable content counts.
+    public mutating func forget(path: String) { last[path] = nil }
+
+    /// Whether this change counts; a counted digest becomes the comparison point.
+    public mutating func counts(path: String, digest: String?) -> Bool {
+        // An unreadable file forgets the comparison point, so the next readable content counts even if it matches.
+        guard let digest else { last[path] = nil; return true }
+        defer { last[path] = digest }
+        return last[path] != digest
+    }
+}
+
 // MARK: - Debounce
 
 /// Coalesces bursts of file changes into one action: it fires after `quiet` seconds without a change, never later
@@ -137,10 +173,15 @@ public struct ChangeDebouncer: Sendable, Equatable {
 
     /// Fires (and clears the pending change) when due.
     public mutating func fireIfDue(_ now: Date) -> Bool {
-        guard let due = dueDate, now >= due else { return false }
-        firstPending = nil; lastEvent = nil; lastFired = now
+        guard isDue(now) else { return false }
+        markFired(now)
         return true
     }
+
+    public func isDue(_ now: Date) -> Bool { dueDate.map { now >= $0 } ?? false }
+
+    /// Clears the pending change and records the firing. A caller whose action didn't start leaves the change pending.
+    public mutating func markFired(_ now: Date) { firstPending = nil; lastEvent = nil; lastFired = now }
 
     /// Drops a pending change; the last firing time is kept.
     public mutating func reset() { firstPending = nil; lastEvent = nil }
@@ -172,17 +213,24 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     public static let maxPaths = 16
     public let paths: [String]
     private let onChange: @Sendable (String) -> Void
+    private let onStatesChange: @Sendable () -> Void
     private let queue = DispatchQueue(label: "ch.habitusnet.aiswitch.oversight-watcher")
     private let queueKey = DispatchSpecificKey<Bool>()
     private var sources: [String: DispatchSourceFileSystemObject] = [:]
     private var currentStates: [String: WatchState] = [:]
     private var running = false
+    /// A missing folder is watched through its nearest existing ancestor, never above this one.
+    private let ceiling: String
 
-    public init(paths: [String], onChange: @escaping @Sendable (String) -> Void) {
+    /// `onStatesChange` is called on the watcher's queue whenever a path's `WatchState` changes (eng review R14).
+    public init(paths: [String], ceiling: String = NSHomeDirectory(), onChange: @escaping @Sendable (String) -> Void,
+                onStatesChange: @escaping @Sendable () -> Void = {}) {
         var unique: [String] = []
         for path in paths where !unique.contains(path) { unique.append(path) }
         self.paths = Array(unique.prefix(Self.maxPaths))
+        self.ceiling = (ceiling as NSString).standardizingPath
         self.onChange = onChange
+        self.onStatesChange = onStatesChange
         queue.setSpecific(key: queueKey, value: true)
     }
 
@@ -215,6 +263,13 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     }
 
     /// On `queue`.
+    private func setState(_ path: String, _ state: WatchState) {
+        guard currentStates[path] != state else { return }
+        currentStates[path] = state
+        onStatesChange()
+    }
+
+    /// On `queue`.
     private func arm(_ path: String) {
         sources.removeValue(forKey: path)?.cancel()
         // O_NONBLOCK: opening a FIFO with no writer must not block the queue (the main actor reads `states` through it).
@@ -222,7 +277,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         if fd >= 0 {
             var info = stat()
             guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
-                close(fd); currentStates[path] = .notWatchable; return
+                close(fd); setState(path, .notWatchable); return
             }
             let source = DispatchSource.makeFileSystemObjectSource(
                 fileDescriptor: fd, eventMask: [.write, .extend, .attrib, .delete, .rename], queue: queue)
@@ -234,33 +289,44 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
             }
             source.setCancelHandler { close(fd) }
             sources[path] = source
-            currentStates[path] = .watching
+            setState(path, .watching)
             source.resume()
             return
         }
-        guard errno == ENOENT else { currentStates[path] = .notWatchable; return }
-        let parent = (path as NSString).deletingLastPathComponent
-        let dfd = open(parent, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
-        guard dfd >= 0 else { currentStates[path] = .notWatchable; return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.write], queue: queue)
-        source.setEventHandler { [weak self] in
-            guard let self, self.running else { return }
+        guard errno == ENOENT else { setState(path, .notWatchable); return }
+        // The file's folder, or while that is missing its nearest existing ancestor within the ceiling (eng review R10).
+        var folder = (path as NSString).deletingLastPathComponent
+        var dfd = open(folder, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        while dfd < 0, errno == ENOENT {
+            let up = (folder as NSString).deletingLastPathComponent
+            guard up != folder, up == ceiling || up.hasPrefix(ceiling + "/") else { break }
+            folder = up
+            dfd = open(folder, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        }
+        guard dfd >= 0 else { setState(path, .notWatchable); return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.write, .delete, .rename], queue: queue)
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let source, self.running else { return }
+            // The watched folder itself went away or moved: look again shortly from what is there then.
+            if source.data.contains(.delete) || source.data.contains(.rename) { return self.rearmSoon(path) }
             self.arm(path)
             if self.currentStates[path] == .watching { self.onChange(path) }
         }
         source.setCancelHandler { close(dfd) }
         sources[path] = source
-        currentStates[path] = .waitingForFile
+        setState(path, .waitingForFile)
         source.resume()
     }
 
     /// A writer that replaces the file may not have put the new one in place yet; look again shortly.
     private func rearmSoon(_ path: String) {
         sources.removeValue(forKey: path)?.cancel()
-        currentStates[path] = .waitingForFile
+        setState(path, .waitingForFile)
         queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self, self.running else { return }
             self.arm(path)
+            // A file already back in place is reported, as when the folder watch sees it appear.
+            if self.currentStates[path] == .watching { self.onChange(path) }
         }
     }
 }

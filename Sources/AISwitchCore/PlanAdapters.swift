@@ -171,7 +171,17 @@ public struct AdminQuitStep: PlannableAction {
             AdminReclaimer.quit(target, allowlist: allowlist, currentUID: uid, authorizer: authorizer, lookup: lookup)
         }.value
         await report(outcome)
+        if let ending = Self.ending(for: outcome) { await recorder.end(ending) }
         await recorder.finish(outcome.state, detail: "\(target.name): \(outcome.description)")
+    }
+
+    /// A cancelled prompt and a target that changed or isn't eligible end the plan without counting as failures (R9).
+    public static func ending(for outcome: AdminQuitOutcome) -> StepEnding? {
+        switch outcome {
+        case .cancelled: .cancelledByPerson
+        case .stale, .notEligible: .skipped
+        case .requested, .gone, .replaced, .failed: nil
+        }
     }
 }
 
@@ -282,15 +292,19 @@ public struct RouteEditStep: PlannableAction {
         case (.restore, .uncertain(let error)?):
             let detail = "The settings file was replaced, but the result isn't confirmed: \(error.message) Review \(edit.file)."
             await recorder.finish(.needsReview, detail: detail)
-            return .failed(detail)
+            return .uncertain(detail)
         case (.restore, .refused(let error)?):
             let detail = "Cannot safely restore the endpoint. Nothing was changed. \(error.message)"
             await recorder.finish(.conflict, detail: detail)
             return .conflict(detail)
-        default:
-            let detail = "The endpoint no longer reads what AI Switch wrote, or couldn't be read. Nothing was changed. Review \(edit.file)."
+        case (.unavailable(let error), _):
+            let detail = "Cannot read the endpoint to restore it. Nothing was changed. \(error.message) Review \(edit.file)."
             await recorder.finish(.conflict, detail: detail)
-            return decision == .unavailable ? .unavailable(detail) : .conflict(detail)
+            return .unavailable(detail)
+        default:
+            let detail = "The endpoint no longer reads what AI Switch wrote. Nothing was changed. Review \(edit.file)."
+            await recorder.finish(.conflict, detail: detail)
+            return .conflict(detail)
         }
     }
 }

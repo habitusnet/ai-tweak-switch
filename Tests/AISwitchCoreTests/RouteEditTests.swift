@@ -54,7 +54,17 @@ final class RouteEditTests: XCTestCase {
         let original = "{\n  \"model\": \"opus\",\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://gateway.example:8443\",\n    \"TOKEN\": \"sk-secret\"\n  },\n  \"hooks\": {\"PreToolUse\": [1, 2.50, true, null]}\n}\n"
         let (after, restored) = try useThenRestore(original)
         XCTAssertEqual(after, original.replacingOccurrences(of: "https://gateway.example:8443", with: local))
-        XCTAssertEqual(restored, original, "restore puts back the exact original bytes")
+        XCTAssertEqual(restored, original, "with a plainly written original value, restore gives back the same bytes")
+    }
+
+    /// R11 (eng review 2026-11-29): restore gives back the same value, not always the same bytes. The journal keeps
+    /// only origins, so a value written with JSON escapes comes back in plain form; every other byte is unchanged.
+    func testRestoreGivesBackTheSameValueWithEscapesNormalised() throws {
+        let original = "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https:\\/\\/gateway.example:8443\", \"TOKEN\": \"a\\/b\"}}"
+        let (_, restored) = try useThenRestore(original)
+        XCTAssertEqual(try RouteEditor.readCurrent(path: path, keyPath: key).get(), "https://gateway.example:8443", "same value")
+        XCTAssertEqual(restored, "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.example:8443\", \"TOKEN\": \"a\\/b\"}}",
+                       "only the edited member is normalised; the other escaped value keeps its bytes")
     }
 
     func testInsertsIntoExistingEnvWithItsIndentationAndRemovesExactly() throws {
@@ -239,6 +249,32 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
     }
 
+    // R16 (eng review 2026-11-29): remaining edit and refusal gaps.
+
+    func testCRLFLineEndingsArePreservedOnInsert() throws {
+        try put("{\r\n  \"env\": {\r\n    \"X\": \"1\"\r\n  }\r\n}\r\n")
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local).isWritten)
+        XCTAssertEqual(try text(), "{\r\n  \"env\": {\r\n    \"ANTHROPIC_BASE_URL\": \"\(local)\",\r\n    \"X\": \"1\"\r\n  }\r\n}\r\n")
+    }
+
+    func testAKeyWrittenWithUnicodeEscapesIsTheSameKey() throws {
+        let original = "{\"env\": {\"ANTHROPIC_\\u0042ASE_URL\": \"https://a.example\"}}"
+        try put(original)
+        XCTAssertEqual(try RouteEditor.inspect(path: path, keyPath: key).get().current, "https://a.example")
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.changedSinceCheck),
+                       "never adds a second spelling of the key")
+        XCTAssertEqual(try text(), original)
+        let (_, restored) = try useThenRestore(original)
+        XCTAssertEqual(try RouteEditor.readCurrent(path: path, keyPath: key).get(), "https://a.example")
+        XCTAssertEqual(try object(), ["env": ["ANTHROPIC_BASE_URL": "https://a.example"]] as NSDictionary, restored)
+    }
+
+    func testAFIFOIsRefusedWithoutBlocking() throws {
+        XCTAssertEqual(mkfifo(path, 0o600), 0)
+        XCTAssertEqual(RouteEditor.inspect(path: path, keyPath: key).map(\.current), .failure(.notRegularFile))
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.notRegularFile))
+    }
+
     func testRecordableValuesAreExactOrigins() {
         XCTAssertTrue(RouteEditor.isRecordable("http://127.0.0.1:1234"))
         XCTAssertTrue(RouteEditor.isRecordable("https://api.example.com"))
@@ -255,7 +291,7 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success(nil)), .alreadyRestored)
         XCTAssertEqual(RouteRestoration.evaluate(original: "https://a.example", applied: local, current: .success("https://a.example")), .alreadyRestored)
         XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .success("http://localhost:11434")), .conflict)
-        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .failure(.unsupportedValue)), .unavailable)
+        XCTAssertEqual(RouteRestoration.evaluate(original: nil, applied: local, current: .failure(.unsupportedValue)), .unavailable(.unsupportedValue))
     }
 
     // MARK: Targets and catalogue

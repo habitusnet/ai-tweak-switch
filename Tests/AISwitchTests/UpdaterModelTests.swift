@@ -77,6 +77,37 @@ final class UpdaterModelTests: XCTestCase {
         XCTAssertEqual(UpdatePreferences(defaults: defaults).consent, .declined)
     }
 
+    /// R16 (eng review 2026-11-29): Sparkle finds the delegate methods by their Objective-C names.
+    func testSparkleSeesTheDelegateMethods() {
+        let updater = SoftwareUpdater(defaults: scratchDefaults(), infoDictionary: [:], blocker: { nil }, startUpdater: { _ in })
+        for name in ["updater:mayPerformUpdateCheck:error:",
+                     "updaterShouldPromptForPermissionToCheckForUpdates:",
+                     "updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:"] {
+            XCTAssertTrue(updater.responds(to: NSSelectorFromString(name)), name)
+        }
+    }
+
+    func testAutomaticChecksStayOffWithoutConsent() {
+        let defaults = scratchDefaults()
+        let info: [String: Any] = ["SUFeedURL": UpdateConfiguration.publishedFeedURL.absoluteString, "SUPublicEDKey": validKey]
+        let updater = SoftwareUpdater(defaults: defaults, infoDictionary: info, blocker: { nil }, startUpdater: { _ in })
+        updater.setAutomaticChecks(true)
+        XCTAssertFalse(updater.automaticChecks, "refused before the person allows update checks")
+        XCTAssertFalse(UpdatePreferences(defaults: defaults).automaticChecks)
+        updater.setConsent(.declined)
+        updater.setAutomaticChecks(true)
+        XCTAssertFalse(updater.automaticChecks)
+    }
+
+    func testCheckForUpdatesWithoutAControllerStartsNothing() {
+        let info: [String: Any] = ["SUFeedURL": UpdateConfiguration.publishedFeedURL.absoluteString, "SUPublicEDKey": validKey]
+        // The injected starter never creates Sparkle's controller, as when starting failed.
+        let updater = SoftwareUpdater(defaults: scratchDefaults(), infoDictionary: info, blocker: { nil }, startUpdater: { _ in })
+        updater.setConsent(.allowed)
+        XCTAssertNil(updater.checkDisabledReason)
+        XCTAssertFalse(updater.checkForUpdates(), "no controller, so no check is claimed")
+    }
+
     func testCheckRefusalMatchesConsent() throws {
         let info: [String: Any] = ["SUFeedURL": UpdateConfiguration.publishedFeedURL.absoluteString, "SUPublicEDKey": validKey]
         let updater = SoftwareUpdater(defaults: scratchDefaults(), infoDictionary: info, blocker: { nil }, startUpdater: { _ in })

@@ -127,6 +127,141 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertNil(model.actionPlan)
     }
 
+    /// Replaces the history file for real, then reports a failed folder flush on chosen writes: the file and the
+    /// in-memory records hold the new state, but the write is not durable (OperationJournal.persist).
+    private final class FlakyFolderFlush: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        private let failing: Set<Int>
+        init(failing: Set<Int>) { self.failing = failing }
+        var writes: Int { lock.lock(); defer { lock.unlock() }; return count }
+        func replace(_ url: URL, _ data: Data) throws {
+            try DurableFile.replace(url, with: data)
+            lock.lock(); count += 1; let fail = failing.contains(count); lock.unlock()
+            if fail { throw DurableFile.Failure.directorySync(EIO) }
+        }
+    }
+
+    private func makeInjectedModel(_ spy: PlanSpy, flaky: FlakyFolderFlush? = nil, admin: AdminActions? = nil) -> AppModel {
+        let helper = ProcInfo(pid: 999_999, name: Catalog.reclaimable.sorted().first!, feature: .siri, footprint: nil,
+                              identity: ProcessIdentity(uid: getuid(), startedSeconds: 1, startedMicroseconds: 2))
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             captureSnapshot: { _ in
+                                 SystemSnapshot(date: Date(), processes: [helper], siri: spy.value, intelligence: false,
+                                                pressure: .normal, physicalMemory: 0, appFootprint: nil)
+                             },
+                             captureExposure: { _ in
+                                 ExposureState(appleIntelligence: false, siri: spy.value, siriAIBeta: nil, siriAIAppInstalled: false,
+                                               providers: [], siriDataReach: [], hiddenFromSiriSuggestions: [])
+                             },
+                             readSiriPreference: { spy.value },
+                             writeSiriPreference: { spy.write($0) },
+                             adminActions: admin,
+                             journal: flaky.map { flaky in JournalService(directory: directory, replaceFile: { try flaky.replace($0, $1) }) })
+        model.planReclaimSignal = { spy.signal($0) }
+        return model
+    }
+
+    /// R18: write 1 begins the Siri step's record, write 2 finishes it.
+    func testFailedHistoryWriteAfterAMiddleStepStopsThePlan() async throws {
+        let spy = PlanSpy(true)
+        let flaky = FlakyFolderFlush(failing: [2])
+        let model = makeInjectedModel(spy, flaky: flaky)
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.togglePlanStep(HelperReclaimStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(spy.value, false, "the Siri step itself ran")
+        XCTAssertEqual(model.records.first?.state, .applied, "memory already holds the new state")
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.recordingUnavailable), "but the write wasn't durable, so the plan stops")
+        XCTAssertEqual(spy.signalled, [], "the next step never ran")
+        XCTAssertEqual(model.records.map(\.capability), ["siri.preference"])
+        XCTAssertFalse(model.canWrite)
+        XCTAssertEqual(flaky.writes, 2)
+    }
+
+    func testFailedHistoryWriteAfterTheFinalStepIsNotReportedAsSuccess() async throws {
+        let spy = PlanSpy(true)
+        let model = makeInjectedModel(spy, flaky: FlakyFolderFlush(failing: [2]))
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.recordingUnavailable))
+        XCTAssertNotEqual(model.pendingSeverity, .success)
+        XCTAssertFalse(model.message.hasPrefix("All "), "no success line: \(model.message)")
+        XCTAssertFalse(model.recoveryStatus.isEmpty, "the storage warning stays")
+        XCTAssertFalse(model.canWrite)
+    }
+
+    /// R6 (eng review 2026-11-29): while the profile names are being read (a password prompt is open), a plan
+    /// doesn't run and an update doesn't install.
+    func testAProfileReadHoldsPlansAndUpdateInstall() async throws {
+        let spy = PlanSpy(true)
+        let prompt = HeldPrompt()
+        let model = makeInjectedModel(spy, admin: AdminActions(authorizer: prompt))
+        try await ready(model)
+        model.openActionPlan()
+        model.togglePlanStep(SiriPreferenceStep.stepID)
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        XCTAssertNil(model.updateInstallBlocker)
+
+        model.readProfileNames()
+        try await wait { model.admin.readingProfiles }
+        model.runActionPlan()
+        XCTAssertEqual(model.actionPlan?.phase, .reviewed, "the plan waits for the profile read")
+        XCTAssertEqual(spy.writes, 0)
+        XCTAssertEqual(model.updateInstallBlocker, "The update waits until the profile read finishes. AI Switch doesn't quit for an update while a change, download or generation is in progress.")
+
+        prompt.release()
+        try await wait { !model.admin.readingProfiles && model.profileReadTask == nil }
+        XCTAssertNil(model.updateInstallBlocker)
+        model.runActionPlan()
+        try await wait { !model.busy && !model.refreshing }
+        XCTAssertEqual(model.actionPlan?.phase, .finished(.completed))
+    }
+
+    /// R9: a cancelled prompt and a skipped step are warnings with their own words, never failures.
+    func testCancelledAndSkippedStepMessages() {
+        let id = SiriPreferenceStep.stepID
+        XCTAssertEqual(AppModel.planMessage(.cancelledByPerson(id), completed: 1, total: 3).0, .warning)
+        XCTAssertEqual(AppModel.planMessage(.cancelledByPerson(id), completed: 1, total: 3).1, "You cancelled step 2. Nothing after it ran.")
+        XCTAssertEqual(AppModel.planMessage(.skipped(id), completed: 0, total: 2).0, .warning)
+        XCTAssertEqual(AppModel.planMessage(.skipped(id), completed: 0, total: 2).1, "Step 1 was skipped: the helper changed or isn't eligible.")
+    }
+
+    /// A skipped step's row reads Skipped, matching the plan's message, though History records it as cancelled.
+    func testSkippedStepRowReadsSkipped() {
+        XCTAssertEqual(ActionPlanSheet.label(.skipped("Helper: Skipped: identity changed or unavailable. Nothing was run.")), "Skipped")
+        XCTAssertEqual(ActionPlanSheet.detail(.skipped("d")), "d")
+    }
+
+    /// R20: after an uncertain restore the sheet doesn't claim nothing was written.
+    func testRestoreMessageAfterAWriteThatMayHaveHappened() {
+        let id = SiriPreferenceStep.stepID
+        let uncertain = PlanRunResult(stop: .failed(id), completed: [], states: [:], stoppedMayHaveWritten: true)
+        let (severity, text) = AppModel.restoreMessage(uncertain)
+        XCTAssertEqual(severity, .failure)
+        XCTAssertEqual(text, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
+        XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .failed(id), completed: [], states: [:])).1,
+                       "Restoring stopped. Review History; no write was made for the step that stopped.")
+        XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .completed, completed: [], states: [:])).0, .success)
+        // A restore that was applied but couldn't be recorded doesn't claim that nothing was written.
+        let unrecorded = AppModel.restoreMessage(PlanRunResult(stop: .recordingUnavailable, completed: [], states: [:]))
+        XCTAssertEqual(unrecorded.0, .failure)
+        XCTAssertEqual(unrecorded.1, "Recovery history can't record changes, so restoring stopped. Steps marked Restored were changed; the last one may not be recorded in History.")
+    }
+
     func testValueChangedAfterReviewStopsThePlanWithoutWriting() async throws {
         let spy = PlanSpy(true)
         let model = makeModel(spy)
@@ -226,5 +361,15 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertEqual(other.actionPlan?.readyToRun, false)
         other.runActionPlan()
         XCTAssertFalse(other.busy)
+    }
+}
+
+/// A password prompt that stays open until the test releases it.
+private final class HeldPrompt: AdminAuthorizing, @unchecked Sendable {
+    private let gate = DispatchSemaphore(value: 0)
+    func release() { gate.signal() }
+    func run(_ command: AdminCommand) -> AdminRunResult {
+        gate.wait()
+        return .cancelled
     }
 }
