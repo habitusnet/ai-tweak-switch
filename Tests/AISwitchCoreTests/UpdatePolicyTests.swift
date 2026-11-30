@@ -110,4 +110,14 @@ final class UpdatePolicyTests: XCTestCase {
         store.consent = .declined
         XCTAssertFalse(store.automaticChecks)
     }
+
+    /// R15 (eng review 2026-11-29): while quitting, the alert says when the update comes back.
+    func testPostponedInstallTextWhileQuitting() throws {
+        let quitting = try XCTUnwrap(UpdatePostponement.reason(busy: true, quitting: true, work: nil))
+        XCTAssertEqual(UpdatePostponement.alertText(reason: quitting),
+                       "AI Switch is stopping work before quitting. The update isn't installed now; it will be offered again at the next update check after AI Switch reopens.")
+        let busy = try XCTUnwrap(UpdatePostponement.reason(busy: true, quitting: false, work: nil))
+        XCTAssertTrue(UpdatePostponement.alertText(reason: busy).hasSuffix(" Install it from Settings or the menu bar once the work finishes."))
+    }
+
 }

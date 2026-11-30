@@ -115,7 +115,7 @@ final class SoftwareUpdater: NSObject, ObservableObject {
         DispatchQueue.main.async {
             let alert = NSAlert()
             alert.messageText = "The update is ready"
-            alert.informativeText = reason + " Install it from Settings or the menu bar once the work finishes."
+            alert.informativeText = UpdatePostponement.alertText(reason: reason)
             alert.addButton(withTitle: "OK")
             alert.runModal()
         }
