@@ -57,7 +57,11 @@ public struct OsascriptAdminAuthorizer: AdminAuthorizing {
     /// Long enough for a person to read the dialog and type a password, short enough to keep the window in
     /// which the checked PID could exit and be reused small.
     public static let timeout: TimeInterval = 60
-    public init() {}
+    public typealias Launch = @Sendable (String, [String], TimeInterval) throws -> CommandResult
+    private let launch: Launch
+
+    /// `launch` is `CommandRunner.run`; tests count launches without running anything.
+    public init(launch: @escaping Launch = { try CommandRunner.run($0, $1, timeout: $2) }) { self.launch = launch }
 
     public static func arguments(for command: AdminCommand) -> [String] {
         ["-e", "do shell script \"\(command.shellText)\" with prompt \"\(command.prompt)\" with administrator privileges"]
@@ -72,8 +76,10 @@ public struct OsascriptAdminAuthorizer: AdminAuthorizing {
     }
 
     public func run(_ command: AdminCommand) -> AdminRunResult {
+        // `.terminatePID` can be built with any value; `kill -TERM -1` would signal every process the call can reach.
+        if case .terminatePID(let pid) = command, pid <= 0 { return .failed(.other) }
         do {
-            let result = try CommandRunner.run("/usr/bin/osascript", Self.arguments(for: command), timeout: Self.timeout)
+            let result = try launch("/usr/bin/osascript", Self.arguments(for: command), Self.timeout)
             return Self.map(status: result.status, output: result.output, error: result.error)
         } catch ControlError.message(let text) where text.contains("timed out") {
             return .failed(.timedOut)

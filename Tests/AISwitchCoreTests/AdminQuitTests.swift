@@ -50,6 +50,18 @@ final class AdminQuitTests: XCTestCase {
         XCTAssertFalse(AdminCommand.terminate(17)!.prompt.contains("\""))
     }
 
+    /// R7 (eng review 2026-11-29): `.terminatePID` can be built directly with any value, so the authorizer itself
+    /// refuses a PID that isn't positive before anything launches (`kill -TERM -1` would signal every process).
+    func testOsascriptRefusesANonPositivePIDWithoutLaunching() {
+        let launches = LaunchCounter()
+        let authorizer = OsascriptAdminAuthorizer(launch: { _, _, _ in launches.add(); return CommandResult(status: 0, output: "", error: "") })
+        XCTAssertEqual(authorizer.run(.terminatePID(-1)), .failed(.other))
+        XCTAssertEqual(authorizer.run(.terminatePID(0)), .failed(.other))
+        XCTAssertEqual(launches.count, 0, "osascript never launched")
+        XCTAssertEqual(authorizer.run(.terminatePID(17)), .completed(output: ""))
+        XCTAssertEqual(launches.count, 1)
+    }
+
     func testOsascriptResultMapping() {
         XCTAssertEqual(OsascriptAdminAuthorizer.map(status: 0, output: "x", error: ""), .completed(output: "x"))
         XCTAssertEqual(OsascriptAdminAuthorizer.map(status: 1, output: "", error: "0:30: execution error: User canceled. (-128)"), .cancelled)
@@ -123,4 +135,11 @@ final class AdminQuitTests: XCTestCase {
     func testRefusingAuthorizerNeverRuns() {
         XCTAssertEqual(RefusingAdminAuthorizer().run(.readConfigurationProfiles), .failed(.unavailable))
     }
+}
+
+private final class LaunchCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func add() { lock.lock(); value += 1; lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return value }
 }
