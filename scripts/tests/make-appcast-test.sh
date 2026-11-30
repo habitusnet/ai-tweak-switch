@@ -133,7 +133,7 @@ ln -s "$LIVE" "$TMP/elsewhere/link.xml"
 expect_live_refusal() { # name, then the --out arguments (none for the default)
   local name="$1"; shift
   local err; err="$("$LIVE_SCRIPT" "$TMP/AI Switch-0.8.1.dmg" "$URL2" --build 22 --ed-signature "$SIG2" --date "$DATE" "$@" 2>&1 >/dev/null)"; local got=$?
-  if [ "$got" = 1 ] && cmp -s "$LIVE" "$TMP/live-before.xml" && printf '%s' "$err" | grep -q 'unsigned'; then
+  if [ "$got" = 1 ] && cmp -s "$LIVE" "$TMP/live-before.xml" && printf '%s' "$err" | grep -qE 'unsigned|not a folder'; then
     pass "$name"
   else
     fail "$name" "exit $got, feed $(cmp -s "$LIVE" "$TMP/live-before.xml" && echo unchanged || echo changed)"
@@ -147,6 +147,10 @@ expect_live_refusal unsigned_refuses_live_feed_by_symlink --out "$TMP/elsewhere/
 cd "$LIVE_ROOT/site"; expect_live_refusal unsigned_refuses_live_feed_by_relative_path --out appcast.xml; cd "$ROOT"
 # A path through a folder that doesn't exist yet only names the live feed once the script creates that folder.
 expect_live_refusal unsigned_refuses_live_feed_through_missing_folder --out "$LIVE_ROOT/missing/../site/appcast.xml"
+
+# A folder as --out would receive the staged appcast.xml by its own name.
+expect_live_refusal unsigned_refuses_live_feed_folder --out "$LIVE_ROOT/site"
+expect_live_refusal unsigned_refuses_live_feed_folder_with_slash --out "$LIVE_ROOT/site/"
 
 # unsigned_refuses_absent_live_feed: the refusal doesn't depend on the feed existing, and creates nothing
 rm -f "$TMP/elsewhere/link.xml"; mv "$LIVE" "$TMP/live-moved.xml"

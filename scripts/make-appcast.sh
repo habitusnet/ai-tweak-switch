@@ -60,6 +60,9 @@ refuse_unsigned_live_feed() {
     refuse "--ed-signature leaves the feed unsigned, and the app refuses an unsigned feed, so it never writes $LIVE. Use --sign-update, or copy the feed, pass the copy with --out, sign and verify it, then move it into place."
   fi
 }
+# mv into a folder would keep the staged file's name, appcast.xml, so a folder could stand in for the live feed.
+case "$OUT" in */) refuse "--out must name a file, not a folder: $OUT" ;; esac
+[ ! -d "$OUT" ] || refuse "--out must name a file, not a folder: $OUT"
 refuse_unsigned_live_feed
 
 [ -f "$DMG" ] || refuse "no file at $DMG"
