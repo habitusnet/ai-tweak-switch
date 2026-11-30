@@ -1,4 +1,4 @@
-import AISwitchCore
+@testable import AISwitchCore
 import Foundation
 import PDFKit
 import XCTest
@@ -203,6 +203,12 @@ final class ExposureReportTests: XCTestCase {
         XCTAssertTrue(text.contains("Page \(pdf.pageCount) of \(pdf.pageCount)"))
         XCTAssertTrue(text.contains("can lag System Settings"))
         XCTAssertTrue(text.contains("Nothing in it was uploaded"))
+    }
+
+    /// The bullet marker keeps its tab (for the hanging indent) while report text in the bullet is flattened.
+    func testPDFBulletKeepsItsTabWhileFlatteningTheText() {
+        let (text, _) = ExposureReportPDF.attributed([.bullet([.init("one\ttwo\nthree")], level: 0)])
+        XCTAssertEqual(CFAttributedStringGetString(text) as String, "•\tone two three\n")
     }
 
     func testPDFNeverEndsAPageOnAHeading() throws {
