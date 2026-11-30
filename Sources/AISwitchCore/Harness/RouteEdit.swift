@@ -36,7 +36,7 @@ public struct RouteEditRecord: Codable, Sendable, Equatable {
 public enum RouteEditError: Error, Equatable, Sendable {
     case notEditable, missing, symbolicLink, folderNotPlain, notRegularFile, notOwner, hardLinked, tooLarge, unreadable
     case notJSON, unexpectedLayout, duplicateKey, unsupportedValue
-    case changedSinceCheck, targetNotListening, writeFailed, readbackMismatch
+    case changedSinceCheck, targetNotListening, writeFailed, readbackMismatch, groupNotKept
 
     /// A short reason; never a path or file content.
     public var message: String {
@@ -58,6 +58,7 @@ public enum RouteEditError: Error, Equatable, Sendable {
         case .targetNotListening: "The local server is no longer listening."
         case .writeFailed: "The settings file couldn't be written."
         case .readbackMismatch: "Reading the file back didn't show the expected value."
+        case .groupNotKept: "The settings file's group couldn't be kept on the new copy, so nothing was changed."
         }
     }
 }
@@ -249,7 +250,7 @@ public enum RouteEditor {
               editedObject.isEqual(expectedObject) else { return .refused(.unexpectedLayout) }
 
         do {
-            try replace(path: path, with: edited, mode: file.mode & 0o777, beforeFinalCheck: beforeFinalCheck) {
+            try replace(path: path, with: edited, mode: file.mode & 0o777, group: file.group, beforeFinalCheck: beforeFinalCheck) {
                 // Last check, right before the rename: the same file, with the same bytes, is still there.
                 guard case .success(let again) = load(path: path, uid: uid), again.device == file.device,
                       again.inode == file.inode, again.bytes == file.bytes else { throw RouteEditError.changedSinceCheck }
@@ -270,12 +271,12 @@ public enum RouteEditor {
         return .written(createdDepth: value == nil ? nil : located.createdDepth)
     }
 
-    /// Like `DurableFile.replace`, but `finalCheck` runs after the temporary file is written, given `mode`, flushed
+    /// Like `DurableFile.replace`, but `finalCheck` runs after the temporary file is written, given `group` and `mode`, flushed
     /// and closed, immediately before the rename. `DurableFile` runs its hook before the flush, which can take a
     /// noticeable time (`F_FULLFSYNC`); a save another program makes during it would be lost. Moving the check here
     /// narrows that window to the check's own read and the rename; without a lock both programs honour, nothing
     /// closes it. Every failure before the rename removes the temporary file and leaves `path` untouched.
-    static func replace(path: String, with bytes: [UInt8], mode: mode_t,
+    static func replace(path: String, with bytes: [UInt8], mode: mode_t, group: gid_t,
                         beforeFinalCheck: (URL) -> Void, finalCheck: () throws -> Void) throws {
         let url = URL(fileURLWithPath: path)
         let directory = url.deletingLastPathComponent()
@@ -284,6 +285,10 @@ public enum RouteEditor {
         guard fd >= 0 else { throw DurableFile.Failure.create(errno) }
         var descriptor: Int32? = fd
         do {
+            // The new file takes the folder's group; give it the original's (issue #45). A group this user isn't a
+            // member of can't be set, and the edit is refused rather than changing it. Group first: changing it can
+            // clear mode bits, so the mode is set after.
+            guard fchown(fd, uid_t.max, group) == 0 else { throw RouteEditError.groupNotKept }
             guard fchmod(fd, mode) == 0 else { throw RouteEditError.writeFailed }
             try DurableFile.writeAll(fd, Data(bytes))
             guard DurableFile.flush(fd) else { throw DurableFile.Failure.sync(errno) }
@@ -309,6 +314,7 @@ public enum RouteEditor {
         let bytes: [UInt8]
         let object: NSDictionary
         let mode: mode_t
+        let group: gid_t
         let device: dev_t
         let inode: ino_t
     }
@@ -352,7 +358,7 @@ public enum RouteEditor {
         guard bytes.count <= cap else { return .failure(.tooLarge) }
         guard let parsed = try? JSONSerialization.jsonObject(with: Data(bytes)) else { return .failure(.notJSON) }
         guard let object = parsed as? NSDictionary else { return .failure(.unexpectedLayout) }
-        return .success(LoadedFile(bytes: bytes, object: object, mode: info.st_mode, device: info.st_dev, inode: info.st_ino))
+        return .success(LoadedFile(bytes: bytes, object: object, mode: info.st_mode, group: info.st_gid, device: info.st_dev, inode: info.st_ino))
     }
 
     struct Located: Equatable {

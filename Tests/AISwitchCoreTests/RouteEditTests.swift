@@ -124,6 +124,47 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
     }
 
+    /// Issue #45: the replaced file keeps the original's group, through the edit and the restore.
+    func testKeepsTheFileGroup() throws {
+        try put("{}")
+        var folderInfo = stat()
+        XCTAssertEqual(stat(folder.path, &folderInfo), 0)
+        var groups = [gid_t](repeating: 0, count: 64)
+        let count = Int(getgroups(Int32(groups.count), &groups))
+        guard let other = groups.prefix(max(count, 0)).first(where: { $0 != folderInfo.st_gid }) else {
+            throw XCTSkip("this account belongs to no group other than the folder's")
+        }
+        XCTAssertEqual(chown(path, uid_t.max, other), 0)
+        chmod(path, 0o640)
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local).isWritten)
+        var info = stat()
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_gid, other, "the group is kept, not the folder's")
+        XCTAssertEqual(info.st_mode & 0o777, 0o640)
+        XCTAssertTrue(RouteEditor.write(path: path, keyPath: key, expected: local, value: nil).isWritten)
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_gid, other, "and kept by the restore")
+    }
+
+    /// Issue #45: a group this account can't set (not a member) refuses the edit and leaves the file as it was.
+    func testRefusesWhenTheGroupCantBeKept() throws {
+        // A file made in /tmp takes its group (wheel) and keeps it when moved into the test folder.
+        let outside = "/private/tmp/route-edit-group-\(UUID().uuidString).json"
+        try put("{}", at: outside)
+        defer { unlink(outside) }
+        var info = stat()
+        XCTAssertEqual(stat(outside, &info), 0)
+        var groups = [gid_t](repeating: 0, count: 64)
+        let count = Int(getgroups(Int32(groups.count), &groups))
+        guard !groups.prefix(max(count, 0)).contains(info.st_gid) else { throw XCTSkip("this account belongs to /tmp's group") }
+        guard rename(outside, path) == 0 else { throw XCTSkip("/tmp is on another volume, so the group can't be carried over") }
+        let before = try text()
+        XCTAssertEqual(RouteEditor.write(path: path, keyPath: key, expected: nil, value: local), .refused(.groupNotKept))
+        XCTAssertEqual(try text(), before)
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
     // MARK: Refusals (nothing written)
 
     func testRefusesUnsafeFiles() throws {
