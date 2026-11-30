@@ -292,7 +292,7 @@ public struct RouteEditStep: PlannableAction {
         case (.restore, .uncertain(let error)?):
             let detail = "The settings file was replaced, but the result isn't confirmed: \(error.message) Review \(edit.file)."
             await recorder.finish(.needsReview, detail: detail)
-            return .failed(detail)
+            return .uncertain(detail)
         case (.restore, .refused(let error)?):
             let detail = "Cannot safely restore the endpoint. Nothing was changed. \(error.message)"
             await recorder.finish(.conflict, detail: detail)

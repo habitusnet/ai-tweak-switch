@@ -211,6 +211,18 @@ final class ActionPlanModelTests: XCTestCase {
         XCTAssertEqual(AppModel.planMessage(.skipped(id), completed: 0, total: 2).1, "Step 1 was skipped: the helper changed or isn't eligible.")
     }
 
+    /// R20: after an uncertain restore the sheet doesn't claim nothing was written.
+    func testRestoreMessageAfterAWriteThatMayHaveHappened() {
+        let id = SiriPreferenceStep.stepID
+        let uncertain = PlanRunResult(stop: .failed(id), completed: [], states: [:], stoppedMayHaveWritten: true)
+        let (severity, text) = AppModel.restoreMessage(uncertain)
+        XCTAssertEqual(severity, .failure)
+        XCTAssertEqual(text, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
+        XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .failed(id), completed: [], states: [:])).1,
+                       "Restoring stopped. Review History; no write was made for the step that stopped.")
+        XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .completed, completed: [], states: [:])).0, .success)
+    }
+
     func testValueChangedAfterReviewStopsThePlanWithoutWriting() async throws {
         let spy = PlanSpy(true)
         let model = makeModel(spy)

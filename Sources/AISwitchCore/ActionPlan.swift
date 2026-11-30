@@ -24,12 +24,15 @@ public enum PreflightResult: Equatable, Sendable {
 
 public enum RestoreOutcome: Equatable, Sendable {
     case restored(String), alreadyRestored(String), conflict(String), unavailable(String), failed(String), notRestorable
+    /// The file was replaced but the readback didn't confirm it: a write may have happened (eng review R20).
+    case uncertain(String)
     var succeeded: Bool {
         switch self { case .restored, .alreadyRestored: return true; default: return false }
     }
     var detail: String {
         switch self {
-        case .restored(let text), .alreadyRestored(let text), .conflict(let text), .unavailable(let text), .failed(let text): return text
+        case .restored(let text), .alreadyRestored(let text), .conflict(let text), .unavailable(let text), .failed(let text),
+             .uncertain(let text): return text
         case .notRestorable: return "This step can't be undone."
         }
     }
@@ -205,6 +208,12 @@ public struct PlanRunResult: Equatable, Sendable {
     /// In run order.
     public let completed: [CompletedStep]
     public let states: [PlanStepID: PlanStepState]
+    /// Restore only: the step that stopped may have written (its readback wasn't confirmed).
+    public var stoppedMayHaveWritten = false
+
+    public init(stop: PlanStopReason, completed: [CompletedStep], states: [PlanStepID: PlanStepState], stoppedMayHaveWritten: Bool = false) {
+        self.stop = stop; self.completed = completed; self.states = states; self.stoppedMayHaveWritten = stoppedMayHaveWritten
+    }
 }
 
 public enum PlanRunner {
@@ -316,7 +325,9 @@ public enum PlanRunner {
             let outcome = await step.restore(record: record, recorder: stepRecorder)
             guard outcome.succeeded else {
                 await set(item.id, .restoreStopped(outcome.detail))
-                return await stop(.failed(item.id), from: index + 1, note: "Not restored: a later step couldn't be restored.")
+                var result = await stop(.failed(item.id), from: index + 1, note: "Not restored: a later step couldn't be restored.")
+                if case .uncertain = outcome { result.stoppedMayHaveWritten = true }
+                return result
             }
             await set(item.id, .restored(outcome.detail))
             guard await stepRecorder.finishRecorded else {

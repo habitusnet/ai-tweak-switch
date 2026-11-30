@@ -205,16 +205,22 @@ extension AppModel {
         runPlanWork { [self] in
             let result = await PlanRunner.restore(plan, completed: completed, recorder: recorder, update: update)
             actionPlan?.phase = .restoreFinished(result.stop)
-            if result.stop == .completed {
-                pendingSeverity = .success; message = "Completed changes were restored where AI Switch could verify them. Steps that can't be undone were left as they are."
-            } else {
-                pendingSeverity = .warning; message = "Restoring stopped. Review History; no write was made for the step that stopped."
-            }
+            (pendingSeverity, message) = Self.restoreMessage(result)
             if plan.steps.contains(where: { $0 is RouteEditStep }) { requestRoutingSnapshot() }
         }
     }
 
     private func planStepChanged(_ id: PlanStepID, _ state: PlanStepState) { actionPlan?.states[id] = state }
+
+    static func restoreMessage(_ result: PlanRunResult) -> (MessageSeverity, String) {
+        if result.stop == .completed {
+            return (.success, "Completed changes were restored where AI Switch could verify them. Steps that can't be undone were left as they are.")
+        }
+        if result.stoppedMayHaveWritten {
+            return (.failure, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
+        }
+        return (.warning, "Restoring stopped. Review History; no write was made for the step that stopped.")
+    }
 
     static func planMessage(_ stop: PlanStopReason, completed: Int, total: Int) -> (MessageSeverity, String) {
         switch stop {
