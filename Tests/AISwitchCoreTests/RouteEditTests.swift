@@ -54,7 +54,17 @@ final class RouteEditTests: XCTestCase {
         let original = "{\n  \"model\": \"opus\",\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://gateway.example:8443\",\n    \"TOKEN\": \"sk-secret\"\n  },\n  \"hooks\": {\"PreToolUse\": [1, 2.50, true, null]}\n}\n"
         let (after, restored) = try useThenRestore(original)
         XCTAssertEqual(after, original.replacingOccurrences(of: "https://gateway.example:8443", with: local))
-        XCTAssertEqual(restored, original, "restore puts back the exact original bytes")
+        XCTAssertEqual(restored, original, "with a plainly written original value, restore gives back the same bytes")
+    }
+
+    /// R11 (eng review 2026-11-29): restore gives back the same value, not always the same bytes. The journal keeps
+    /// only origins, so a value written with JSON escapes comes back in plain form; every other byte is unchanged.
+    func testRestoreGivesBackTheSameValueWithEscapesNormalised() throws {
+        let original = "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https:\\/\\/gateway.example:8443\", \"TOKEN\": \"a\\/b\"}}"
+        let (_, restored) = try useThenRestore(original)
+        XCTAssertEqual(try RouteEditor.readCurrent(path: path, keyPath: key).get(), "https://gateway.example:8443", "same value")
+        XCTAssertEqual(restored, "{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.example:8443\", \"TOKEN\": \"a\\/b\"}}",
+                       "only the edited member is normalised; the other escaped value keeps its bytes")
     }
 
     func testInsertsIntoExistingEnvWithItsIndentationAndRemovesExactly() throws {
