@@ -12,7 +12,6 @@ cask "ai-switch" do
     strategy :github_latest
   end
 
-  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :golden_gate
 

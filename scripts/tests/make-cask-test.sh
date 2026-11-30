@@ -26,11 +26,13 @@ if "$SCRIPT" "$TMP/AI Switch-0.7.0.dmg" "$URL" --out "$OUT" >/dev/null 2>&1 && [
   missing=""
   for want in 'cask "ai-switch" do' 'version "0.7.0"' "sha256 \"$SHA\"" \
               'url "https://example.invalid/releases/AI%20Switch-#{version}.dmg"' \
-              'app "AI Switch.app"' 'auto_updates true' 'depends_on arch: :arm64' \
+              'app "AI Switch.app"' 'depends_on arch: :arm64' \
               'depends_on macos: :golden_gate' 'homepage "https://aiswitch.toolman.ch/"' \
               'zap trash: ['; do
     grep -qF -- "$want" "$OUT" || missing="$missing [$want]"
   done
+  # Updating is opt-in in the app, so the cask must not tell Homebrew to skip it in `brew upgrade`.
+  grep -q 'auto_updates' "$OUT" && missing="$missing [no auto_updates]"
   grep -q 'delete:' "$OUT" && missing="$missing [no delete:]"
   grep -q '\\' "$OUT" && missing="$missing [no backslash]"
   [ -z "$missing" ] && pass generates_cask || fail generates_cask "missing$missing"

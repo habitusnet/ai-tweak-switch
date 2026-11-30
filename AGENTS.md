@@ -15,7 +15,7 @@ This guide describes the current working tree, which can contain uncommitted beh
 - `Sources/AISwitchCore/Resources/Models.json` is the SwiftPM-processed model catalog. Each model has a pinned revision, file sizes, and SHA-256 or Git blob hashes.
 - `build.sh` creates the release app bundle and its `Info.plist`, including version, bundle identifier, the macOS 27.0 packaged launch floor, icon, and agent-app settings.
 - `.github/workflows/test.yml` is the only CI workflow. It runs tests; it is not a release pipeline.
-- `scripts/smoke.sh` and `scripts/notarize.sh` handle opt-in real-model lifecycle checks and release notarization respectively. `scripts/make-appcast.sh` adds one signed item to `site/appcast.xml` for the updater; `scripts/make-cask.sh` writes the Homebrew cask (`auto_updates true`).
+- `scripts/smoke.sh` and `scripts/notarize.sh` handle opt-in real-model lifecycle checks and release notarization respectively. `scripts/make-appcast.sh` adds one signed item to `site/appcast.xml` for the updater, and with `--ed-signature`, which leaves the feed unsigned, refuses to write that file; `scripts/make-cask.sh` writes the Homebrew cask (no `auto_updates`, because updating in the app is opt-in).
 - `Icon/AppIcon.svg` is the icon source and `Icon/AppIcon.icns` is generated output. Regenerate with `swift scripts/make-icon.swift` and keep both in sync.
 
 ## Code Organization and Runtime Architecture

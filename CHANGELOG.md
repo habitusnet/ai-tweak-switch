@@ -4,7 +4,13 @@ User-facing changes by version. Evidence for each build is in [VALIDATION.md](do
 
 ## Unreleased
 
-Nothing yet.
+### Updates
+
+- The Homebrew cask is no longer marked `auto_updates`. AI Switch updates itself only after you allow update checks, so with the mark `brew upgrade` skipped a copy that never updated itself unless you added `--greedy`. Now `brew upgrade --cask ai-switch` always offers the new version. If the app has already updated itself, Homebrew may install that same version once more, which changes nothing.
+
+### Release tooling
+
+- `scripts/make-appcast.sh` no longer writes the published feed, `site/appcast.xml`, unsigned. With `--ed-signature` it refuses that file, by default or by name, and leaves it untouched; the release runbook signs and verifies a copy first.
 
 ## 0.8.0 build 21 — 2026-11-29 (Technical Preview, notarized)
 

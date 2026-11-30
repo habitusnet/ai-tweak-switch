@@ -5,16 +5,18 @@
 # DMG's name (AI Switch-<version>.dmg), its length from the file, and the build number from --build (or
 # from build/AI Switch.app when its version matches). The DMG's EdDSA signature is either passed with
 # --ed-signature, or made by Sparkle's sign_update when the owner passes its path with --sign-update;
-# sign_update then also signs the feed, which the app requires (SURequireSignedFeed). This script never
-# generates a key, never reads one itself, downloads nothing, and changes nothing but the output file.
+# sign_update then also signs the feed, which the app requires (SURequireSignedFeed). With --ed-signature
+# the feed is left unsigned, so that mode refuses to write site/appcast.xml, the file the website
+# publishes: pass --out with a copy of it, sign and verify the copy, then move it into place. This script
+# never generates a key, never reads one itself, downloads nothing, and changes nothing but the output file.
 #
 # Usage: scripts/make-appcast.sh <dmg-path> <download-url> (--ed-signature <sig> | --sign-update <path>)
 #          [--key-account <name>] [--build <n>] [--notes-url <https-url>] [--date <RFC 822 date>] [--out <file>]
-#        (default out: site/appcast.xml; default notes: the version's GitHub Release page)
+#        (default out: site/appcast.xml, with --sign-update only; default notes: the version's GitHub Release page)
 # Exit:  0 written, 1 input refused (nothing written), 2 usage error.
 set -euo pipefail
 
-usage() { sed -n 2,14p "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n 2,16p "$0" | sed 's/^# \{0,1\}//'; }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/site/appcast.xml"
@@ -42,6 +44,26 @@ if [ -z "$SIGNATURE" ] && [ -z "$SIGN_UPDATE" ]; then echo "Pass --ed-signature 
 DMG="${ARGS[0]}"; URL="${ARGS[1]}"
 
 refuse() { echo "Refused: $1" >&2; exit 1; }
+
+# True when the two paths name the same file, whether or not it exists yet.
+same_file() {
+  [ "$1" = "$2" ] && return 0
+  [ "$1" -ef "$2" ] && return 0
+  local a b
+  a="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)" || return 1
+  b="$(cd "$(dirname "$2")" 2>/dev/null && pwd -P)" || return 1
+  [ "$a/$(basename "$1")" = "$b/$(basename "$2")" ]
+}
+LIVE="$ROOT/site/appcast.xml"
+refuse_unsigned_live_feed() {
+  if [ -z "$SIGN_UPDATE" ] && same_file "$OUT" "$LIVE"; then
+    refuse "--ed-signature leaves the feed unsigned, and the app refuses an unsigned feed, so it never writes $LIVE. Use --sign-update, or copy the feed, pass the copy with --out, sign and verify it, then move it into place."
+  fi
+}
+# mv into a folder would keep the staged file's name, appcast.xml, so a folder could stand in for the live feed.
+case "$OUT" in */|.|..|*/.|*/..) refuse "--out must name a file, not a folder: $OUT" ;; esac
+[ ! -d "$OUT" ] || refuse "--out must name a file, not a folder: $OUT"
+refuse_unsigned_live_feed
 
 [ -f "$DMG" ] || refuse "no file at $DMG"
 NAME="$(basename "$DMG")"
@@ -79,6 +101,11 @@ fi
   || refuse "the EdDSA signature must be base64 of 64 bytes"
 
 mkdir -p "$(dirname "$OUT")"
+# From here on OUT is the folder's physical path plus a file name, so a path through a folder that didn't
+# exist before mkdir (missing/../site/appcast.xml) is checked as what it now names.
+OUT="$(cd "$(dirname "$OUT")" && pwd -P)/$(basename "$OUT")" || refuse "cannot resolve --out"
+[ ! -d "$OUT" ] || refuse "--out must name a file, not a folder: $OUT"
+refuse_unsigned_live_feed
 # Staged next to the output as appcast.xml (sign_update treats only .xml files as feeds), then moved into place.
 STAGE="$(mktemp -d "$(dirname "$OUT")/.appcast.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
@@ -135,5 +162,5 @@ echo "Wrote $OUT: $VERSION build $BUILD, $LENGTH bytes"
 if [ -n "$SIGN_UPDATE" ]; then
   echo "The feed is signed with sign_update."
 else
-  echo "The feed is unsigned. Before publishing, sign it on the owner's Mac: sign_update \"$OUT\" (the app refuses an unsigned feed)."
+  echo "The feed is unsigned. On the owner's Mac, sign it (sign_update \"$OUT\"), check it (sign_update --verify \"$OUT\"), then move it to $LIVE; the app refuses an unsigned feed."
 fi
