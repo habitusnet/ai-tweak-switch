@@ -391,6 +391,9 @@ final class AgentAppsTests: XCTestCase {
         var fired = 0
         controller.onReadingsDue = { fired += 1 }
         controller.onIntegrityDue = { fired += 1; return true }
+        // Long enough that a slow runner can't fire the drains between noting the changes and turning both agents off.
+        controller.readingsDebouncer = ChangeDebouncer(quiet: 2, maxDelay: 4, minInterval: 0)
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 2, maxDelay: 4, minInterval: 0)
         for watcher in factory.made { watcher.fire(watcher.paths[0]) }
         try await waitUntil { controller.isDraining }
         controller.set("a", on: false); controller.set("b", on: false)
