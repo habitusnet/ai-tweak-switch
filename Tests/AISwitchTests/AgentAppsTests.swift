@@ -235,6 +235,41 @@ final class AgentAppsTests: XCTestCase {
         controller.stopAll()
     }
 
+    /// Two reads of ~/.claude.json finishing in reverse order: the older one is dropped, so the gate keeps the newer
+    /// content and a later edit back to the older content still runs a check.
+    func testAnOlderDigestReadFinishingLastIsDropped() async throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        let claudeJSON = home.appendingPathComponent(".claude.json").path
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue, home: home,
+                                             makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.05, maxDelay: 0.2, minInterval: 0)
+        let reads = EventTally()
+        controller.readDigest = { _ in
+            switch reads.next() {
+            case 1: try? await Task.sleep(for: .milliseconds(400)); return "A"  // the first read is slow
+            case 2: return "B"
+            default: return "A"
+            }
+        }
+        var integrity = 0
+        controller.onIntegrityDue = { integrity += 1; return true }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        let watcher = try XCTUnwrap(factory.made.last)
+
+        watcher.fire(claudeJSON)
+        try await waitUntil { reads.count == 1 }
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 1 }
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(integrity, 1, "the superseded read doesn't count")
+        watcher.fire(claudeJSON)
+        try await waitUntil { integrity == 2 }
+        controller.stopAll()
+    }
+
     /// R13 (eng review 2026-11-29, D27): a re-check that comes due while a check is running stays pending and runs
     /// once after that check ends.
     func testAChangeDuringARunningCheckRunsOneCheckAfterIt() async throws {
@@ -404,6 +439,13 @@ final class FakeWatchers: @unchecked Sendable {
             return watcher
         }
     }
+}
+
+private final class EventTally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return n }
 }
 
 private final class ReadCounter: @unchecked Sendable {

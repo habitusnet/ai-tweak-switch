@@ -35,6 +35,12 @@ final class OversightController: ObservableObject {
     private var pendingReadings: Set<String> = []
     private var pendingIntegrity: Set<String> = []
     private var integrityGate = IntegrityDigestGate()
+    /// The newest digest read started for each gated path; an older read finishing later is dropped.
+    private var digestRequests: [String: Int] = [:]
+    /// Reads the gated file's digest off the main actor. Tests inject a reader with controlled timing.
+    var readDigest: @Sendable (String) async -> String? = { path in
+        await Task.detached { IntegrityDigestGate.digest(path: path) }.value
+    }
     var onReadingsDue: (() -> Void)?
     /// Runs the harness check; returns false when it didn't start (one is already running, or AI Switch is quitting).
     /// The change then stays pending and is retried after `integrityRetryDelay` (eng review R13/D27).
@@ -152,9 +158,14 @@ final class OversightController: ObservableObject {
         }
         guard OversightWatchPlan.affectsIntegrity(path: path, entry: entry, home: home) else { return }
         guard IntegrityDigestGate.isGated(path: path, home: home) else { return noteIntegrity(harnessID) }
+        let request = (digestRequests[path] ?? 0) + 1
+        digestRequests[path] = request
+        let readDigest = readDigest
         Task { [weak self] in
-            let digest = await Task.detached { IntegrityDigestGate.digest(path: path) }.value
-            guard let self, !self.suspended, self.isActive(harnessID), self.integrityGate.counts(path: path, digest: digest) else { return }
+            let digest = await readDigest(path)
+            // A newer read of the same file supersedes this one, whichever finishes first.
+            guard let self, self.digestRequests[path] == request, !self.suspended, self.isActive(harnessID),
+                  self.integrityGate.counts(path: path, digest: digest) else { return }
             self.noteIntegrity(harnessID)
         }
     }
