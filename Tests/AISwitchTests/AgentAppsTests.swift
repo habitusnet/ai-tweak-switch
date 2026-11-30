@@ -270,6 +270,31 @@ final class AgentAppsTests: XCTestCase {
         controller.stopAll()
     }
 
+    /// Turning Oversee off drops a queued ~/.claude.json check; turned on again, the same content still runs one.
+    func testReenablingCountsTheSameClaudeJSONContentAgain() async throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        let claudeJSON = home.appendingPathComponent(".claude.json").path
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue, home: home,
+                                             makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        controller.integrityDebouncer = ChangeDebouncer(quiet: 0.3, maxDelay: 1, minInterval: 0)
+        controller.readDigest = { _ in "A" }
+        var integrity = 0
+        controller.onIntegrityDue = { integrity += 1; return true }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        try XCTUnwrap(factory.made.last).fire(claudeJSON)
+        try await Task.sleep(for: .milliseconds(100))
+        controller.set("claude-code", on: false)  // before the check comes due: it is dropped
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(integrity, 0)
+        controller.set("claude-code", on: true)
+        try XCTUnwrap(factory.made.last).fire(claudeJSON)
+        try await waitUntil { integrity == 1 }
+        controller.stopAll()
+    }
+
     /// R13 (eng review 2026-11-29, D27): a re-check that comes due while a check is running stays pending and runs
     /// once after that check ends.
     func testAChangeDuringARunningCheckRunsOneCheckAfterIt() async throws {

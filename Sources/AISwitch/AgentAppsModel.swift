@@ -100,6 +100,7 @@ final class OversightController: ObservableObject {
     /// Stops every watcher, drops every pending change, and keeps it that way until `resume`. Called when AI Switch quits.
     func stopAll() {
         suspended = true
+        for id in watchers.keys { forgetDigests(of: id) }
         watchers.values.forEach { $0.stop() }
         watchers = [:]
         pendingReadings = []; pendingIntegrity = []
@@ -125,6 +126,7 @@ final class OversightController: ObservableObject {
     private func reconcile() {
         let wanted = choices.overseen.intersection(found)
         for (id, watcher) in watchers where !wanted.contains(id) {
+            forgetDigests(of: id)
             watcher.stop()
             watchers[id] = nil
         }
@@ -142,6 +144,16 @@ final class OversightController: ObservableObject {
             })
             watchers[id] = watcher
             watcher.start()
+        }
+    }
+
+    /// A watcher that stops may have dropped a queued check, so its gated files start over: the next read counts, and
+    /// a read still in flight is superseded.
+    private func forgetDigests(of id: String) {
+        guard let entry = catalogue.harnesses.first(where: { $0.id == id }) else { return }
+        for path in OversightWatchPlan.paths(for: entry, home: home) where IntegrityDigestGate.isGated(path: path, home: home) {
+            integrityGate.forget(path: path)
+            digestRequests[path, default: 0] += 1
         }
     }
 

@@ -124,6 +124,9 @@ public struct IntegrityDigestGate: Sendable {
         return BaselineItem.digest(SettingsExtractor.extractJSON(data) ?? "")
     }
 
+    /// Drops the comparison point, so the next readable content counts.
+    public mutating func forget(path: String) { last[path] = nil }
+
     /// Whether this change counts; a counted digest becomes the comparison point.
     public mutating func counts(path: String, digest: String?) -> Bool {
         // An unreadable file forgets the comparison point, so the next readable content counts even if it matches.
