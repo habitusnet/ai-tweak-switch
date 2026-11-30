@@ -50,6 +50,9 @@ final class OversightController: ObservableObject {
     private var readingsTask: Task<Void, Never>?
     private var integrityTask: Task<Void, Never>?
     private var subscription: AnyCancellable?
+    /// Set by `stopAll` while AI Switch quits: late change callbacks, digest reads and check results start nothing
+    /// until `resume` (a quit that didn't finish).
+    private(set) var suspended = false
 
     init(defaults: UserDefaults, catalogue: HarnessCatalogue = HarnessPresentation.catalogue,
          home: URL = FileManager.default.homeDirectoryForCurrentUser, makeWatcher: MakeWatcher?, now: @escaping () -> Date = Date.init) {
@@ -71,7 +74,7 @@ final class OversightController: ObservableObject {
         defaults.set(choices.encoded, forKey: Self.defaultsKey)
         reconcile()
         // Turning it on brings the readings up to date at once.
-        if on, isActive(id) { onReadingsDue?() }
+        if on, !suspended, isActive(id) { onReadingsDue?() }
     }
 
     /// Follows each harness check's installed copies.
@@ -88,12 +91,20 @@ final class OversightController: ObservableObject {
         reconcile()
     }
 
-    /// Stops every watcher and drops every pending change. Called when AI Switch quits.
+    /// Stops every watcher, drops every pending change, and keeps it that way until `resume`. Called when AI Switch quits.
     func stopAll() {
+        suspended = true
         watchers.values.forEach { $0.stop() }
         watchers = [:]
         pendingReadings = []; pendingIntegrity = []
         cancelEmptyDrains()
+    }
+
+    /// Watches again after `stopAll`, for a quit that didn't finish.
+    func resume() {
+        guard suspended else { return }
+        suspended = false
+        reconcile()
     }
 
     /// True while a reading or integrity re-check is waiting to fire.
@@ -113,7 +124,7 @@ final class OversightController: ObservableObject {
         }
         pendingReadings.formIntersection(wanted); pendingIntegrity.formIntersection(wanted)
         cancelEmptyDrains()
-        guard let makeWatcher else { return }
+        guard !suspended, let makeWatcher else { return }
         for entry in catalogue.harnesses where wanted.contains(entry.id) && watchers[entry.id] == nil {
             let paths = OversightWatchPlan.paths(for: entry, home: home)
             guard !paths.isEmpty else { continue }
@@ -129,7 +140,7 @@ final class OversightController: ObservableObject {
     }
 
     func changed(harnessID: String, path: String) {
-        guard isActive(harnessID), let entry = catalogue.harnesses.first(where: { $0.id == harnessID }) else { return }
+        guard !suspended, isActive(harnessID), let entry = catalogue.harnesses.first(where: { $0.id == harnessID }) else { return }
         let time = now()
         lastChange[harnessID] = time
         readingsDebouncer.note(time); pendingReadings.insert(harnessID)
@@ -143,7 +154,7 @@ final class OversightController: ObservableObject {
         guard IntegrityDigestGate.isGated(path: path, home: home) else { return noteIntegrity(harnessID) }
         Task { [weak self] in
             let digest = await Task.detached { IntegrityDigestGate.digest(path: path) }.value
-            guard let self, self.isActive(harnessID), self.integrityGate.counts(path: path, digest: digest) else { return }
+            guard let self, !self.suspended, self.isActive(harnessID), self.integrityGate.counts(path: path, digest: digest) else { return }
             self.noteIntegrity(harnessID)
         }
     }

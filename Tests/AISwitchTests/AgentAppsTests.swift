@@ -171,6 +171,36 @@ final class AgentAppsTests: XCTestCase {
         controller.stopAll()
     }
 
+    /// After `stopAll` (quitting), a late change callback, a new check result or a toggle starts nothing until `resume`.
+    func testStopAllHoldsUntilResume() async throws {
+        let factory = FakeWatchers()
+        let controller = OversightController(defaults: scratchDefaults(), catalogue: HarnessPresentation.catalogue,
+                                             home: URL(fileURLWithPath: "/Users/someone"), makeWatcher: factory.make)
+        controller.readingsDebouncer = fast
+        var readings = 0
+        controller.onReadingsDue = { readings += 1 }
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        XCTAssertEqual(factory.made.count, 1)
+        let watcher = try XCTUnwrap(factory.made.last)
+        try await waitUntil { readings == 1 }
+
+        controller.stopAll()
+        XCTAssertTrue(watcher.stopped)
+        watcher.fire("/Users/someone/.claude/settings.json")
+        controller.updateFound([])
+        controller.updateFound(["claude-code"])
+        controller.set("claude-code", on: true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(factory.made.count, 1, "no watcher is made while stopped")
+        XCTAssertEqual(readings, 1, "no reading is queued while stopped")
+        XCTAssertFalse(controller.isDraining)
+
+        controller.resume()
+        XCTAssertEqual(factory.made.count, 2, "resuming watches again")
+        controller.stopAll()
+    }
+
     /// R17 (eng review 2026-11-29, D28): ~/.claude.json, which Claude Code rewrites for account state and history,
     /// triggers a harness check only when its hooks or MCP entries change; settings.json still does on any change.
     func testClaudeJSONRewritesWithoutHookOrMCPChangesRunNoCheck() async throws {

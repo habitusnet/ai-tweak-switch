@@ -1888,7 +1888,11 @@ final class AppModel: ObservableObject {
             await activeTask?.value
             await profileRead?.value
             await runtime.unload()
-            do { try assertion.stop() } catch { pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false; return }
+            do { try assertion.stop() } catch {
+                pendingSeverity = .failure; message = error.localizedDescription; busy = false; quitting = false
+                oversight.resume()
+                return
+            }
             quitApproved = true; NSApp.terminate(nil)
         }
     }
