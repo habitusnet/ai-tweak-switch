@@ -270,6 +270,11 @@ public enum PlanRunner {
                 let state = await stepRecorder.finishedState ?? .needsReview
                 let shown = await recorder.current(record.id)?.detail ?? "The outcome could not be read back from History."
                 guard state == .applied || state == .completed else {
+                    // An outcome History couldn't save stops the plan as a recording failure, whatever the ending.
+                    guard await stepRecorder.finishRecorded else {
+                        await set(step.id, .done(state, shown))
+                        return await stop(.recordingUnavailable, from: index + 1, note: "Not run: recovery history can't record new changes.")
+                    }
                     switch await stepRecorder.ending {
                     case .cancelledByPerson?:
                         await set(step.id, .done(state, shown))

@@ -116,6 +116,21 @@ final class PlanAdapterTests: XCTestCase {
         XCTAssertEqual(states, [.cancelled])
     }
 
+    /// A cancelled step whose outcome History couldn't save stops the plan as a recording failure.
+    func testCancelledStepThatCantBeRecordedStopsAsRecordingUnavailable() async throws {
+        let auth = ScriptedAuthorizer(.cancelled)
+        let first = adminStep(auth)
+        let later = HelperReclaimStep(dependencies: [first.id], sample: { [] }, signal: { _ in XCTFail("must not signal"); return [] })
+        let plan = try ActionPlan([first, later])
+        var (_, recorder) = try await journal()
+        recorder.finish = { [finish = recorder.finish] record, state, detail in _ = await finish(record, state, detail); return false }
+        var review = await reviewed(plan)
+        review[later.id] = PreflightReading(fingerprint: "", summary: "")
+        let result = await PlanRunner.run(plan, reviewed: review, recorder: recorder)
+        XCTAssertEqual(result.stop, .recordingUnavailable)
+        XCTAssertEqual(result.states[later.id], .notRun("Not run: recovery history can't record new changes."))
+    }
+
     /// R9: the helper changed between the plan's check and its run, so the step is skipped, not failed.
     func testHelperChangedAtRunTimeReadsAsSkipped() async throws {
         let auth = ScriptedAuthorizer(.completed(output: ""))
