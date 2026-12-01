@@ -2,6 +2,24 @@
 
 User-facing changes by version. Evidence for each build is in [VALIDATION.md](docs/VALIDATION.md); accepted product decisions are in [DECISIONS.md](docs/DECISIONS.md).
 
+## Unreleased
+
+### Coding agents
+
+- Use Local Server and a plan's endpoint step check again, right before replacing `~/.claude/settings.json`, that the server still listens and that no managed settings set the endpoint. Before, both were checked only before the change was recorded in History, so a server that stopped or managed settings that appeared while History saved were missed.
+- Use Local Server and Restore Original refuse the change when the settings file's permissions or group changed while the new copy was being written. Before, the new copy took the permissions read at the start, so a `chmod` made meanwhile was undone.
+- When the settings folder can't be flushed to disk after the file is replaced, the change is marked for review instead of done, since it might not survive a crash.
+- The routing reading matches a saved endpoint by the address it names. A route to `127.0.0.2` read as running when the server listened only on `127.0.0.3`; and on macOS a 127 address other than 127.0.0.1 is reached only while it's assigned to an interface, so a route to `127.8.9.10` no longer reads as running because something listens on 127.0.0.1.
+- Oversight keeps watching a file whose folder was moved aside and replaced; before, it kept showing Watching while edits in the new folder went unseen. Turning Oversee on or off no longer cancels a harness check that's already running.
+
+### Plans and helpers
+
+- When restoring Siri in a plan fails after the preference was written (its readback didn't match), the plan says the step may have changed its setting and names the step, instead of saying no write was made.
+
+### Release tooling
+
+- `docs/RELEASING.md` pushes the Homebrew tap before the merge that publishes the update feed, so `brew upgrade` can't replace a copy Sparkle already updated with an older version.
+
 ## 0.8.1 build 22 — 2026-12-01 (Technical Preview, notarized)
 
 ### Updates

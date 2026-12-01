@@ -250,11 +250,13 @@ final class ActionPlanModelTests: XCTestCase {
     func testRestoreMessageAfterAWriteThatMayHaveHappened() {
         let id = SiriPreferenceStep.stepID
         let uncertain = PlanRunResult(stop: .failed(id), completed: [], states: [:], stoppedMayHaveWritten: true)
-        let (severity, text) = AppModel.restoreMessage(uncertain)
+        let (severity, text) = AppModel.restoreMessage(uncertain, title: { $0 == id ? "Siri preference Off" : nil })
         XCTAssertEqual(severity, .failure)
-        XCTAssertEqual(text, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
+        XCTAssertEqual(text, "Restoring stopped at “Siri preference Off”, which may have changed its setting; the result isn't confirmed. Review that step in History.")
+        XCTAssertEqual(AppModel.restoreMessage(uncertain).1,
+                       "Restoring stopped at a step, which may have changed its setting; the result isn't confirmed. Review that step in History.")
         XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .failed(id), completed: [], states: [:])).1,
-                       "Restoring stopped. Review History; no write was made for the step that stopped.")
+                       "Restoring stopped at a step. Review History; no write was made for that step.")
         XCTAssertEqual(AppModel.restoreMessage(PlanRunResult(stop: .completed, completed: [], states: [:])).0, .success)
         // A restore that was applied but couldn't be recorded doesn't claim that nothing was written.
         let unrecorded = AppModel.restoreMessage(PlanRunResult(stop: .recordingUnavailable, completed: [], states: [:]))

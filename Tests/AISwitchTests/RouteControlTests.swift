@@ -287,6 +287,67 @@ final class RouteControlTests: XCTestCase {
         XCTAssertNil(model.pendingRouteRecord(for: "claude-code"))
     }
 
+    /// A model whose history runs `during` once, while it writes the first entry holding a route record.
+    private func modelChangingWhileTheRecordIsWritten(sockets: Sockets, during: @escaping @Sendable () -> Void) async throws -> (AppModel, HarnessEntry) {
+        let catalogue = try catalogue()
+        let home = home!
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let writes = WriteCount()
+        let journal = JournalService(directory: directory, replaceFile: { url, data in
+            try DurableFile.replace(url, with: data)
+            if String(decoding: data, as: UTF8.self).contains(RouteEditRecord.capability), writes.next() == 1 { during() }
+        })
+        let model = AppModel(journalDirectory: directory, defaults: scratchDefaults(), automaticMonitoring: false,
+                             readRouting: { RoutingSnapshot.read(catalogue: catalogue, home: home, sockets: sockets) }, journal: journal)
+        model.routeControl = RouteControlEnvironment(home: home, catalogue: catalogue, sockets: sockets, uid: getuid())
+        model.requestRoutingSnapshot()
+        try await wait { model.routing.takenAt != .distantPast && !model.routingReading && model.canWrite }
+        return (model, catalogue.harnesses[0])
+    }
+
+    /// Codex review of 0.8.1: the listener and managed checks are asked again right before the file is replaced, so a
+    /// change while the record is being written still stops the edit (the record finishes Failed, nothing written).
+    func testServerStoppingWhileTheRecordIsWrittenStopsTheEdit() async throws {
+        try put("{}")
+        let sockets = Sockets([ollama])
+        let (model, claude) = try await modelChangingWhileTheRecordIsWritten(sockets: sockets) { sockets.set([]) }
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.records.first?.state == .failed }
+        XCTAssertEqual(try text(), "{}")
+        XCTAssertTrue(model.message.contains(RouteEditError.targetNotListening.message), model.message)
+    }
+
+    func testManagedSettingsAppearingWhileTheRecordIsWrittenStopTheEdit() async throws {
+        try put("{}")
+        let managed = managedPath
+        let (model, claude) = try await modelChangingWhileTheRecordIsWritten(sockets: Sockets([ollama])) {
+            try? FileManager.default.createDirectory(atPath: (managed as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try? Data("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.corp.example\"}}".utf8).write(to: URL(fileURLWithPath: managed))
+        }
+        model.useLocalServer(try XCTUnwrap(model.routeTargets(for: claude).first), for: claude)
+        try await wait { !model.busy && model.records.first?.state == .failed }
+        XCTAssertEqual(try text(), "{}")
+        XCTAssertTrue(model.message.contains("Managed settings"), model.message)
+    }
+
+    func testManagedSettingsAppearingWhileThePlanStepIsRecordedStopTheStep() async throws {
+        try put("{}")
+        let managed = managedPath
+        let (model, claude) = try await modelChangingWhileTheRecordIsWritten(sockets: Sockets([ollama])) {
+            try? FileManager.default.createDirectory(atPath: (managed as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try? Data("{\"env\": {\"ANTHROPIC_BASE_URL\": \"https://gateway.corp.example\"}}".utf8).write(to: URL(fileURLWithPath: managed))
+        }
+        model.openActionPlan()
+        model.togglePlanStep(RouteEditStep.stepID(harnessID: claude.id, target: try XCTUnwrap(model.routeTargets(for: claude).first)))
+        model.reviewActionPlan()
+        try await wait { model.actionPlan?.phase == .reviewed }
+        model.runActionPlan()
+        try await wait { !model.busy && model.records.first?.state == .failed }
+        XCTAssertEqual(try text(), "{}")
+        XCTAssertTrue(model.records.first?.detail.contains("Managed settings") == true, model.records.first?.detail ?? "")
+    }
+
     /// R16: a record still Prepared when AI Switch quit (the write may have happened) is offered again after a relaunch.
     func testPreparedRecordIsStillRestorableAfterARelaunch() async throws {
         try put("{\"env\": {\"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:11434\"}}")

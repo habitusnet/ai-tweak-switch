@@ -298,6 +298,57 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(seen.value, 1, "the file found by the re-arm counts as a change")
     }
 
+    /// Codex review of 0.8.1: moving a watched file's folder aside sends the file no event, so the folder is watched
+    /// too; edits in the replacement folder are seen.
+    func testFolderMovedAsideAndReplacedKeepsBeingWatched() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        try Data("{}".utf8).write(to: file)
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+        XCTAssertEqual(watcher.states[file.path], .watching)
+
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent(".tool-old"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: file)
+        var end = Date().addingTimeInterval(5)
+        while seen.value == 0, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the move is noticed and the new file found")
+
+        let before = seen.value
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd(); try handle.write(contentsOf: Data(" ".utf8)); try handle.close()
+        end = Date().addingTimeInterval(5)
+        while seen.value == before, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertGreaterThan(seen.value, before, "an edit in the replacement folder is seen")
+        XCTAssertEqual(watcher.states[file.path], .watching)
+    }
+
+    /// PR #49 review: moving the folder aside with nothing in its place is reported as a change too.
+    func testFolderMovedAsideWithoutAReplacementIsAChange() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        try Data("{}".utf8).write(to: file)
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent(".tool-old"))
+        let end = Date().addingTimeInterval(5)
+        while (seen.value == 0 || watcher.states[file.path] != .waitingForFile), Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the file's disappearance is reported")
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile)
+    }
+
     func testMissingFolderOutsideTheCeilingIsNotWatched() throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

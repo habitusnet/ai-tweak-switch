@@ -54,9 +54,10 @@ The built-in updater (Sparkle 2, from 0.8.0) checks a signed feed and verifies e
    "$SIGN" --account ch.habitusnet.aiswitch --verify build/appcast.xml && mv build/appcast.xml site/appcast.xml
    ```
 
-   The copy must be named `.xml`, because `sign_update` treats only `.xml` files as feeds. It goes live with the merge in the next step, never before the release is published, because the feed points at the release's download.
-9. **Publish.** With owner approval: publish the release (this creates the tag), update `site/download.html` and `README.md`, and merge to `main` (merging publishes the website and the appcast).
+   The copy must be named `.xml`, because `sign_update` treats only `.xml` files as feeds. It goes live with the merge in step 11, after the release is published (the feed points at its download) and the tap is updated.
+9. **Publish the release.** With owner approval, publish the draft (this creates the tag). The DMG's download URL is now final; the website and the appcast are not live yet.
 10. **Homebrew.** `scripts/make-cask.sh "build/AI Switch-<version>.dmg" https://github.com/habitusnet/ai-tweak-switch/releases/download/v<version>/AI.Switch-<version>.dmg`, then `scripts/tests/cask-audit.sh packaging/homebrew/ai-switch.rb`. Commit the cask; with owner approval copy it to the tap. `brew fetch --cask habitusnet/tap/ai-switch` must download the file and pass its checksum. The cask's download needs the repository to be public.
+11. **Website and feed.** Update `site/download.html` and `README.md`, and merge to `main`; merging publishes the website and the appcast. This comes after the tap on purpose: the cask isn't marked `auto_updates`, so `brew upgrade` compares only its receipt with the tap, and a tap behind the feed could replace a copy Sparkle already updated with the older version.
 
 ## Recovering an interrupted notarization
 

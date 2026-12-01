@@ -36,7 +36,7 @@ public struct RouteEditRecord: Codable, Sendable, Equatable {
 public enum RouteEditError: Error, Equatable, Sendable {
     case notEditable, missing, symbolicLink, folderNotPlain, notRegularFile, notOwner, hardLinked, tooLarge, unreadable
     case notJSON, unexpectedLayout, duplicateKey, unsupportedValue
-    case changedSinceCheck, targetNotListening, writeFailed, readbackMismatch, groupNotKept
+    case changedSinceCheck, targetNotListening, writeFailed, readbackMismatch, groupNotKept, managedSetsEndpoint, notDurable
 
     /// A short reason; never a path or file content.
     public var message: String {
@@ -59,6 +59,8 @@ public enum RouteEditError: Error, Equatable, Sendable {
         case .writeFailed: "The settings file couldn't be written."
         case .readbackMismatch: "Reading the file back didn't show the expected value."
         case .groupNotKept: "The settings file's group couldn't be kept on the new copy, so nothing was changed."
+        case .managedSetsEndpoint: "Managed settings set the endpoint, so a change to your settings wouldn't apply."
+        case .notDurable: "The settings folder couldn't be flushed to disk, so the change might not survive a crash or power loss."
         }
     }
 }
@@ -107,6 +109,13 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         }
     }
 
+    /// Asked again in the editor's last check before the rename: the server still listens here, and no managed
+    /// settings now set the endpoint.
+    public func stillAllowed(servers: [LocalServerSpec], sockets: SocketSource, managedSetsEndpoint: () -> Bool) -> RouteEditError? {
+        guard stillListening(servers: servers, sockets: sockets) else { return .targetNotListening }
+        return managedSetsEndpoint() ? .managedSetsEndpoint : nil
+    }
+
     /// The URL's host as written: `127.0.0.2` or `[::1]`.
     var host: String {
         let rest = url.dropFirst("http://".count)
@@ -124,14 +133,31 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         return listeners.contains(where: { reaches($0, host: "[::1]") }) ? "[::1]" : nil
     }
 
-    /// Whether a connection to `host` (`127.x.x.x` or `[::1]`) reaches this listener.
+    /// Whether a connection to `host` (`127.x.x.x` or `[::1]`) reaches this listener. macOS routes only the loopback
+    /// addresses assigned to an interface (127.0.0.1, plus any alias), so another 127 address reaches an
+    /// all-interfaces listener only while it is assigned.
     static func reaches(_ listener: ServerListener, host: String) -> Bool {
         switch (listener.family, listener.scope) {
-        case (.ipv4, .allInterfaces): return host.hasPrefix("127.")
+        case (.ipv4, .allInterfaces): return host == "127.0.0.1" || (host.hasPrefix("127.") && isAssigned(host))
         case (.ipv4, .loopbackOnly): return (listener.address ?? "127.0.0.1") == host
         case (.ipv6, .allInterfaces), (.ipv6, .loopbackOnly): return host == "[::1]"
         default: return false
         }
+    }
+
+    /// Whether `address` (dotted IPv4) is assigned to an interface on this Mac.
+    static func isAssigned(_ address: String) -> Bool {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return false }
+        defer { freeifaddrs(list) }
+        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let raw = entry.pointee.ifa_addr, raw.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            var inet = raw.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard inet_ntop(AF_INET, &inet, &text, socklen_t(text.count)) != nil else { continue }
+            if String(cString: text) == address { return true }
+        }
+        return false
     }
 }
 
@@ -208,17 +234,20 @@ public enum RouteEditor {
 
     /// Sets the key to `value`, or removes it when `value` is nil (with any container from `removeCreatedFrom` on that
     /// is left empty), only while the key still holds `expected` and, when `expectedCreatedDepth` is given, the layout
-    /// is unchanged. Every other key and value is proven preserved before the file is replaced.
+    /// is unchanged. Every other key and value is proven preserved before the file is replaced. `stillAllowed` is asked
+    /// again in the last check before the rename (a listener that stopped, managed settings that appeared), so a
+    /// condition checked before the journal write can't go stale while it flushes.
     public static func write(path: String, keyPath: String, expected: String?, value: String?,
                              expectedCreatedDepth: Int?? = nil, removeCreatedFrom: Int? = nil,
-                             uid: uid_t = getuid()) -> RouteWriteOutcome {
+                             uid: uid_t = getuid(), stillAllowed: () -> RouteEditError? = { nil }) -> RouteWriteOutcome {
         write(path: path, keyPath: keyPath, expected: expected, value: value, expectedCreatedDepth: expectedCreatedDepth,
-              removeCreatedFrom: removeCreatedFrom, uid: uid, beforeFinalCheck: { _ in })
+              removeCreatedFrom: removeCreatedFrom, uid: uid, stillAllowed: stillAllowed, beforeFinalCheck: { _ in })
     }
 
     static func write(path: String, keyPath: String, expected: String?, value: String?,
                       expectedCreatedDepth: Int?? = nil, removeCreatedFrom: Int? = nil,
-                      uid: uid_t = getuid(), beforeFinalCheck: (URL) -> Void) -> RouteWriteOutcome {
+                      uid: uid_t = getuid(), stillAllowed: () -> RouteEditError? = { nil },
+                      beforeFinalCheck: (URL) -> Void) -> RouteWriteOutcome {
         let keys = components(keyPath)
         let file: LoadedFile
         switch load(path: path, uid: uid) {
@@ -249,14 +278,19 @@ public enum RouteEditor {
               let editedObject = try? JSONSerialization.jsonObject(with: Data(edited)) as? NSDictionary,
               editedObject.isEqual(expectedObject) else { return .refused(.unexpectedLayout) }
 
+        var flushed = true
         do {
             try replace(path: path, with: edited, mode: file.mode & 0o777, group: file.group, beforeFinalCheck: beforeFinalCheck) {
-                // Last check, right before the rename: the same file, with the same bytes, is still there.
+                if let refusal = stillAllowed() { throw refusal }
+                // Last check, right before the rename: the same file, with the same bytes, mode and group, is still
+                // there. The new copy takes the mode and group read at the start, so a chmod or chgrp since would be undone.
                 guard case .success(let again) = load(path: path, uid: uid), again.device == file.device,
-                      again.inode == file.inode, again.bytes == file.bytes else { throw RouteEditError.changedSinceCheck }
+                      again.inode == file.inode, again.bytes == file.bytes,
+                      again.mode == file.mode, again.group == file.group else { throw RouteEditError.changedSinceCheck }
             }
         } catch DurableFile.Failure.directorySync {
-            // Replaced; only the folder flush failed. The readback below decides.
+            // Replaced, but the rename may not be on disk: never report it as done.
+            flushed = false
         } catch let error as RouteEditError {
             return .refused(error)
         } catch {
@@ -268,6 +302,7 @@ public enum RouteEditor {
               afterObject.isEqual(expectedObject),
               case .success(let readback) = locate(keyPath: keys, in: after.bytes), readback.value == value
         else { return .uncertain(.readbackMismatch) }
+        guard flushed else { return .uncertain(.notDurable) }
         return .written(createdDepth: value == nil ? nil : located.createdDepth)
     }
 

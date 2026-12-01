@@ -73,6 +73,7 @@ extension AppModel {
               let setting = Self.editableRouteSetting(entry), routeTargets(for: entry).contains(target) else { return }
         let path = RouteEditor.expandedPath(setting, home: environment.home)
         let servers = environment.catalogue.localServers ?? []
+        let settings = entry.routeSettings ?? []
         let label = entry.label
         message = "Checking and recording \(label)'s current endpoint…"
         runMutation { [self] in
@@ -98,7 +99,9 @@ extension AppModel {
 
             let outcome = await Task.detached {
                 RouteEditor.write(path: path, keyPath: setting.keyPath, expected: inspection.current, value: target.url,
-                                  expectedCreatedDepth: .some(inspection.createdDepth), uid: environment.uid)
+                                  expectedCreatedDepth: .some(inspection.createdDepth), uid: environment.uid,
+                                  stillAllowed: { target.stillAllowed(servers: servers, sockets: environment.sockets) {
+                                      RouteEditor.managedSetsEndpoint(settings, home: environment.home) } })
             }.value
             switch outcome {
             case .written:

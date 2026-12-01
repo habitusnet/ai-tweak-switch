@@ -290,6 +290,45 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
     }
 
+    /// Codex review of 0.8.1: the new copy takes the mode read at the start, so a chmod during the flush must refuse
+    /// the edit rather than be undone by it.
+    func testAPermissionChangeDuringTheFlushIsKept() throws {
+        try put("{\"model\": \"opus\"}")
+        chmod(path, 0o644)
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        beforeFinalCheck: { _ in chmod(self.path, 0o600) })
+        XCTAssertEqual(outcome, .refused(.changedSinceCheck))
+        var info = stat()
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o777, 0o600, "the tightened permissions stay")
+        XCTAssertEqual(try text(), "{\"model\": \"opus\"}")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
+    /// A condition the caller checked before its journal write is asked again right before the rename.
+    func testStillAllowedRefusesBeforeTheRename() throws {
+        try put("{}")
+        var asked = 0
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        stillAllowed: { asked += 1; return .targetNotListening })
+        XCTAssertEqual(outcome, .refused(.targetNotListening))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(try text(), "{}")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
+    /// Codex review of 0.8.1: when the folder can't be flushed after the rename, the change may not be on disk, so a
+    /// readback that matches is still uncertain, never written (a restore would otherwise be marked done).
+    func testAFailedFolderFlushIsUncertain() throws {
+        try put("{}")
+        // Without read permission the folder can't be opened to flush it; the rename (write and search) still works.
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        beforeFinalCheck: { _ in chmod(self.folder.path, 0o300) })
+        chmod(folder.path, 0o700)
+        XCTAssertEqual(outcome, .uncertain(.notDurable))
+        XCTAssertEqual(RouteEditor.readCurrent(path: path, keyPath: key), .success(local), "the file was replaced")
+    }
+
     // R16 (eng review 2026-11-29): remaining edit and refusal gaps.
 
     func testCRLFLineEndingsArePreservedOnInsert() throws {
@@ -389,7 +428,9 @@ final class RouteEditTests: XCTestCase {
         let moved = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "127.0.0.3", port: 11434, family: .ipv4)])
         XCTAssertFalse(target.stillListening(servers: servers, sockets: moved), "the same port on another address isn't the target")
         let wildcard = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "0.0.0.0", port: 11434, family: .ipv4)])
-        XCTAssertTrue(target.stillListening(servers: servers, sockets: wildcard), "all interfaces still takes 127.0.0.2")
+        XCTAssertEqual(target.stillListening(servers: servers, sockets: wildcard), RouteTarget.isAssigned("127.0.0.2"),
+                       "all interfaces takes 127.0.0.2 only while that address is assigned (macOS routes nothing else)")
+        XCTAssertTrue(RouteTarget.isAssigned("127.0.0.1"))
         let v6 = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://[::1]:11434", documentationOnly: false)
         XCTAssertTrue(v6.stillListening(servers: servers, sockets: Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "::1", port: 11434, family: .ipv6)])))
         XCTAssertFalse(v6.stillListening(servers: servers, sockets: moved))

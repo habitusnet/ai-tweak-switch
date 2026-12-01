@@ -217,6 +217,8 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     private let queue = DispatchQueue(label: "ch.habitusnet.aiswitch.oversight-watcher")
     private let queueKey = DispatchSpecificKey<Bool>()
     private var sources: [String: DispatchSourceFileSystemObject] = [:]
+    /// While a file is watched, its folder too: moving the folder aside sends the file itself no event.
+    private var folderSources: [String: DispatchSourceFileSystemObject] = [:]
     private var currentStates: [String: WatchState] = [:]
     private var running = false
     /// A missing folder is watched through its nearest existing ancestor, never above this one.
@@ -236,8 +238,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
 
     deinit {
         // Never `sync` onto our own queue: the last reference can drop inside an event handler.
-        let sources = self.sources.values
-        sources.forEach { $0.cancel() }
+        (Array(sources.values) + Array(folderSources.values)).forEach { $0.cancel() }
     }
 
     public var states: [String: WatchState] { onQueue { currentStates } }
@@ -253,8 +254,9 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
     public func stop() {
         onQueue {
             running = false
-            sources.values.forEach { $0.cancel() }
+            (Array(sources.values) + Array(folderSources.values)).forEach { $0.cancel() }
             sources = [:]
+            folderSources = [:]
         }
     }
 
@@ -271,7 +273,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
 
     /// On `queue`.
     private func arm(_ path: String) {
-        sources.removeValue(forKey: path)?.cancel()
+        disarm(path)
         // O_NONBLOCK: opening a FIFO with no writer must not block the queue (the main actor reads `states` through it).
         let fd = open(path, O_EVTONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if fd >= 0 {
@@ -289,6 +291,7 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
             }
             source.setCancelHandler { close(fd) }
             sources[path] = source
+            watchFolder(of: path)
             setState(path, .watching)
             source.resume()
             return
@@ -318,9 +321,32 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         source.resume()
     }
 
+    /// On `queue`.
+    private func disarm(_ path: String) {
+        sources.removeValue(forKey: path)?.cancel()
+        folderSources.removeValue(forKey: path)?.cancel()
+    }
+
+    /// On `queue`. If the watched file's folder is renamed or removed, the file watch would stay on the old file, so
+    /// look again from what is there then.
+    private func watchFolder(of path: String) {
+        let dfd = open((path as NSString).deletingLastPathComponent, O_EVTONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+        guard dfd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.delete, .rename], queue: queue)
+        source.setEventHandler { [weak self] in
+            guard let self, self.running else { return }
+            // The file went away with its folder: a change, as when the file itself is removed.
+            self.onChange(path)
+            self.rearmSoon(path)
+        }
+        source.setCancelHandler { close(dfd) }
+        folderSources[path] = source
+        source.resume()
+    }
+
     /// A writer that replaces the file may not have put the new one in place yet; look again shortly.
     private func rearmSoon(_ path: String) {
-        sources.removeValue(forKey: path)?.cancel()
+        disarm(path)
         setState(path, .waitingForFile)
         queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self, self.running else { return }

@@ -34,6 +34,9 @@ final class OversightController: ObservableObject {
     /// (or no longer found) drops its queued re-checks (eng review R4/D22).
     private var pendingReadings: Set<String> = []
     private var pendingIntegrity: Set<String> = []
+    /// The drains whose action is running now (a harness check, say). Their pending set is empty while it runs, so
+    /// ending empty drains must leave them alone, or turning Oversee on or off would cancel a check already started.
+    private var firing: Set<PartialKeyPath<OversightController>> = []
     private var integrityGate = IntegrityDigestGate()
     /// The newest digest read started for each gated path; an older read finishing later is dropped.
     private var digestRequests: [String: Int] = [:]
@@ -104,7 +107,7 @@ final class OversightController: ObservableObject {
         watchers.values.forEach { $0.stop() }
         watchers = [:]
         pendingReadings = []; pendingIntegrity = []
-        cancelEmptyDrains()
+        cancelEmptyDrains(evenWhileFiring: true)
     }
 
     /// Watches again after `stopAll`, for a quit that didn't finish.
@@ -117,10 +120,15 @@ final class OversightController: ObservableObject {
     /// True while a reading or integrity re-check is waiting to fire.
     var isDraining: Bool { readingsTask != nil || integrityTask != nil }
 
-    /// Ends a drain whose pending set is empty and drops its timing, keeping the last firing time.
-    private func cancelEmptyDrains() {
-        if pendingReadings.isEmpty { readingsTask?.cancel(); readingsTask = nil; readingsDebouncer.reset() }
-        if pendingIntegrity.isEmpty { integrityTask?.cancel(); integrityTask = nil; integrityDebouncer.reset() }
+    /// Ends a drain whose pending set is empty and drops its timing, keeping the last firing time. A drain whose action
+    /// is running ends by itself when the action returns with nothing pending; only quitting cancels it.
+    private func cancelEmptyDrains(evenWhileFiring: Bool = false) {
+        if pendingReadings.isEmpty, evenWhileFiring || !firing.contains(\OversightController.pendingReadings) {
+            readingsTask?.cancel(); readingsTask = nil; readingsDebouncer.reset()
+        }
+        if pendingIntegrity.isEmpty, evenWhileFiring || !firing.contains(\OversightController.pendingIntegrity) {
+            integrityTask?.cancel(); integrityTask = nil; integrityDebouncer.reset()
+        }
     }
 
     private func reconcile() {
@@ -208,7 +216,10 @@ final class OversightController: ObservableObject {
             self[keyPath: pending] = []
             let before = self[keyPath: debouncer]
             self[keyPath: debouncer].markFired(time)
-            if await fire(self) { continue }
+            firing.insert(pending)
+            let started = await fire(self)
+            firing.remove(pending)
+            if started { continue }
             // Nothing started. A refusal returns before its first suspension, so nothing was noted meanwhile: undo the
             // firing (the minimum interval must not count it), keep the agents still overseen, and retry after a pause.
             guard !Task.isCancelled else { return }
