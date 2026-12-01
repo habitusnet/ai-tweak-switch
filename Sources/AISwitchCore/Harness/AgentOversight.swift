@@ -335,6 +335,8 @@ public final class StateFileWatcher: StateWatching, @unchecked Sendable {
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dfd, eventMask: [.delete, .rename], queue: queue)
         source.setEventHandler { [weak self] in
             guard let self, self.running else { return }
+            // The file went away with its folder: a change, as when the file itself is removed.
+            self.onChange(path)
             self.rearmSoon(path)
         }
         source.setCancelHandler { close(dfd) }

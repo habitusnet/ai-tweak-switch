@@ -329,6 +329,26 @@ final class AgentOversightTests: XCTestCase {
         XCTAssertEqual(watcher.states[file.path], .watching)
     }
 
+    /// PR #49 review: moving the folder aside with nothing in its place is reported as a change too.
+    func testFolderMovedAsideWithoutAReplacementIsAChange() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent(".tool")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = folder.appendingPathComponent("state.json")
+        try Data("{}".utf8).write(to: file)
+        let seen = EventCounter()
+        let watcher = StateFileWatcher(paths: [file.path], ceiling: root.path) { _ in seen.increment() }
+        watcher.start()
+        defer { watcher.stop() }
+
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent(".tool-old"))
+        let end = Date().addingTimeInterval(5)
+        while (seen.value == 0 || watcher.states[file.path] != .waitingForFile), Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertGreaterThanOrEqual(seen.value, 1, "the file's disappearance is reported")
+        XCTAssertEqual(watcher.states[file.path], .waitingForFile)
+    }
+
     func testMissingFolderOutsideTheCeilingIsNotWatched() throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("oversight-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
