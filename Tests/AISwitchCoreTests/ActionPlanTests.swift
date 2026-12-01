@@ -372,6 +372,31 @@ final class ActionPlanTests: XCTestCase {
         XCTAssertEqual(state, .conflict)
     }
 
+    /// Codex review of 0.8.1: a restore whose write changed the preference and then failed its readback is uncertain,
+    /// so the plan never reports that no write was made.
+    func testSiriRestoreThatFailsAfterWritingIsUncertain() async throws {
+        let (service, recorder) = try await journal()
+        let value = Box<Bool?>(true)
+        let failNext = Box(false)
+        struct ReadbackFailed: LocalizedError { var errorDescription: String? { "Readback didn't match." } }
+        let step = SiriPreferenceStep(target: false, read: { value.value }, write: {
+            value.value = $0
+            if failNext.value { throw ReadbackFailed() }
+        }, hasUnresolvedChange: { false })
+        let plan = try ActionPlan([step])
+        let result = await run(plan, recorder: recorder)
+        XCTAssertEqual(result.stop, .completed)
+
+        failNext.value = true
+        let restored = await PlanRunner.restore(plan, completed: result.completed, recorder: recorder)
+        XCTAssertEqual(restored.stop, .failed(step.id))
+        XCTAssertTrue(restored.stoppedMayHaveWritten, "the write happened before it failed")
+        XCTAssertEqual(value.value, true)
+        let record = await service.snapshot().records.first
+        XCTAssertEqual(record?.state, .needsReview)
+        XCTAssertTrue(record?.detail.contains("may have been written") == true, record?.detail ?? "")
+    }
+
     func testSiriStepChangedBetweenCheckAndWriteLeavesRecordForReview() async throws {
         let (service, recorder) = try await journal()
         let value = Box<Bool?>(true)

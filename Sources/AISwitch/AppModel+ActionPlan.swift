@@ -207,24 +207,26 @@ extension AppModel {
         runPlanWork { [self] in
             let result = await PlanRunner.restore(plan, completed: completed, recorder: recorder, update: update)
             actionPlan?.phase = .restoreFinished(result.stop)
-            (pendingSeverity, message) = Self.restoreMessage(result)
+            (pendingSeverity, message) = Self.restoreMessage(result, title: { plan.step($0)?.title })
             if plan.steps.contains(where: { $0 is RouteEditStep }) { requestRoutingSnapshot() }
         }
     }
 
     private func planStepChanged(_ id: PlanStepID, _ state: PlanStepState) { actionPlan?.states[id] = state }
 
-    static func restoreMessage(_ result: PlanRunResult) -> (MessageSeverity, String) {
+    static func restoreMessage(_ result: PlanRunResult, title: (PlanStepID) -> String? = { _ in nil }) -> (MessageSeverity, String) {
         if result.stop == .completed {
             return (.success, "Completed changes were restored where AI Switch could verify them. Steps that can't be undone were left as they are.")
         }
         if result.stop == .recordingUnavailable {
             return (.failure, "Recovery history can't record changes, so restoring stopped. Steps marked Restored were changed; the last one may not be recorded in History.")
         }
+        var stopped: String?
+        if case .failed(let id) = result.stop, let name = title(id) { stopped = "“\(name)”" }
         if result.stoppedMayHaveWritten {
-            return (.failure, "Restoring stopped. The settings file was replaced, but the result isn't confirmed. Review that step in History.")
+            return (.failure, "Restoring stopped at \(stopped ?? "a step"), which may have changed its setting; the result isn't confirmed. Review that step in History.")
         }
-        return (.warning, "Restoring stopped. Review History; no write was made for the step that stopped.")
+        return (.warning, "Restoring stopped at \(stopped ?? "a step"). Review History; no write was made for that step.")
     }
 
     static func planMessage(_ stop: PlanStopReason, completed: Int, total: Int) -> (MessageSeverity, String) {

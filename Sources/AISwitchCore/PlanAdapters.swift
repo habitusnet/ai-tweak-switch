@@ -62,8 +62,10 @@ public struct SiriPreferenceStep: PlannableAction {
                 return decision == .conflict ? .conflict(detail) : .unavailable(detail)
             }
         } catch {
-            await recorder.finish(.needsReview, detail: error.localizedDescription)
-            return .failed(error.localizedDescription)
+            // The write may have changed the preference before its readback failed, so never report that nothing was written.
+            let detail = "The Siri preference may have been written, but it couldn't be confirmed: \(error.localizedDescription) Review System Settings."
+            await recorder.finish(.needsReview, detail: detail)
+            return .uncertain(detail)
         }
     }
 }
