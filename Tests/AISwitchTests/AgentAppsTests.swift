@@ -385,6 +385,32 @@ final class AgentAppsTests: XCTestCase {
         XCTAssertFalse(controller.isDraining)
     }
 
+    /// Codex review of 0.8.1: a harness check already running isn't cancelled when Oversee is turned on or off for an
+    /// agent (the drain's pending set is empty while its check runs). Quitting still cancels it.
+    func testTogglingOversightDoesNotCancelACheckAlreadyRunning() async throws {
+        let factory = FakeWatchers()
+        let controller = try twoAgentController(factory)
+        var started = 0, cancelled: [Bool] = []
+        controller.onIntegrityDue = {
+            started += 1
+            do { try await Task.sleep(for: .milliseconds(300)); cancelled.append(false) } catch { cancelled.append(true) }
+            return true
+        }
+        let a = try XCTUnwrap(factory.made.first { $0.paths == ["/Users/someone/a.json"] })
+        a.fire("/Users/someone/a.json")
+        try await waitUntil { started == 1 }
+        controller.set("b", on: false)
+        try await waitUntil { cancelled.count == 1 }
+        XCTAssertEqual(cancelled, [false], "the running check finishes")
+        try await waitUntil { !controller.isDraining }
+
+        a.fire("/Users/someone/a.json")
+        try await waitUntil { started == 2 }
+        controller.stopAll()
+        try await waitUntil { cancelled.count == 2 }
+        XCTAssertEqual(cancelled.last, true, "quitting cancels it")
+    }
+
     func testTurningEveryAgentOffCancelsBothDrains() async throws {
         let factory = FakeWatchers()
         let controller = try twoAgentController(factory)
