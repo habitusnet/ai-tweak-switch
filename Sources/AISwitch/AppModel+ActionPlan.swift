@@ -126,7 +126,9 @@ extension AppModel {
                                                  path: RouteEditor.expandedPath(setting, home: environment.home),
                                                  servers: environment.catalogue.localServers ?? [], sockets: environment.sockets,
                                                  uid: environment.uid,
-                                                 blockedReason: { [weak self] in await self?.liveRouteBlockedReason(entry) }))
+                                                 blockedReason: { [weak self] in await self?.liveRouteBlockedReason(entry) },
+                                                 managedSetsEndpoint: { [settings = entry.routeSettings ?? [], home = environment.home] in
+                                                     RouteEditor.managedSetsEndpoint(settings, home: home) }))
                 }
             }
         }

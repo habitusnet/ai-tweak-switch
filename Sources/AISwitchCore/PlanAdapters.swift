@@ -201,15 +201,18 @@ public struct RouteEditStep: PlannableAction {
     private let sockets: any SocketSource
     private let uid: uid_t
     private let blockedReason: @Sendable () async -> String?
+    private let managedSetsEndpoint: @Sendable () -> Bool
 
     /// `path` is the setting's expanded path; `blockedReason` carries the app's own refusals (a pending change for this
-    /// tool, a managed reading) and is asked again at every check.
+    /// tool, a managed reading) and is asked again at every check. `managedSetsEndpoint` is asked once more right
+    /// before the file is replaced, after the record is begun.
     public init(harnessID: String, harnessLabel: String, setting: RouteSetting, target: RouteTarget, dependencies: [PlanStepID] = [],
                 path: String, servers: [LocalServerSpec], sockets: any SocketSource, uid: uid_t = getuid(),
-                blockedReason: @escaping @Sendable () async -> String? = { nil }) {
+                blockedReason: @escaping @Sendable () async -> String? = { nil },
+                managedSetsEndpoint: @escaping @Sendable () -> Bool = { false }) {
         self.harnessID = harnessID; self.harnessLabel = harnessLabel; self.setting = setting; self.target = target
         self.dependencies = dependencies; self.path = path; self.servers = servers; self.sockets = sockets; self.uid = uid
-        self.blockedReason = blockedReason
+        self.blockedReason = blockedReason; self.managedSetsEndpoint = managedSetsEndpoint
     }
 
     public var id: PlanStepID { Self.stepID(harnessID: harnessID, target: target) }
@@ -254,9 +257,11 @@ public struct RouteEditStep: PlannableAction {
                                            original: inspection.current, applied: target.url, createdDepth: inspection.createdDepth)
         try await recorder.begin(record)
         let path = self.path, key = setting.keyPath, url = target.url, uid = self.uid
+        let target = self.target, servers = self.servers, sockets = self.sockets, managed = managedSetsEndpoint
         let outcome = await Task.detached {
             RouteEditor.write(path: path, keyPath: key, expected: inspection.current, value: url,
-                              expectedCreatedDepth: .some(inspection.createdDepth), uid: uid)
+                              expectedCreatedDepth: .some(inspection.createdDepth), uid: uid,
+                              stillAllowed: { target.stillAllowed(servers: servers, sockets: sockets, managedSetsEndpoint: managed) })
         }.value
         switch outcome {
         case .written:

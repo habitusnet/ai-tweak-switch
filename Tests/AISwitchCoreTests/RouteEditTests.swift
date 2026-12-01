@@ -290,6 +290,45 @@ final class RouteEditTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
     }
 
+    /// Codex review of 0.8.1: the new copy takes the mode read at the start, so a chmod during the flush must refuse
+    /// the edit rather than be undone by it.
+    func testAPermissionChangeDuringTheFlushIsKept() throws {
+        try put("{\"model\": \"opus\"}")
+        chmod(path, 0o644)
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        beforeFinalCheck: { _ in chmod(self.path, 0o600) })
+        XCTAssertEqual(outcome, .refused(.changedSinceCheck))
+        var info = stat()
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o777, 0o600, "the tightened permissions stay")
+        XCTAssertEqual(try text(), "{\"model\": \"opus\"}")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
+    /// A condition the caller checked before its journal write is asked again right before the rename.
+    func testStillAllowedRefusesBeforeTheRename() throws {
+        try put("{}")
+        var asked = 0
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        stillAllowed: { asked += 1; return .targetNotListening })
+        XCTAssertEqual(outcome, .refused(.targetNotListening))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(try text(), "{}")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["settings.json"], "no temporary file left behind")
+    }
+
+    /// Codex review of 0.8.1: when the folder can't be flushed after the rename, the change may not be on disk, so a
+    /// readback that matches is still uncertain, never written (a restore would otherwise be marked done).
+    func testAFailedFolderFlushIsUncertain() throws {
+        try put("{}")
+        // Without read permission the folder can't be opened to flush it; the rename (write and search) still works.
+        let outcome = RouteEditor.write(path: path, keyPath: key, expected: nil, value: local,
+                                        beforeFinalCheck: { _ in chmod(self.folder.path, 0o300) })
+        chmod(folder.path, 0o700)
+        XCTAssertEqual(outcome, .uncertain(.notDurable))
+        XCTAssertEqual(RouteEditor.readCurrent(path: path, keyPath: key), .success(local), "the file was replaced")
+    }
+
     // R16 (eng review 2026-11-29): remaining edit and refusal gaps.
 
     func testCRLFLineEndingsArePreservedOnInsert() throws {
