@@ -133,14 +133,31 @@ public struct RouteTarget: Sendable, Equatable, Hashable, Identifiable {
         return listeners.contains(where: { reaches($0, host: "[::1]") }) ? "[::1]" : nil
     }
 
-    /// Whether a connection to `host` (`127.x.x.x` or `[::1]`) reaches this listener.
+    /// Whether a connection to `host` (`127.x.x.x` or `[::1]`) reaches this listener. macOS routes only the loopback
+    /// addresses assigned to an interface (127.0.0.1, plus any alias), so another 127 address reaches an
+    /// all-interfaces listener only while it is assigned.
     static func reaches(_ listener: ServerListener, host: String) -> Bool {
         switch (listener.family, listener.scope) {
-        case (.ipv4, .allInterfaces): return host.hasPrefix("127.")
+        case (.ipv4, .allInterfaces): return host == "127.0.0.1" || (host.hasPrefix("127.") && isAssigned(host))
         case (.ipv4, .loopbackOnly): return (listener.address ?? "127.0.0.1") == host
         case (.ipv6, .allInterfaces), (.ipv6, .loopbackOnly): return host == "[::1]"
         default: return false
         }
+    }
+
+    /// Whether `address` (dotted IPv4) is assigned to an interface on this Mac.
+    static func isAssigned(_ address: String) -> Bool {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return false }
+        defer { freeifaddrs(list) }
+        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let raw = entry.pointee.ifa_addr, raw.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            var inet = raw.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard inet_ntop(AF_INET, &inet, &text, socklen_t(text.count)) != nil else { continue }
+            if String(cString: text) == address { return true }
+        }
+        return false
     }
 }
 

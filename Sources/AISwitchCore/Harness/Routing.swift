@@ -67,7 +67,7 @@ public struct RouteReading: Sendable, Equatable {
 }
 
 public enum RouteClassification: Sendable, Equatable {
-    /// Loopback host and a recognized server's port: listening in the matching address family (`running`), or its
+    /// Loopback host and a recognized server's port: listening at the address the route names (`running`), or its
     /// default port with nothing listening there (`running == false`, D7).
     case localServer(serverID: String, name: String, port: Int, running: Bool)
     /// Loopback host and a port no recognized server uses.
@@ -292,11 +292,13 @@ enum RouteReader {
     }
 
     static func classify(_ endpoint: Endpoint, servers: [LocalServerSpec], scan: ServerScan) -> RouteClassification {
-        guard let loopback = endpoint.loopback else { return .otherHost(host: endpoint.host, port: endpoint.port) }
+        let hosts = endpoint.loopbackHosts
+        guard !hosts.isEmpty else { return .otherHost(host: endpoint.host, port: endpoint.port) }
         guard let port = endpoint.port else { return .localUnrecognized(port: nil) }
+        // The address the route names must reach the listener: a server bound only to 127.0.0.3 doesn't serve a
+        // route to 127.0.0.2 on the same port.
         let serving = scan.listeners.first { listener in
-            listener.port == port && loopback.accepts(listener.family)
-                && (listener.scope == .loopbackOnly || listener.scope == .allInterfaces)
+            listener.port == port && hosts.contains { RouteTarget.reaches(listener, host: $0) }
         }
         if let serving {
             return .localServer(serverID: serving.serverID, name: serving.name, port: port, running: true)
@@ -312,41 +314,34 @@ enum RouteReader {
 
 /// A route value reduced to scheme, host and port. User info, path, query and fragment never get this far.
 struct Endpoint: Equatable {
-    enum Loopback {
-        case name, ipv4, ipv6
-        func accepts(_ family: AddressFamily) -> Bool {
-            switch self {
-            case .name: true
-            case .ipv4: family == .ipv4
-            case .ipv6: family == .ipv6
-            }
-        }
-    }
-
     let scheme: String
     let host: String
     /// The explicit port, or the scheme's default (http 80, https 443); nil when neither is known.
     let port: Int?
 
-    /// Addresses that connect to this Mac: `localhost`, 127/8 (including short forms such as `127.1`), `0.0.0.0`,
-    /// `::1`, `::`, and IPv4-mapped 127/8 or `0.0.0.0`.
-    var loopback: Loopback? {
-        if host == "localhost" || host == "localhost." { return .name }
-        var v6 = in6_addr()
+    /// The loopback addresses a connection to this endpoint can go to, in `RouteTarget.reaches` form (`127.x.x.x` or
+    /// `[::1]`); empty when it doesn't connect to this Mac. Covers `localhost` (either family), 127/8 (including short
+    /// forms such as `127.1`), `0.0.0.0` and `::` (connections go to 127.0.0.1 and ::1), `::1`, and IPv4-mapped forms.
+    var loopbackHosts: [String] {
+        if host == "localhost" || host == "localhost." { return ["127.0.0.1", "[::1]"] }
         if host.contains(":") {
-            guard inet_pton(AF_INET6, host, &v6) == 1 else { return nil }
+            var v6 = in6_addr()
+            guard inet_pton(AF_INET6, host, &v6) == 1 else { return [] }
             let bytes = withUnsafeBytes(of: v6) { Array($0) }
-            if bytes == [UInt8](repeating: 0, count: 15) + [1] || bytes.allSatisfy({ $0 == 0 }) { return .ipv6 }
-            if bytes.prefix(12) == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff][...] {
-                return bytes[12] == 127 || bytes[12...].allSatisfy({ $0 == 0 }) ? .ipv4 : nil
-            }
-            return nil
+            if bytes == [UInt8](repeating: 0, count: 15) + [1] || bytes.allSatisfy({ $0 == 0 }) { return ["[::1]"] }
+            guard bytes.prefix(12) == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff][...] else { return [] }
+            return Self.ipv4Loopback(bytes[12...].reduce(0) { $0 << 8 | UInt32($1) })
         }
         var v4 = in_addr()
         // inet_aton accepts the short forms (`127.1`) that URL clients also resolve; digits and dots only.
-        guard host.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), inet_aton(host, &v4) == 1 else { return nil }
-        let value = UInt32(bigEndian: v4.s_addr)
-        return value >> 24 == 127 || value == 0 ? .ipv4 : nil
+        guard host.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), inet_aton(host, &v4) == 1 else { return [] }
+        return Self.ipv4Loopback(UInt32(bigEndian: v4.s_addr))
+    }
+
+    private static func ipv4Loopback(_ value: UInt32) -> [String] {
+        if value == 0 { return ["127.0.0.1"] }
+        guard value >> 24 == 127 else { return [] }
+        return [(0..<4).map { String(value >> (24 - 8 * $0) & 0xff) }.joined(separator: ".")]
     }
 
     static func parse(_ text: String) -> Result<Endpoint, ReadFailure> {

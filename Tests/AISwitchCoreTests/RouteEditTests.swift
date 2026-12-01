@@ -428,7 +428,9 @@ final class RouteEditTests: XCTestCase {
         let moved = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "127.0.0.3", port: 11434, family: .ipv4)])
         XCTAssertFalse(target.stillListening(servers: servers, sockets: moved), "the same port on another address isn't the target")
         let wildcard = Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "0.0.0.0", port: 11434, family: .ipv4)])
-        XCTAssertTrue(target.stillListening(servers: servers, sockets: wildcard), "all interfaces still takes 127.0.0.2")
+        XCTAssertEqual(target.stillListening(servers: servers, sockets: wildcard), RouteTarget.isAssigned("127.0.0.2"),
+                       "all interfaces takes 127.0.0.2 only while that address is assigned (macOS routes nothing else)")
+        XCTAssertTrue(RouteTarget.isAssigned("127.0.0.1"))
         let v6 = RouteTarget(serverID: "ollama", serverName: "Ollama", port: 11434, url: "http://[::1]:11434", documentationOnly: false)
         XCTAssertTrue(v6.stillListening(servers: servers, sockets: Sockets(sockets: [ListeningSocket(pid: 10, parentPID: 1, processName: "ollama", address: "::1", port: 11434, family: .ipv6)])))
         XCTAssertFalse(v6.stillListening(servers: servers, sockets: moved))

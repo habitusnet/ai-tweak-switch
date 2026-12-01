@@ -173,7 +173,8 @@ final class RoutingTests: XCTestCase {
         let served = FakeSockets(sockets: [socket(100, "127.0.0.1", 11434), socket(100, "::1", 11434, .ipv6)])
         XCTAssertEqual(try classify("http://localhost:11434", ollamaV4), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true))
         XCTAssertEqual(try classify("http://127.0.0.1:11434/v1", served), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true))
-        XCTAssertEqual(try classify("http://127.8.9.10:11434", served), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true))
+        // macOS routes only assigned loopback addresses: 127.8.9.10 doesn't reach a listener on 127.0.0.1.
+        XCTAssertEqual(try classify("http://127.8.9.10:11434", served), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: false))
         XCTAssertEqual(try classify("http://[::1]:11434", served), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true))
         // Not running: loopback host, the default port, nothing listening.
         XCTAssertEqual(try classify("http://localhost:11434"), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: false))
@@ -204,6 +205,23 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(try classify("http://localhost:11434", v6Only), .localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true))
         // An IPv4-only listener on a non-default port leaves an [::1] route unrecognized.
         XCTAssertEqual(try classify("http://[::1]:12000", FakeSockets(sockets: [socket(100, "127.0.0.1", 12000)])), .localUnrecognized(port: 12000))
+    }
+
+    /// Codex review of 0.8.1: the route's own loopback address must reach the listener, not just its port and family.
+    func testRouteToAnotherLoopbackAddressMatchesOnlyThatAddress() throws {
+        let running = RouteClassification.localServer(serverID: "ollama", name: "Ollama", port: 11434, running: true)
+        let stopped = RouteClassification.localServer(serverID: "ollama", name: "Ollama", port: 11434, running: false)
+        let onThree = FakeSockets(sockets: [socket(100, "127.0.0.3", 11434)])
+        XCTAssertEqual(try classify("http://127.0.0.2:11434", onThree), stopped, "nothing listens at 127.0.0.2")
+        XCTAssertEqual(try classify("http://127.0.0.3:11434", onThree), running)
+        XCTAssertEqual(try classify("http://127.0.0.1:11434", onThree), stopped)
+        XCTAssertEqual(try classify("http://localhost:11434", onThree), stopped, "localhost goes to 127.0.0.1 or ::1")
+        XCTAssertEqual(try classify("http://127.1:11434", ollamaV4), running, "a short form names 127.0.0.1")
+        XCTAssertEqual(try classify("http://[::ffff:127.0.0.1]:11434", ollamaV4), running)
+        let everywhere = FakeSockets(sockets: [socket(100, "0.0.0.0", 11434)])
+        XCTAssertEqual(try classify("http://127.0.0.1:11434", everywhere), running)
+        XCTAssertEqual(try classify("http://127.0.0.2:11434", everywhere), RouteTarget.isAssigned("127.0.0.2") ? running : stopped,
+                       "an all-interfaces listener serves another 127 address only while it is assigned")
     }
 
     func testListenerOnSpecificAddressDoesNotServeLoopback() throws {
