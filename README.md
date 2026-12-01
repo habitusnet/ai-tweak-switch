@@ -7,17 +7,17 @@ See which AI is switched on. AI Switch is a native macOS app that puts Apple Int
   <img src="site/shots/hero-light.png" alt="AI Switch showing the Overview: which Apple AI features and outside providers are on, and what changed since the last review">
 </picture>
 
-> **Technical Preview 0.8.0 (build 21), 29 November 2026.** Needs a Mac with Apple silicon running macOS 27.0 or later. Tested only on macOS 27.2.1 on Apple silicon; see [what was tested](docs/VALIDATION.md).
+> **Technical Preview 0.8.1 (build 22), 1 December 2026.** Needs a Mac with Apple silicon running macOS 27.0 or later. Tested only on macOS 27.2.1 on Apple silicon; see [what was tested](docs/VALIDATION.md).
 
 **[Website](https://aiswitch.toolman.ch)** · **[Download](https://github.com/habitusnet/ai-tweak-switch/releases/latest)** · **[Changelog](CHANGELOG.md)** · **[Support](https://aiswitch.toolman.ch/support)**
 
 ## Install
 
-**Download.** Get `AI.Switch-0.8.0.dmg` from the [latest release](https://github.com/habitusnet/ai-tweak-switch/releases/latest). It is signed with a Developer ID (Habitusnet Consulting AG, team B5A5D69S46) and notarized by Apple. Check the file before you open it:
+**Download.** Get `AI.Switch-0.8.1.dmg` from the [latest release](https://github.com/habitusnet/ai-tweak-switch/releases/latest). It is signed with a Developer ID (Habitusnet Consulting AG, team B5A5D69S46) and notarized by Apple. Check the file before you open it:
 
 ```sh
-shasum -a 256 ~/Downloads/AI.Switch-0.8.0.dmg
-# c53c4acbab4247f8dc5449383c8f332548fe12b225271a764b0e43038d13711f
+shasum -a 256 ~/Downloads/AI.Switch-0.8.1.dmg
+# 3b07e8989986e5c12b137ab7e1ad85d28440c29e2a0f9d855e6d41b43946b803
 ```
 
 Open the DMG, drag **AI Switch** to Applications, and open it. The first time, macOS asks you to confirm opening an app downloaded from the internet.

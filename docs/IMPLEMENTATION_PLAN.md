@@ -2,7 +2,7 @@
 
 Release 2026-11-28: 0.7.0 build 20 is published as the Technical Preview (signed, notarized DMG; record in `VALIDATION.md`). Upgrade from builds 11 and 18, energy impact and accent variants remain Not established.
 
-Current release: 0.8.0 build 21, released 2026-11-29 (signed, notarized, GitHub Release v0.8.0, signed update feed, Homebrew cask); see `docs/VALIDATION.md`, "Release 0.8.0 build 21". Status and open gates per feature are in [section 10](#10-release-080--integrated-2026-11-29).
+Current release: 0.8.1 build 22, released 2026-12-01 (signed, notarized, GitHub Release v0.8.1, signed update feed, Homebrew cask); see `docs/VALIDATION.md`, "Release 0.8.1 build 22". It fixes the 0.8.0 review findings and adds no feature; the 0.8.0 gates below still apply. Status and open gates per feature are in [section 10](#10-release-080--integrated-2026-11-29).
 
 Status: implementation in progress against the accepted decisions in `DECISIONS.md` (2026-10-13). The source comparison below describes the original baseline; the implementation evidence section records new behavior and remaining gates. Scope update 2026-10-30: the owner accepted the Evidence-Bound Technical Preview (`DECISIONS.md` amendment of the same date); section 7 classifies the remaining gates as preview or post-preview.
 

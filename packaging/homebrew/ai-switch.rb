@@ -1,6 +1,6 @@
 cask "ai-switch" do
-  version "0.8.0"
-  sha256 "c53c4acbab4247f8dc5449383c8f332548fe12b225271a764b0e43038d13711f"
+  version "0.8.1"
+  sha256 "3b07e8989986e5c12b137ab7e1ad85d28440c29e2a0f9d855e6d41b43946b803"
 
   url "https://github.com/habitusnet/ai-tweak-switch/releases/download/v#{version}/AI.Switch-#{version}.dmg"
   name "AI Switch"
