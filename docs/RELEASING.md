@@ -1,6 +1,6 @@
 # Releasing
 
-How official builds are signed, notarized, packaged, and published. Each step that signs, notarizes, uploads, publishes, changes repository visibility, or announces needs explicit owner approval; see the [preview qualification plan](superpowers/plans/2026-10-30-preview-qualification.md). The latest release is **0.7.0 build 20** (2026-11-28); its record is in [VALIDATION.md](VALIDATION.md).
+How official builds are signed, notarized, packaged, and published. Each step that signs, notarizes, uploads, publishes, changes repository visibility, or announces needs explicit owner approval; see the [preview qualification plan](superpowers/plans/2026-10-30-preview-qualification.md). The latest release is **0.8.0 build 21** (2026-11-29); its record is in [VALIDATION.md](VALIDATION.md).
 
 ## Where releases live
 

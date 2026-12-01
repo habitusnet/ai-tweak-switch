@@ -2,7 +2,7 @@
 
 User-facing changes by version. Evidence for each build is in [VALIDATION.md](docs/VALIDATION.md); accepted product decisions are in [DECISIONS.md](docs/DECISIONS.md).
 
-## Unreleased
+## 0.8.1 build 22 — 2026-12-01 (Technical Preview)
 
 ### Updates
 
